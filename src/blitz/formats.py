@@ -106,6 +106,7 @@ def _fields(d: dict, want: dict, name: str, out: list, level: str = "problem") -
 
 # ---- review.json's supplied: what the text step gave where the OCR read nothing (formats/proof-packet.md, "supplied") ----
 SUPPLIED_KINDS = ("supplied", "replaced", "picture", "no-clue-printed", "withdrawn")
+WITHDRAWN_WHY = ("another-clue", "cut-off")  # a withdrawn row's wrong: whose the reading is, or that it is only part
 READ_FROM = ("line", "moved", "split")  # ocr.json clue read_from: where assembly found a clue the list had filed elsewhere
 
 
@@ -132,9 +133,15 @@ def check_supplied(sup, images: dict | None = None) -> list[tuple[str, str]]:
         if e.get("kind") not in SUPPLIED_KINDS or not isinstance(e.get("says"), str) or not isinstance(e.get("sourced"), bool):
             out.append(("problem", f"{name}: needs kind ({', '.join(SUPPLIED_KINDS)}), says and sourced"))
             continue
-        if e["kind"] == "withdrawn" and (e.get("written") is not False or not isinstance(e.get("reading"), str)):
-            out.append(("problem", f"{name}: a withdrawn reading is not written and keeps the reading it withdrew"))
-            continue
+        if e["kind"] == "withdrawn":
+            if e.get("written") is not False or not (isinstance(e.get("reading"), str) and e["reading"].strip()):
+                out.append(("problem", f"{name}: a withdrawn reading is not written and keeps the reading it withdrew"))
+                continue
+            if e.get("wrong") not in WITHDRAWN_WHY or not isinstance(e.get("why", ""), str) \
+                    or ("of" in e and not (isinstance(e["of"], str) and re.fullmatch(r"[AD]\d+(\^[A-Za-z][\w-]*)?", e["of"]))):
+                out.append(("problem", f"{name}: a withdrawn reading says wrong ({', '.join(WITHDRAWN_WHY)}), with why as text "
+                                       "and of, when given, a clue's label"))
+                continue
         if e.get("written") is False:
             if e["sourced"] or "readings" in e or "box" in e:
                 out.append(("problem", f"{name}: not written, but with a source or readings"))

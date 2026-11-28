@@ -268,3 +268,7 @@ def test_a_withdrawn_reading_is_a_row_not_written_that_keeps_the_reading():
     bad = {"clue:D100": {**ok["clue:D100"], "written": True}}
     assert formats.check_supplied(bad)[0][0] == "problem"
     assert formats.check_supplied({"clue:D100": {k: v for k, v in ok["clue:D100"].items() if k != "reading"}})[0][0] == "problem"
+    for change in ({"reading": " "}, {"wrong": "odd"}, {"why": 3}, {"of": "the clue above"}):  # the doc's fields, each checked
+        assert formats.check_supplied({"clue:D100": {**ok["clue:D100"], **change}})[0][0] == "problem", change
+    no_of = {k: v for k, v in ok["clue:D100"].items() if k not in ("of", "why")}  # cut off: no other clue; why may be left out
+    assert formats.check_supplied({"clue:D100": {**no_of, "wrong": "cut-off"}}) == []

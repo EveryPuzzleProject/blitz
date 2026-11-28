@@ -158,8 +158,8 @@ crop like any doubted line.
 | `from`, `lines` | the source crop's label and the printed lines within it |
 | `box`, `image` | the source crop on one of the packet's page images, in that image's pixels; `page` instead when the page isn't in the packet |
 | `readings`, `agree` | a typed clue read a second time from the same crop by another agent that had not seen the first reading: `[{text, by}, {text, by, unsure?}]`, the text step's first; `agree` whether the two are the same (letters and digits, a fill-in blank however long) and the second raised no doubt (`unsure`) |
-| `written` | `false`: the text step typed it and named no source crop, so it was not written. The clue stays missing; the row says so, with no text |
-| `reading`, `why`, `wrong`, `of` | a `withdrawn` row's: the OCR's reading that was not written, the text step's reason, `another-clue` or `cut-off`, and the clue the reading is (when named). Always `written: false` |
+| `written` | `false`: not written, the clue stays missing and the row says so. Either the text step typed it and named no source crop (no text on the row), or the row is `withdrawn` (its reading shown, not written) |
+| `reading`, `why`, `wrong`, `of` | a `withdrawn` row's: the OCR's reading that was not written, the text step's reason, `another-clue` or `cut-off`, and the clue the reading is (when named). Always `written: false`; `reading` is never empty, `wrong` is one of the two, `of` a clue's label (`check-format` holds each) |
 
 A typed clue is written only with its source crop (2026-11-26); `check-format` notes a packet made
 before that, whose unsourced typed clues were written. What holds is the source, not the
