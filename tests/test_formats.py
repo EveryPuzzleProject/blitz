@@ -272,3 +272,21 @@ def test_a_withdrawn_reading_is_a_row_not_written_that_keeps_the_reading():
         assert formats.check_supplied({"clue:D100": {**ok["clue:D100"], **change}})[0][0] == "problem", change
     no_of = {k: v for k, v in ok["clue:D100"].items() if k not in ("of", "why")}  # cut off: no other clue; why may be left out
     assert formats.check_supplied({"clue:D100": {**no_of, "wrong": "cut-off"}}) == []
+
+
+def test_a_clue_replaced_whole_says_where_its_text_is_from():
+    # xword-ocr textstep.replacement_source, as proofpacket.supplied writes it (2026-12)
+    two = [{"text": "Louver", "by": "the text step (AI reviewer)"}, {"text": "louver", "by": "a second reading, blind (m)"}]
+    base = {"kind": "replaced", "sourced": True, "by": "the text step", "says": "replaced by the text step"}
+    ok = {"clue:D3": {**base, "sourced_by": "named", "from": "A9", "box": [1, 2, 3, 4], "image": "page.jpg", "readings": two, "agree": True},
+          "clue:A9": {**base, "sourced_by": "own-crop", "box": [1, 2, 3, 4], "image": "page.jpg", "readings": two, "agree": True},
+          "clue:D1": {**base, "sourced_by": "pieced", "pieced": {"of": "D2", "words": "stage fright"}},
+          "clue:D4": {"kind": "withdrawn", "sourced": False, "written": False, "by": "the text step", "wrong": "unsourced",
+                      "reading": "Bread quantity", "why": "no source", "says": "not written; the text it gave, not written: “Animal fat”"},
+          "clue:D5": {**base, "from": "D6", "box": [1, 2, 3, 4], "image": "page.jpg"}}  # a row made before sourced_by
+    assert formats.check_supplied(ok) == []
+    problem = lambda row: formats.check_supplied({"clue:D1": row})[0][0] == "problem"
+    assert problem({**ok["clue:D1"], "readings": two, "agree": True})  # pieced: nothing typed, never read twice
+    assert problem({**base, "sourced_by": "pieced"}) and problem({**ok["clue:D3"], "pieced": {"of": "D2", "words": "x"}})
+    assert problem({**base, "sourced_by": "guessed"}) and problem({**ok["clue:D3"], "kind": "supplied"})
+    assert problem({**base, "sourced": False, "sourced_by": "own-crop"})
