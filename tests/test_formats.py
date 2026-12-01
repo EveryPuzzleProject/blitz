@@ -290,3 +290,10 @@ def test_a_clue_replaced_whole_says_where_its_text_is_from():
     assert problem({**base, "sourced_by": "pieced"}) and problem({**ok["clue:D3"], "pieced": {"of": "D2", "words": "x"}})
     assert problem({**base, "sourced_by": "guessed"}) and problem({**ok["clue:D3"], "kind": "supplied"})
     assert problem({**base, "sourced": False, "sourced_by": "own-crop"})
+
+
+def test_a_correction_that_adds_words_has_a_row():
+    base = {"kind": "replaced", "by": "the text step", "says": "corrected by the text step with words the OCR didn't read"}
+    ok = {"clue:D1": {**base, "sourced": True, "sourced_by": "own-crop", "added": ["olive"], "box": [1, 2, 3, 4], "image": "page.jpg"},
+          "clue:D3": {**base, "sourced": False, "applied": False, "added": ["ike"], "says": "not applied, the OCR's reading stands"}}
+    assert formats.check_supplied(ok) == []
