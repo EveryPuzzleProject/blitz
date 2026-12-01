@@ -105,7 +105,7 @@ def _fields(d: dict, want: dict, name: str, out: list, level: str = "problem") -
 
 
 # ---- review.json's supplied: what the text step gave where the OCR read nothing (formats/proof-packet.md, "supplied") ----
-SUPPLIED_KINDS = ("supplied", "replaced", "picture", "no-clue-printed", "withdrawn")
+SUPPLIED_KINDS = ("supplied", "replaced", "corrected", "picture", "no-clue-printed", "withdrawn")
 # a withdrawn row's wrong: whose the reading is, that it is only part, or that the text given in its place had no source
 WITHDRAWN_WHY = ("another-clue", "cut-off", "unsourced")
 SOURCED_BY = ("named", "pieced", "own-crop")  # a replaced row's sourced_by (xword-ocr textstep.replacement_source)
@@ -156,10 +156,19 @@ def check_supplied(sup, images: dict | None = None) -> list[tuple[str, str]]:
         if e["kind"] == "supplied" and not e["sourced"]:
             out.append(("note", f"{name}: typed with no source and written (a packet made before 2026-11-26: such a clue "
                                 "is now not written)"))
+        if e["kind"] == "corrected":  # a row only for a correction that adds words or drops them from inside
+            ws = [e.get(k) for k in ("added", "dropped") if k in e]
+            if not ws or not all(isinstance(w, list) and w and all(isinstance(x, str) for x in w) for w in ws):
+                out.append(("problem", f"{name}: a corrected row lists the words added or dropped (added, dropped)"))
+            elif e.get("applied") is False and e["sourced"]:
+                out.append(("problem", f"{name}: not applied, but with a source"))
+            elif e.get("applied") is not False and not e["sourced"]:
+                out.append(("problem", f"{name}: a correction that adds or drops words is applied only with a source"))
         if "sourced_by" in e or "pieced" in e:
             pc = e.get("pieced")
-            if e["kind"] != "replaced" or e.get("sourced_by") not in SOURCED_BY or not e["sourced"]:
-                out.append(("problem", f"{name}: sourced_by ({', '.join(SOURCED_BY)}) is a replaced clue's, with a source"))
+            if e["kind"] not in ("replaced", "corrected") or e.get("sourced_by") not in SOURCED_BY or not e["sourced"]:
+                out.append(("problem", f"{name}: sourced_by ({', '.join(SOURCED_BY)}) is a replaced or corrected clue's, "
+                                       "with a source"))
             elif (e["sourced_by"] == "pieced") != (isinstance(pc, dict) and isinstance(pc.get("of"), str)
                                                     and isinstance(pc.get("words"), str) and bool(pc["words"].strip())):
                 out.append(("problem", f"{name}: pieced is {{of, words}}, on a row whose sourced_by is pieced and no other"))
@@ -169,8 +178,8 @@ def check_supplied(sup, images: dict | None = None) -> list[tuple[str, str]]:
                                                                   and isinstance(r.get("by"), str) for r in rd)
                     or not isinstance(e.get("agree"), bool)):
                 out.append(("problem", f"{name}: readings is not two {{text, by}} with agree"))
-            elif e["kind"] not in ("supplied", "replaced") or not e["sourced"] or e.get("sourced_by") == "pieced":
-                out.append(("problem", f"{name}: read twice, but not a typed or replaced clue read from a crop"))
+            elif e["kind"] not in ("supplied", "replaced", "corrected") or not e["sourced"] or e.get("sourced_by") == "pieced":
+                out.append(("problem", f"{name}: read twice, but not a typed, replaced or corrected clue read from a crop"))
             elif e["agree"] != (same_reading(rd[0]["text"], rd[1]["text"]) and not rd[1].get("unsure")):
                 out.append(("problem", f"{name}: agree is {e['agree']}, but the two readings (and the second's doubt) say "
                                        f"{'the same' if not e['agree'] else 'not the same'}"))
