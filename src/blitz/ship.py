@@ -3176,11 +3176,29 @@ def write(repo: Path, p: dict, today: str = "") -> dict:
             if new:
                 fh.write("xdid\tidentifier\tleaf\tsize\tnth\n")
             fh.writelines("\t".join(r[k] for k in ("xdid", "identifier", "leaf", "size", "nth")) + "\n" for r in pins)
+    withdrawn = take_out(repo, p)
     p["groups"] = queues(p["rows"])  # what was just written is shipped now
     p["digest"] = digest(p["rows"], p["batch"], p.get("means"))
     write_exports(repo, p["pub"])
     write_record(repo, p)
-    return {"written": written, "ledger": len(p["site"])}
+    return {"written": written, "ledger": len(p["site"]), "withdrawn": withdrawn}
+
+
+def take_out(repo: Path, p: dict) -> list[str]:
+    """A puzzle this batch shipped that a person has since set aside or said is not a crossword (setaside:<pid>,
+    drop:<pid>: the plan's row is out, with that reason) is taken out of xd/: its file is removed (the repo's history
+    keeps it), its provenance row and its pinned xdid stay, so the id is never given to another puzzle. The edition
+    step then lists it as withdrawn, with the person's reason, and removes its edition. Never a puzzle the scope rule
+    defers (a rule written later doesn't take back what is in xd/). Returns the xdids taken out."""
+    repo, out = Path(repo), []
+    mine = {r["pid"]: r["xdid"] for r in provenance(repo) if r.get("batch") == p["batch"]}
+    for r in p["rows"]:
+        f = repo / "xd" / f"{mine.get(r['pid'], '')}.xd"
+        if r.get("status") == "out" and r.get("reason") in ("set-aside", "not-a-crossword") and r["pid"] in mine and f.exists():
+            f.unlink()
+            r["withdrawn"] = mine[r["pid"]]
+            out.append(mine[r["pid"]])
+    return out
 
 
 EXPORT_COLS = ("gxd_id", "xdid", "date", "number", "gxd_mr", "exported", "proof_url", "package_url", "scan_url",
@@ -3326,7 +3344,9 @@ def _recorded_more(p: dict, r: dict) -> dict:
             **({"gxd": gx} if gx else {}),
             # its edition (edition/<xdid>.xd): made, with its fingerprint, or held, with the codes that hold it
             **({"edition": {"status": ed["status"], "xd_fp": ed["xd_fp"], "held": [h["code"] for h in ed["held"]],
-                            "corrections": sum(c["done"] in ("applied", "noted") for c in ed["corrections"])}} if ed else {})}
+                            "corrections": sum(c["done"] in ("applied", "noted") for c in ed["corrections"]),
+                            # its Title, when the edition took the printed feature heading for one (edition.feature_title)
+                            **({"title": ed["title"]} if ed.get("title") else {})}} if ed else {})}
 
 
 # ---- the xd as it will ship: one file per passing puzzle, beside the ship record ----------------

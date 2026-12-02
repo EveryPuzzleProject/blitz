@@ -453,7 +453,7 @@ code, with the record of every edit behind it. One JSON file per puzzle beside t
 `{_about, pid, xdid, batch, run, at, status, xd, xd_fp, packet, packet_xd, decision: {rule, ai_ready,
 why, said}, edits: {records, packet}, corrections, notes, printed, edition}`: the shape of the puzzle's
 provenance row, with the text, and the edition made from it (The edition, below: `{status, path, xd, xd_fp,
-sha256, held, corrections, declined, notes, kinds, notes_from}`). `at` is the record's; `xd_fp` is `fingerprint(xd)`, and the record's
+sha256, held, corrections, declined, notes, kinds, notes_from, title}`). `at` is the record's; `xd_fp` is `fingerprint(xd)`, and the record's
 row for the puzzle carries the same value as `as_shipped`, so a page can tell a file from another
 making of the record. A helper is "a helper" and the owner's site account "the owner", as in the
 record's public copy. A puzzle that no longer passes loses its file when the record is made again,
@@ -529,11 +529,20 @@ What it does, in this order:
    (`NOTED_NEEDS_EVIDENCE`, the project manager's default pending the
    owner: the reviewer's probe, printed "ZZQX" meant "insect", wrote a false note without it). A malformed mark,
    or one naming a key square, is never applied.
-2. The notes are added at the end of the xd's notes, after the transcription's own blocks (which all stay for
+2. **A Title from the feature heading.** A transcription with no `Title` and a `Feature` gets the feature heading
+   as its edition's `Title`, written as the first header (`feature_title()`; the owner, 2026-12-02: the printed
+   feature heading is the puzzle's name on the page when it has no other, and gxd's EDITORIAL.md says the same of a
+   series heading). A heading read together with its byline (`Illustrated Crossword * by <Author>`, the Author being
+   the xd's own) is cut before the byline, and stars and separators left at its end are dropped. The `Feature`
+   header stays, and the transcription stays without a Title. A puzzle with a Title of its own keeps it, whatever its
+   Feature. The record says so (`title: {text, from: "feature", feature}`, and `title` among `kinds`), and the batch
+   page and the proof page's "as it ships" view say the Title is the printed feature heading. A heading that is only
+   a number (`Crossword Puzzle #7`, read as `Number: 7`) is not covered: nothing records it as a feature.
+3. The notes are added at the end of the xd's notes, after the transcription's own blocks (which all stay for
    now; what a published edition holds is open, `design/publishing-editions.md`): a `Puzzle notes:` block, the
    printed lines the Notes rule takes, one entry each, and a `Misprints corrected:` block, one line per
    correction. Key-letter notes stay where ship wrote them (`Answer key corrected:`).
-3. **A hold** writes no edition file (an old one is removed) and says why, with a code:
+4. **A hold** writes no edition file (an old one is removed) and says why, with a code:
 
 | code | when |
 |---|---|
@@ -547,7 +556,7 @@ Same inputs, same bytes: nothing in the text depends on the time or the order of
 the text with LF line ends. **What it was made from** is in `pipeline/edition.json`, one entry per xdid: `{status
 (made | held), inputs_sha256, inputs: {version, transcription_sha256, marks, evidence, unrecorded, declines,
 notes_rule, printed, key_corrections}, marks_from, notes_from, made_at, held, corrections: [{key, printed, meant, by,
-done, note, kind}], declined, notes, kinds, edition_sha256}`. Who marked a correction is kept in `corrections` but
+done, note, kind}], declined, notes, kinds, title (when the Title is the feature heading), edition_sha256}`. Who marked a correction is kept in `corrections` but
 not hashed (the public as-shipped copy names people differently). An edition whose inputs hash and file are as
 recorded is left alone (`made_at` too); any change to the transcription, a mark, a decline, the Notes rule or the
 printed lines makes that one again. `version` is `edition.code_version()`, a fingerprint of the code that makes the
@@ -608,7 +617,12 @@ with any downstream reader (design/publishing-editions.md). It names no reader. 
   `cryptic-no-key`, published with the code, pending the owner); for a held row it starts with a code (an edition
   hold above; `not-published`; `no-provenance` for a file in `xd/` that `blitz ship` didn't ship, as GAMES's
   `games1977-09-01`; `older-path` for Judge). A row is never dropped: a puzzle no longer in `xd/` stays, `withdrawn`,
-  with its row's last values (its paths and sha256s name what was there), and its edition file is removed. An edition
+  with its row's last values (its paths and sha256s name what was there), and its edition file is removed. **Taking
+  a shipped puzzle out** is a person's decision, not a file deleted by hand: a set-aside or a "not a crossword"
+  (`setaside:<pid>`, `drop:<pid>`) recorded after the puzzle shipped makes its row out, and the next `blitz ship
+  --write` removes its file from `xd/` (`take_out()`; the repo's history keeps it, its provenance row and its pinned
+  xdid stay, so the id is never given to another puzzle); the manifest's `why` then carries the person's reason
+  ("not in xd/: shipped, then taken out (set aside: <note> (<who>))"). `--record` alone takes nothing out. An edition
   taken back puts the batch's rows back to `held: not-published` (not a withdrawal). The gxd export's own hold list
   (`NOT_EXPORTED`) is not consulted.
 

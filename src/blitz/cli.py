@@ -498,6 +498,9 @@ def cmd_ship(a) -> None:
     if p["site"]:
         print(f"{len(p['site'])} decision(s) from the review site {'added to' if a.write else 'not yet in'} the ledger")
     print(f"shipped {c['shipped']}, shippable {c['shippable']}, held {c['held']}, set aside or not a crossword {c['out']}")
+    if res.get("withdrawn"):
+        print(f"taken out of xd/ ({len(res['withdrawn'])}), set aside or said not a crossword since they shipped: "
+              f"{', '.join(res['withdrawn'])}; shipped.tsv lists them as withdrawn")
     q = c["queues"]
     print(f"what it asks of people: held on a question {q['question']}, not checked yet {q['unchecked']}, broken in the pipeline "
           f"{q['broken']}, ready to ship {q['shippable']}, shipped {q['shipped']} (spot-check {c['spot_check']}), set aside "

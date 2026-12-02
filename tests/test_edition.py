@@ -346,3 +346,68 @@ def test_the_exports_holds_are_not_the_editions_a_cryptic_with_no_key_is_publish
     run(repo, "games")
     row = read_manifest(repo)[X]
     assert row["status"] == "published" and row["why"].startswith("cryptic-no-key: a cryptic with no key grid")
+
+
+# ---- the feature heading as the edition's Title (the owner, 2026-12-02) ---------------------------------------------
+
+FEAT = "Illustrated Crossword * by A. Maker"
+NOTITLE = "\n".join(h for h in XD.split("\n") if not h.startswith("Title: "))
+assert NOTITLE != XD
+
+
+def featured(feature=FEAT, author="A. Maker"):
+    head, _, rest = NOTITLE.partition("\n\n\n")
+    lines = [h for h in head.split("\n") if not h.startswith(("Author: ", "Feature: "))]
+    return "\n".join(lines + ([f"Author: {author}"] if author else []) + [f"Feature: {feature}"]) + "\n\n\n" + rest
+
+
+def test_an_edition_with_no_title_takes_the_feature_heading_cut_before_its_byline():
+    ed = make(featured())
+    assert ed["title"] == {"text": "Illustrated Crossword", "from": "feature", "feature": FEAT}
+    assert ed["text"].startswith("Title: Illustrated Crossword\n") and f"Feature: {FEAT}\n" in ed["text"]   # the Feature stays
+    assert edition.kinds(featured(), ed) == ["title"]
+    assert make(featured("Cryptic Warm-Up Puzzle ★★", author=""))["title"]["text"] == "Cryptic Warm-Up Puzzle"   # stars dropped
+    assert make(featured("Crossword by Someone Else"))["title"]["text"] == "Crossword by Someone Else"            # not the xd's Author: kept whole
+
+
+def test_a_title_of_its_own_or_no_feature_leaves_the_edition_as_it_was():
+    own = "Title: Moving Day\n" + featured()
+    assert make(own)["title"] is None and make(own)["text"] == own
+    assert make(NOTITLE)["title"] is None and make(NOTITLE)["text"] == NOTITLE
+    assert make(featured(" * ★ ", author=""))["title"] is None                              # nothing left of the heading
+    assert make(XD)["title"] is None and make(XD)["text"] == XD
+
+
+def test_the_feature_title_is_recorded_with_the_edition_and_the_transcription_keeps_none(tmp_path):
+    repo, _ = ship_one(tmp_path, typos=[], xd=featured())
+    assert not xd_of(repo).startswith("Title: ")                                             # the transcription: as printed
+    assert (repo / "edition" / f"{X}.xd").read_text(encoding="utf-8").startswith("Title: Illustrated Crossword\n")
+    rec = json.loads((repo / "pipeline" / "edition.json").read_text(encoding="utf-8"))["puzzles"][X]
+    assert rec["title"]["from"] == "feature" and rec["kinds"] == ["title"]
+
+
+# ---- a shipped puzzle a person then sets aside is taken out (ship.take_out) -------------------------------------------
+
+def test_a_shipped_puzzle_set_aside_since_is_taken_out_of_xd_and_listed_as_withdrawn(tmp_path):
+    repo, proofs = ship_one(tmp_path)
+    assert (repo / "xd" / f"{X}.xd").exists() and read_manifest(repo)[X]["status"] == "held"
+    ledger_add(repo, {"id": f"setaside:{P}", "answer": "set-aside", "note": "outside the collection criteria: an advertisement",
+                      "by": OWNER, "at": "2026-12-02T00:00:00Z", "via": "watch", "setaside": {"pid": P}})
+    p = plan(repo, proofs, BOTH, "b")
+    assert [r["status"] for r in p["rows"]] == ["out"]
+    res = write(repo, p, "2026-12-02")
+    assert res["withdrawn"] == [X] and not (repo / "xd" / f"{X}.xd").exists() and not (repo / "edition" / f"{X}.xd").exists()
+    row = read_manifest(repo)[X]
+    assert row["status"] == "withdrawn" and "outside the collection criteria: an advertisement" in row["why"] and "\t" not in row["why"]
+    assert row["transcription"] == f"xd/{X}.xd" and len(row["transcription_sha256"]) == 64   # what was there, still named
+    assert [r["xdid"] for r in __import__("blitz.ship", fromlist=["provenance"]).provenance(repo)] == [X]   # its row stays
+    assert write(repo, plan(repo, proofs, BOTH, "b"), "2026-12-03")["withdrawn"] == []       # a second run: nothing to take out
+    assert read_manifest(repo)[X]["why"] == row["why"]
+
+
+def test_a_record_alone_takes_nothing_out(tmp_path):
+    repo, proofs = ship_one(tmp_path)
+    ledger_add(repo, {"id": f"drop:{P}", "answer": "not-a-crossword", "note": "an acrostic", "by": OWNER,
+                      "at": "2026-12-02T00:00:00Z", "via": "watch", "drop": {"pid": P}})
+    write_record(repo, plan(repo, proofs, BOTH, "b"))
+    assert (repo / "xd" / f"{X}.xd").exists() and read_manifest(repo)[X]["status"] != "withdrawn"
