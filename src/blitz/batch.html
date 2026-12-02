@@ -349,8 +349,13 @@ function standsHtmlQ(p, x, q) {
   const ed = (q === 'shippable' || q === 'shipped') && x.edition
     ? (x.edition.status === 'held' ? `<br><span class="meta edline-held" title="no edition is made while a mark can't be placed: see the xd as it will ship">Edition held: ${x.edition.held.map(esc).join(', ')}</span>`
       : `<br><span class="meta">Edition made${x.edition.corrections ? `, ${x.edition.corrections} misprint${x.edition.corrections > 1 ? 's' : ''} corrected` : ''}${x.edition.title ? `, its Title the printed feature heading: <b>${esc(x.edition.title.text)}</b>` : ''}</span>`) : '';
+  // it shipped and is out since (the record's withdraw: ship.take_out): what became of its file, as recorded
+  const WD = {'taken-out': ['Withdrawn', 'its file is out of xd/ and its edition is no longer published; the manifest lists it as withdrawn'],
+              'to-take-out': ['To be withdrawn', 'it shipped, and a person has put it out since: the next blitz ship --write takes its file out'],
+              'awaits-person': ['Still published', "it shipped, and the pipeline's own record put it out since: its file stays until a person sets it aside or drops it"]};
+  const wd = x.withdraw ? `<br><span class="meta${x.withdraw.state === 'awaits-person' ? ' edline-held' : ''}"><b>${(WD[x.withdraw.state] || [esc(x.withdraw.state)])[0]}</b> (shipped as ${(x.withdraw.xdids || []).map(esc).join(', ')}): ${(WD[x.withdraw.state] || ['', 'state not recorded'])[1]}</span>` : '';
   return `<div class="shipline ${q === 'broken' ? 'held' : esc(q)}" title="${esc(x.reason || x.rule || '')}: blitz ship, ${esc((SHIP.at || '').slice(0, 10))}"><b>${head}</b>`
-    + (why ? `<br><span class="meta">${why}</span>` : '') + wont + typed + ed + (said ? `<br><span class="meta">${x.reviewed ? 'Reviewed by a person. ' : ''}${said}</span>` : '') + xdlink + `</div>`;
+    + (why ? `<br><span class="meta">${why}</span>` : '') + wont + typed + ed + wd + (said ? `<br><span class="meta">${x.reviewed ? 'Reviewed by a person. ' : ''}${said}</span>` : '') + xdlink + `</div>`;
 }
 const U = u => u && DATA ? new URL(u, new URL(DATA, location.href)).href : u;
 // ---- the xd as it will ship (?ship=<pid>): blitz ship's file beside the record, as-shipped/<pid>.json, drawn as

@@ -368,6 +368,11 @@ def test_an_edition_with_no_title_takes_the_feature_heading_cut_before_its_bylin
     assert edition.kinds(featured(), ed) == ["title"]
     assert make(featured("Cryptic Warm-Up Puzzle ★★", author=""))["title"]["text"] == "Cryptic Warm-Up Puzzle"   # stars dropped
     assert make(featured("Crossword by Someone Else"))["title"]["text"] == "Crossword by Someone Else"            # not the xd's Author: kept whole
+    assert make(featured("Stand by Me", author="Me"))["title"]["text"] == "Stand by Me"                           # not plainly a byline: whole
+    assert make(featured("Big One - by Me", author="Me"))["title"]["text"] == "Big One"                           # a separator before "by"
+    assert make(featured("** Double Trouble **", author=""))["title"]["text"] == "** Double Trouble"               # the end only
+    crlf = make(featured().replace("\n", "\r\n"))
+    assert crlf["text"].startswith("Title: Illustrated Crossword\n") and "\r" not in crlf["text"].split("\n\n\n")[0]
 
 
 def test_a_title_of_its_own_or_no_feature_leaves_the_edition_as_it_was():
@@ -411,3 +416,58 @@ def test_a_record_alone_takes_nothing_out(tmp_path):
                       "at": "2026-12-02T00:00:00Z", "via": "watch", "drop": {"pid": P}})
     write_record(repo, plan(repo, proofs, BOTH, "b"))
     assert (repo / "xd" / f"{X}.xd").exists() and read_manifest(repo)[X]["status"] != "withdrawn"
+
+
+def setaside(by=OWNER, via="watch", rid="setaside", answer="set-aside", note="outside the collection criteria: an advertisement"):
+    return {"id": f"{rid}:{P}", "answer": answer, "note": note, "by": by, "at": "2026-12-02T00:00:00Z", "via": via, rid: {"pid": P}}
+
+
+def test_the_pipelines_own_drop_never_takes_a_shipped_puzzle_out(tmp_path, capsys):
+    repo, proofs = ship_one(tmp_path)
+    ledger_add(repo, setaside(by="triage", rid="drop", answer="not-a-crossword", note="triage: the text step's verdict"))
+    p = plan(repo, proofs, BOTH, "b")
+    (r,) = p["rows"]
+    assert r["status"] == "out" and r["withdraw"] == {"xdids": [X], "by_person": False, "state": "awaits-person"}
+    assert write(repo, p, "2026-12-02")["withdrawn"] == [] and (repo / "xd" / f"{X}.xd").exists()
+    assert read_manifest(repo)[X]["status"] != "withdrawn" and (repo / "edition" / f"{X}.xd").exists()
+    assert record(p)["puzzles"][0]["withdraw"]["state"] == "awaits-person"                   # the page is told
+    ledger_add(repo, setaside(by="Claude (AI proof reviewer)", via=AGENT))                    # an AI's set-aside: no more than triage's
+    assert write(repo, plan(repo, proofs, BOTH, "b"), "2026-12-02")["withdrawn"] == [] and (repo / "xd" / f"{X}.xd").exists()
+    ledger_add(repo, {**setaside(by="person"), "at": "2026-12-03T00:00:00Z"})                # then a person says so
+    p = plan(repo, proofs, BOTH, "b")
+    assert p["rows"][0]["withdraw"]["state"] == "to-take-out" and __import__("blitz.ship", fromlist=["x"]).withdrawals(p) == {"to-take-out": [X]}
+    assert (repo / "xd" / f"{X}.xd").exists()                                                # the plan alone (a dry run) removes nothing
+    assert write(repo, p, "2026-12-03")["withdrawn"] == [X] and p["rows"][0]["withdraw"]["state"] == "taken-out"
+    assert plan(repo, proofs, BOTH, "b")["rows"][0]["withdraw"]["state"] == "taken-out"      # and the record keeps saying so
+
+
+def test_a_withdrawn_rows_reason_comes_from_the_ledger_so_the_repo_alone_gives_it_again(tmp_path):
+    repo, proofs = ship_one(tmp_path)
+    ledger_add(repo, setaside())
+    write(repo, plan(repo, proofs, BOTH, "b"), "2026-12-02")
+    why = read_manifest(repo)[X]["why"]
+    assert why == "not in xd/: shipped, then taken out (set aside: outside the collection criteria: an advertisement (the owner))"
+    assert OWNER not in why                                                                  # by role: the manifest is public
+    (repo / "shipped.tsv").unlink()
+    run(repo, "games")                                                                       # blitz edition, with no plan and no old manifest
+    assert read_manifest(repo)[X]["why"] == why
+
+
+def test_a_puzzle_of_another_batch_or_one_the_scope_rule_defers_is_left_in_xd(tmp_path):
+    repo, proofs = ship_one(tmp_path)
+    ledger_add(repo, setaside())
+    p = plan(repo, proofs, BOTH, "another-batch")                                            # the same packets, read as another batch
+    assert not p["rows"][0].get("withdraw") and write(repo, p, "2026-12-02")["withdrawn"] == [] and (repo / "xd" / f"{X}.xd").exists()
+
+
+def test_a_puzzle_gxd_already_took_keeps_its_export_row_when_it_is_taken_out(tmp_path):
+    repo, proofs = ship_one(tmp_path)
+    f = repo / "gxd-exports.tsv"
+    head, row = f.read_text(encoding="utf-8").rstrip("\n").split("\n")
+    cols, cells = head.split("\t"), row.split("\t")
+    cells[cols.index("gxd_mr")] = "!512"
+    f.write_text(head + "\n" + "\t".join(cells) + "\n", encoding="utf-8", newline="\n")
+    ledger_add(repo, setaside())
+    write(repo, plan(repo, proofs, BOTH, "b"), "2026-12-02")
+    assert not (repo / "xd" / f"{X}.xd").exists()
+    assert f.read_text(encoding="utf-8") == head + "\n" + "\t".join(cells) + "\n"            # its credit and its link stay

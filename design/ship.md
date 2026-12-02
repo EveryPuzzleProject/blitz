@@ -533,7 +533,10 @@ What it does, in this order:
    as its edition's `Title`, written as the first header (`feature_title()`; the owner, 2026-12-02: the printed
    feature heading is the puzzle's name on the page when it has no other, and gxd's EDITORIAL.md says the same of a
    series heading). A heading read together with its byline (`Illustrated Crossword * by <Author>`, the Author being
-   the xd's own) is cut before the byline, and stars and separators left at its end are dropped. The `Feature`
+   the xd's own) is cut before the byline when it is plainly one (the Author has more than one word, or a star or
+   separator stands before "by"), and stars and separators left at its end are dropped. An Author spelled another
+   way than in the heading leaves the heading whole. A field-form xd is not given a Title this way: its edition is
+   its transcription. The `Feature`
    header stays, and the transcription stays without a Title. A puzzle with a Title of its own keeps it, whatever its
    Feature. The record says so (`title: {text, from: "feature", feature}`, and `title` among `kinds`), and the batch
    page and the proof page's "as it ships" view say the Title is the printed feature heading. A heading that is only
@@ -608,7 +611,7 @@ with any downstream reader (design/publishing-editions.md). It names no reader. 
   `edition`: paths in the repo (`xd/<xdid>.xd`, `edition/<xdid>.xd`); empty when there is no such file.
   `*_sha256`: the full sha256 of the file's text with LF line ends, lowercase hex. `shipped_at`, `batch`: the
   provenance row's. `published`: on a published row, the date (YYYY-MM-DD) the owner published the edition of its
-  batch; empty on any row that is not published (a held row in a published batch included). `proof_url`: the proof page. `record_url`: only a page recorded as published, in
+  batch; empty on a held row (one in a published batch included); on a withdrawn row, the date it had (below). `proof_url`: the proof page. `record_url`: only a page recorded as published, in
   `pipeline/record-pages.tsv` (`xdid url`), never made from the URL pattern; today no publication has that file, so
   it is empty everywhere but Judge's one-off manifest, which copies Judge's live pages from its older list
   (`gxd-exports.tsv`). The World's list names record pages that were never published (404), and they are not copied.
@@ -617,12 +620,21 @@ with any downstream reader (design/publishing-editions.md). It names no reader. 
   `cryptic-no-key`, published with the code, pending the owner); for a held row it starts with a code (an edition
   hold above; `not-published`; `no-provenance` for a file in `xd/` that `blitz ship` didn't ship, as GAMES's
   `games1977-09-01`; `older-path` for Judge). A row is never dropped: a puzzle no longer in `xd/` stays, `withdrawn`,
-  with its row's last values (its paths and sha256s name what was there), and its edition file is removed. **Taking
-  a shipped puzzle out** is a person's decision, not a file deleted by hand: a set-aside or a "not a crossword"
-  (`setaside:<pid>`, `drop:<pid>`) recorded after the puzzle shipped makes its row out, and the next `blitz ship
-  --write` removes its file from `xd/` (`take_out()`; the repo's history keeps it, its provenance row and its pinned
-  xdid stay, so the id is never given to another puzzle); the manifest's `why` then carries the person's reason
-  ("not in xd/: shipped, then taken out (set aside: <note> (<who>))"). `--record` alone takes nothing out. An edition
+  with its row's last values, and its edition file is removed. Those last values are kept on purpose: `transcription`,
+  `edition` and their sha256s name the files that were there (neither file exists any more), and `published` is the
+  date its edition had been published, so a reader can tell what it once took. So on a withdrawn row, and only
+  there, `edition` names a file that is gone and `published` is not empty. **Taking a shipped puzzle out** is a
+  person's decision, not a file deleted by hand: a set-aside or a "not a crossword" (`setaside:<pid>`, `drop:<pid>`)
+  recorded by a person after the puzzle shipped makes its row out, and the next `blitz ship --write` removes its file
+  from `xd/` (`take_out()`; the repo's history keeps it, its provenance row and its pinned xdid stay, so the id is
+  never given to another puzzle). A record the pipeline wrote (triage's own drop, an AI's: `by_person()`) never takes
+  a file out: the row's `withdraw.state` is `awaits-person`, the file and the edition stay, and the batch page and
+  the run say so. The manifest's `why` carries the person's reason, read from the ledger so the repo alone gives it
+  again, with the person named by role ("not in xd/: shipped, then taken out (set aside: <note> (the owner))").
+  The record's row has `withdraw: {xdids, by_person, state}` (`to-take-out`, `taken-out`, `awaits-person`), which the
+  batch page draws; a dry run lists what `--write` would take out. `--record` alone takes nothing out (the puzzle's
+  as-shipped file goes with the record, and its edition stays published until the write). A puzzle gxd has already
+  taken (`gxd_mr` or `exported` set in `gxd-exports.tsv`) keeps its row there. An edition
   taken back puts the batch's rows back to `held: not-published` (not a withdrawal). The gxd export's own hold list
   (`NOT_EXPORTED`) is not consulted.
 
