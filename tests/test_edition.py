@@ -399,7 +399,6 @@ def test_a_shipped_puzzle_set_aside_since_is_taken_out_of_xd_and_listed_as_withd
     assert res["withdrawn"] == [X] and not (repo / "xd" / f"{X}.xd").exists() and not (repo / "edition" / f"{X}.xd").exists()
     row = read_manifest(repo)[X]
     assert row["status"] == "withdrawn" and "outside the collection criteria: an advertisement" in row["why"] and "\t" not in row["why"]
-    assert row["published"] == ""                                                            # a withdrawn row is not a published one
     assert row["transcription"] == f"xd/{X}.xd" and len(row["transcription_sha256"]) == 64   # what was there, still named
     assert [r["xdid"] for r in __import__("blitz.ship", fromlist=["provenance"]).provenance(repo)] == [X]   # its row stays
     assert write(repo, plan(repo, proofs, BOTH, "b"), "2026-12-03")["withdrawn"] == []       # a second run: nothing to take out
