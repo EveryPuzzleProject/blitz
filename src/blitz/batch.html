@@ -256,7 +256,9 @@ const QORDER = ['question', 'unchecked', 'broken', 'shippable', 'shipped', 'set-
 // ---- gxd's import of the publication's editions (ship.json: gxd_import, and gxd on a puzzle), as its downloader's
 // dry run found it and blitz ship recorded it. The page draws the record: the outcome, each finding in the
 // downloader's words, the row it points to. No record: "not recorded".
-const GXDOUT = {held: 'held back', error: 'refused', converted: 'taken, with a doubt'};
+// a puzzle's pill and heading say its gravest recorded finding (held, then error, then warning); with none, the outcome
+const GXDOUT = {held: 'held back', error: "fails gxd's check", warning: 'taken, with a doubt', converted: 'taken'};
+const gxdWord = g => GXDOUT[['held', 'error', 'warning'].find(l => g.findings.some(f => f.level === l)) || g.outcome] || g.outcome || 'to look at';
 const GXDLEVEL = {held: 'holds it back', error: 'an error for gxd', warning: 'a warning'};
 const gxdChip = chip => {
   const g = SHIP && SHIP.gxd_import;
@@ -1271,7 +1273,7 @@ function drawQueues() {
     // what gxd's import says of its edition, as the ship record carries it (x.gxd): the pill on every list, the
     // findings with their proof page rows on the gxd import list
     const gx = x && x.gxd, gxk = gx ? (gx.findings.find(f => f.row) || {}).row || '' : '';
-    const gxHtml = gx && filter === 'gxd' ? `<div class="doubts">gxd's import, on its dry run of ${esc(((SHIP.gxd_import || {}).made || '').slice(0, 10) || 'a date not recorded')}: ${esc(GXDOUT[gx.outcome] || gx.outcome || 'outcome not recorded')}</div><ul class="why">${gx.findings.map(f => `<li class="g">${canOpen ? `<a href="${proofUrl(p.pid, f.row, rows)}"${TAB} title="${esc(f.code)}${f.where ? ' · ' + esc(f.where) : ''}">${esc(f.says || f.code)}</a>` : esc(f.says || f.code)} <span class="meta">${esc(GXDLEVEL[f.level] || f.level)}</span></li>`).join('')}</ul>` : '';
+    const gxHtml = gx && filter === 'gxd' ? `<div class="doubts">gxd's import, on its dry run of ${esc(((SHIP.gxd_import || {}).made || '').slice(0, 10) || 'a date not recorded')}: ${esc(gxdWord(gx))}</div><ul class="why">${gx.findings.map(f => `<li class="g">${canOpen ? `<a href="${proofUrl(p.pid, f.row, rows)}"${TAB} title="${esc(f.code)}${f.where ? ' · ' + esc(f.where) : ''}">${esc(f.says || f.code)}</a>` : esc(f.says || f.code)} <span class="meta">${esc(GXDLEVEL[f.level] || f.level)}</span></li>`).join('')}</ul>` : '';
     const side = filter === 'gxd' && gx && canOpen ? `<a class="open go" href="${proofUrl(p.pid, gxk, rows)}"${TAB}>Look at it →</a>`
       : q === 'question' && canOpen ? `<a class="open go" href="${proofUrl(p.pid, ask, rows)}"${TAB}>Answer it →</a>`
       : q === 'unchecked' && canOpen ? `<a class="open go" href="${proofUrl(p.pid, '', rows)}"${TAB}>Proofread →</a>`
@@ -1282,7 +1284,7 @@ function drawQueues() {
         <div class="meta">${esc(p.date)} · ${p.grid.length}×${(p.grid[0] || '').length}${p.byline ? ' · ' + esc(p.byline) : ''}${p.cryptic ? ' · cryptic' : ''}${rec ? '' : ' · triage: ' + esc(p.choice === 'drop' ? 'not a crossword' : p.triage || 'not recorded')}</div>
         ${q === 'question' && (x.asks || []).length ? asksHtmlQ(p, x, rows) : ''}${q === 'broken' ? askedHtmlQ(p, x, rows) + brokenHtmlQ(x) : ''}${q === 'set-aside' ? asideHtml(p) : ''}
         ${rec ? standsHtmlQ(p, x, q) + candHtmlQ(p, x) : `<div class="shipline none"><b>Where it stands: not recorded</b></div>`}${doubts}${gxHtml}</div>
-      <div class="side"><span class="pill ${k[1]}" title="${esc(k[3] || '')}">${k[0]}</span>${graded() && x ? gradePill(x) : ''}${x && x.spot_check ? '<span class="pill p-spot" title="in the maintainer\'s spot-check sample">Spot-check</span>' : ''}${gx ? `<span class="pill p-gxd" title="gxd's import, on its dry run: ${esc(gx.findings.map(f => f.says || f.code).join('; '))}">gxd: ${esc(GXDOUT[gx.outcome] || gx.outcome || 'to look at')}</span>` : ''}
+      <div class="side"><span class="pill ${k[1]}" title="${esc(k[3] || '')}">${k[0]}</span>${graded() && x ? gradePill(x) : ''}${x && x.spot_check ? '<span class="pill p-spot" title="in the maintainer\'s spot-check sample">Spot-check</span>' : ''}${gx ? `<span class="pill p-gxd" title="gxd's import, on its dry run: ${esc(gx.findings.map(f => f.says || f.code).join('; '))}">gxd: ${esc(gxdWord(gx))}</span>` : ''}
         <span class="state">${tally(p) || (WALKED.includes(q) && started(p.pid) ? '<b class="started">you started this</b>' : '')}</span>${side}</div></div>`;
   }).join('') || `<p class="meta">None.</p>`;
   wirePics(rows);
