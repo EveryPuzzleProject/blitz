@@ -537,8 +537,11 @@ def gxd_import(repo: Path) -> dict | None:
                "says": str(x.get("says") or ""), "where": str(x.get("where") or ""), "row": gxd_row(x.get("where") or "")}
               for x in z.get("findings") or [] if isinstance(x, dict)]
         if z.get("xdid") and fs:
-            puzzles[z["xdid"]] = {"outcome": str(z.get("outcome") or ""), "findings": fs}
+            # gxd_xdid: the id gxd's import would file it under (gxd letters puzzles of a date as they arrive: not EPP's letter)
+            puzzles[z["xdid"]] = {"outcome": str(z.get("outcome") or ""), "findings": fs,
+                                  **({"gxd_xdid": str(z["gxd_xdid"])} if z.get("gxd_xdid") else {})}
     return {**{k: d.get(k) or "" for k in ("made", "by", "repo", "commit")}, "counts": d.get("counts") or {},
+            **({"lint": d["lint"]} if isinstance(d.get("lint"), dict) else {}),
             "policy": [{"code": str(x.get("code") or ""), "says": str(x.get("says") or ""), "xdids": list(x.get("xdids") or [])}
                        for x in d.get("policy") or [] if isinstance(x, dict)], "puzzles": puzzles}
 

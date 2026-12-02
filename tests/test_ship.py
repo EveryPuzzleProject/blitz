@@ -620,7 +620,7 @@ def test_gxd_import_findings_go_on_their_puzzles_with_the_proof_page_row(tmp_pat
         "counts": {"published": 110, "converted": 104, "held": 6, "error": 0},
         "policy": [{"code": "GX008", "says": "letter suffix out of order", "xdids": ["games1977-09-01e", "games1977-09-01f"]}],
         "puzzles": [
-            {"xdid": xdid, "outcome": "held", "findings": [
+            {"xdid": xdid, "outcome": "held", "gxd_xdid": "games1978-03-01b", "findings": [
                 {"code": "no-title", "level": "held", "says": "no Title: gxd's files need one", "where": "header:Title"},
                 {"code": "XD002", "level": "shouting", "says": "a digit in the grid", "where": "grid"}]},
             {"xdid": "games1999-01-01", "outcome": "held", "findings": [{"code": "no-title", "level": "held", "says": "x", "where": ""}]},
@@ -628,7 +628,7 @@ def test_gxd_import_findings_go_on_their_puzzles_with_the_proof_page_row(tmp_pat
     p = plan(repo, tmp_path / "h" / "proof" / "run1", Rule(ai_ready="both"), "b")
     rec = record(p)
     (row,) = [r for r in rec["puzzles"] if r.get("gxd")]
-    assert row["xdid"] == xdid and row["gxd"]["outcome"] == "held"
+    assert row["xdid"] == xdid and row["gxd"]["outcome"] == "held" and row["gxd"]["gxd_xdid"] == "games1978-03-01b"
     assert [(x["code"], x["level"], x["row"]) for x in row["gxd"]["findings"]] == [("no-title", "held", "ev:title"), ("XD002", "warning", "grid")]
     g = rec["gxd_import"]
     assert g["listed"] == 1 and g["counts"]["held"] == 6 and g["commit"] == "22a625e38b20" and "puzzles" not in g

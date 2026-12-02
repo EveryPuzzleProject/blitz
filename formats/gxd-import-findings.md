@@ -41,11 +41,14 @@ record made from an older file says so by its `made` and `commit`.
 | `made`, `by` | when the dry run ran (UTC), and the command |
 | `pubid`, `repo`, `commit` | the publication as gxd knows it, its repository, and the commit its manifest was read at |
 | `counts` | `published`: every published edition of the publication at that commit. `due`: the editions this dry run tried (a run against a store skips the ones already fetched). Of those, how many it `converted`, `held` back, or failed on (`error`): the three add up to `due`. A file made before `due` existed gives only the ones it tried, as `published`; the batch page then says how many were tried and no total |
+| `lint` | `{tool, version}`: the lint whose errors and warnings are among the findings, when the dry run ran one |
 | `policy` | findings about ids or the series as a whole, not one puzzle to look at: `{code, says, xdids}`. Shown as one line on the list, not on each puzzle |
 | `puzzles` | only the puzzles with a finding a person should look at. One that converts clean is counted and not listed |
 
 A puzzle: `xdid` (the publication's, as in `shipped.tsv`), `outcome` (`converted`, `held`, `error`: the
-dry run's own word) and `findings`, each:
+dry run's own word), `gxd_xdid` when the downloader knows it (the id gxd's import would file the puzzle
+under: gxd letters a date's puzzles as they arrive, so it need not be the publication's; gxd's receipts
+map one to the other) and `findings`, each:
 
 | Field | Holds |
 |---|---|
