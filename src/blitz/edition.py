@@ -407,7 +407,7 @@ def run(repo: Path, pub: str, plan: dict | None = None, today: str = "") -> dict
             # why: a person's set-aside or drop, in the plan's words when blitz ship is taking it out now (ship.take_out)
             said = next((r.get("why", "") for r in (plan or {}).get("rows") or []
                          if row and r.get("pid") == row.get("pid") and r.get("status") == "out"), "")
-            rows[xdid] = {**mrow, **{k: v for k, v in last.items() if v}, "status": "withdrawn",
+            rows[xdid] = {**mrow, **{k: v for k, v in last.items() if v}, "status": "withdrawn", "published": "",  # not published any more
                           "why": last["why"] if last.get("status") == "withdrawn"
                           else "not in xd/: shipped, then taken out" + (f" ({_one_line(said)})" if said else "")}
             if (out_dir / f"{xdid}.xd").exists():
