@@ -24,7 +24,7 @@ record made from an older file says so by its `made` and `commit`.
   "pubid": "games",
   "repo": "EveryPuzzleProject/games",
   "commit": "22a625e38b202acc2eb41623ed97af61f9c6aac4",
-  "counts": {"published": 110, "converted": 104, "held": 6, "error": 0},
+  "counts": {"published": 110, "due": 110, "converted": 104, "held": 6, "error": 0},
   "policy": [{"code": "GX008", "says": "letter suffix out of order", "xdids": ["games1977-09-01e"]}],
   "puzzles": [
     {"xdid": "games1977-09-01g", "outcome": "held",
@@ -40,7 +40,7 @@ record made from an older file says so by its `made` and `commit`.
 | `format` | `gxd-import-findings/1`. A file with another value is not read: the batch page says the import is not recorded, and why |
 | `made`, `by` | when the dry run ran (UTC), and the command |
 | `pubid`, `repo`, `commit` | the publication as gxd knows it, its repository, and the commit its manifest was read at |
-| `counts` | of the whole publication at that commit: `published` editions, and how many the dry run `converted`, `held` back, or failed on (`error`) |
+| `counts` | `published`: every published edition of the publication at that commit. `due`: the editions this dry run tried (a run against a store skips the ones already fetched). Of those, how many it `converted`, `held` back, or failed on (`error`): the three add up to `due`. A file made before `due` existed gives only the ones it tried, as `published`; the batch page then says how many were tried and no total |
 | `policy` | findings about ids or the series as a whole, not one puzzle to look at: `{code, says, xdids}`. Shown as one line on the list, not on each puzzle |
 | `puzzles` | only the puzzles with a finding a person should look at. One that converts clean is counted and not listed |
 

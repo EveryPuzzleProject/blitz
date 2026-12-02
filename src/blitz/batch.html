@@ -267,7 +267,9 @@ const gxdChip = chip => {
   const c = g.counts || {};
   const pol = (g.policy || []).map(x => `${(x.xdids || []).length} ${esc(x.code)}: ${esc(x.says)}`).join('; ');
   return chip('gxd', 'gxd import', g.listed || 0, `what gxd's downloader said of this publication's editions on its dry run of ${(g.made || '').slice(0, 10)}`)
-    + (filter === 'gxd' ? ` <span class="meta">of ${c.published ?? '?'} published editions, gxd takes ${c.converted ?? '?'}, holds back ${c.held ?? '?'}, refuses ${c.error ?? '?'} (the whole publication, at ${esc((g.commit || '').slice(0, 7) || 'a commit not recorded')})${pol ? '. About ids, not one puzzle: ' + pol : ''}</span>` : '');
+    // counts.due: the editions this dry run tried (converted + held + error); counts.published: every published edition
+    // of the publication at that commit. A file made before `due` gives only the ones it tried, as `published`
+    + (filter === 'gxd' ? ` <span class="meta">on that dry run gxd's downloader tried ${c.due ?? c.published ?? '?'} edition(s)${c.due != null ? ` of the publication's ${c.published ?? '?'} published` : ''}: it takes ${c.converted ?? '?'}, holds back ${c.held ?? '?'}, refuses ${c.error ?? '?'} (the whole publication, not this batch alone, at ${esc((g.commit || '').slice(0, 7) || 'a commit not recorded')})${pol ? '. About ids, not one puzzle: ' + pol : ''}</span>` : '');
 };
 const WALKED = ['question', 'unchecked', 'spot'];  // the lists a person walks on the proof page
 const recorded = () => !!(SHIP && SHIP.counts && SHIP.counts.queues);
