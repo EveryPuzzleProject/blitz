@@ -497,6 +497,94 @@ def spot(pid: str) -> bool:
     return int(hashlib.sha1(pid.encode("utf-8")).hexdigest()[:8], 16) % SPOT_ONE_IN == 0
 
 
+# ---- what gxd's import says of the published editions (formats/gxd-import-findings.md) ----------------
+# gxd is one downstream reader of a publication's edition. Its downloader's dry run (`gxd-downloader epp --dry-run
+# --findings`) says which editions it can't take and why; that file, kept in the publication repo, is read here and
+# each finding goes on its puzzle in the ship record, with the proof page row it points to. The batch page draws
+# them (its "gxd import" list); nothing here or there works a finding out.
+GXD_IMPORT = "pipeline/gxd-import.json"
+GXD_IMPORT_FORMAT = "gxd-import-findings/1"
+GXD_LEVELS = ("held", "error", "warning")  # gravest first
+GXD_COUNTS = ("published", "due", "converted", "held", "error")
+GXD_MAX = {"findings": 50, "policy": 20, "xdids": 500, "says": 500}  # what one file may put into a public record
+
+
+def gxd_row(where) -> str:
+    """The proof page row a finding's place is on (its ?k=, as proof.html's rowTarget takes it): a header's row
+    (`header:Title` is ev:title; the notes are `notes`), the grid (the answer key is checked there too), a square
+    of it, a clue's row; "" for the puzzle as a whole or a place the page has no row for."""
+    where = str(where or "").strip()
+    if where.lower().startswith("header:"):
+        name = re.sub(r"[^a-z0-9]+", "_", where[7:].lower()).strip("_")
+        return "notes" if name in ("notes", "note") else "ev:" + name if name else ""
+    if where in ("grid", "key") or re.fullmatch(r"cell:r\d+c\d+", where):
+        return "grid" if where == "key" else where
+    m = re.fullmatch(r"clue:([AaDd])(\d+)(\^[A-Za-z][\w-]*)?", where)
+    return f"clue:{m[1].upper()}{m[2]}{m[3] or ''}" if m else ""
+
+
+def gxd_import(repo: Path) -> dict | None:
+    """The publication's gxd import findings as the ship record carries them: {made, by, repo, commit, counts, lint,
+    policy, puzzles: {xdid: {outcome, level, findings: [{code, level, says, where, row}], gxd_xdid, edition_sha256}},
+    now: {xdid: its edition's sha256 in the manifest today}}; None when the repo has no findings file; {"problem":
+    ...} when the file isn't in the format (shown as not recorded, with the reason). Nothing in the file is trusted
+    for its type or its size: what isn't in the format is left out, never passed on."""
+    f = repo / GXD_IMPORT
+    if not f.exists():
+        return None
+    try:
+        d = json.loads(f.read_text(encoding="utf-8-sig"))
+    except (ValueError, RecursionError) as e:
+        return {"problem": f"{GXD_IMPORT} is not JSON ({str(e)[:120]})", "puzzles": {}}
+    if not isinstance(d, dict) or d.get("format") != GXD_IMPORT_FORMAT or not isinstance(d.get("puzzles"), list):
+        return {"problem": f"{GXD_IMPORT} is not {GXD_IMPORT_FORMAT}", "puzzles": {}}
+    text = lambda v, n=GXD_MAX["says"]: v[:n] if isinstance(v, str) else ""
+    puzzles = {}
+    for z in d["puzzles"]:
+        if not isinstance(z, dict) or not isinstance(z.get("xdid"), str) or not z["xdid"]:
+            continue
+        fs = [{"code": text(x.get("code"), 40), "level": x.get("level") if x.get("level") in GXD_LEVELS else "warning",
+               "says": text(x.get("says")), "where": text(x.get("where"), 80), "row": gxd_row(text(x.get("where"), 80))}
+              for x in (z.get("findings") if isinstance(z.get("findings"), list) else [])[:GXD_MAX["findings"]] if isinstance(x, dict)]
+        if fs:
+            # level: the gravest of its findings, for the page's pill. gxd_xdid: the id gxd's import would file it
+            # under (gxd letters a date's puzzles as they arrive: not EPP's letter). edition_sha256: the edition the
+            # findings are about, as the manifest named it when the dry run read it
+            puzzles[z["xdid"]] = {"outcome": text(z.get("outcome"), 20), "level": next(l for l in GXD_LEVELS if any(x["level"] == l for x in fs)),
+                                  "findings": fs, **({"gxd_xdid": text(z["gxd_xdid"], 60)} if text(z.get("gxd_xdid"), 60) else {}),
+                                  **({"edition_sha256": text(z["edition_sha256"], 64)} if text(z.get("edition_sha256"), 64) else {})}
+    counts = d.get("counts") if isinstance(d.get("counts"), dict) else {}
+    lint = d.get("lint") if isinstance(d.get("lint"), dict) else {}
+    return {**{k: text(d.get(k), 80) for k in ("made", "by", "repo", "commit")},
+            "counts": {k: counts[k] for k in GXD_COUNTS if isinstance(counts.get(k), int) and not isinstance(counts.get(k), bool)},
+            **({"lint": {k: text(lint.get(k), 40) for k in ("tool", "version")}} if lint else {}),
+            "policy": [{"code": text(x.get("code"), 40), "says": text(x.get("says")),
+                        "xdids": [v for v in (x.get("xdids") if isinstance(x.get("xdids"), list) else [])[:GXD_MAX["xdids"]] if isinstance(v, str)]}
+                       for x in (d.get("policy") if isinstance(d.get("policy"), list) else [])[:GXD_MAX["policy"]] if isinstance(x, dict)],
+            "puzzles": puzzles,
+            # the manifest's editions today, to tell a finding about an edition since remade (and every id the
+            # publication uses, to say when gxd's id for a puzzle is another puzzle's id here)
+            "now": {r["xdid"]: r.get("edition_sha256", "") for r in _tsv(repo / "shipped.tsv") if r.get("xdid")}}
+
+
+def gxd_of(p: dict, r: dict) -> dict | None:
+    """What gxd's import says of one row's puzzle, for the record: its findings entry, with stale (the edition has
+    been remade since the dry run read it: the finding may no longer hold; absent when the file gives no
+    fingerprint to tell by) and gxd_xdid_other (gxd's id for it is another puzzle's id in this publication). Only
+    for a row whose xdid is its own file's: one held because another import's file has that id (xd-exists) carries
+    that other puzzle's id, and gets nothing."""
+    g = p.get("gxd") or {}
+    gx = (g.get("puzzles") or {}).get(r.get("xdid") or "")
+    if not gx or r.get("reason") == "xd-exists":
+        return None
+    ed = (p.get("editions") or {}).get(r["pid"]) or {}
+    now = ed.get("sha256") or (g.get("now") or {}).get(r["xdid"]) or ""
+    was = gx.get("edition_sha256")
+    other = gx.get("gxd_xdid") and gx["gxd_xdid"] != r["xdid"] and gx["gxd_xdid"] in (g.get("now") or {})
+    return {**{k: v for k, v in gx.items() if k != "edition_sha256"}, **({"stale": was != now} if was and now else {}),
+            **({"gxd_xdid_other": True} if other else {})}
+
+
 def queues(rows: list[dict]) -> list[dict]:
     """Every row's queue and its place in it, set on the rows: what the batch page asks of people.
 
@@ -2204,6 +2292,7 @@ def plan(repo: Path, proof_root: Path, rule: Rule, batch: str = "", site: dict |
             "ignore": list(rule.ignore), "owner": list(rule.owner), **{k: getattr(rule, k) for k in WHOSE_INPUT}, "ship_grades": list(rule.ship_grades)},
             "means": means, "digest": digest(rows, batch or run, means), "scope": scope, "rows": rows, "passing": passing, "pins": [p for p in pins if p["xdid"] in {x["xdid"] for x in passing.values()}],
             "site": new_site, "packs": packs}
+    out["gxd"] = gxd_import(repo)  # what gxd's import says of the publication's editions, when its dry run has been kept
     from . import edition  # the edition of each passing puzzle, and whether the batch's edition is published (design/ship.md, "The edition")
     out["editions"] = edition.preview(repo, out["pub"], out, recs, rule)
     out["edition_published"] = edition.published_of(recs, rule, out["batch"])
@@ -3192,6 +3281,15 @@ def record(p: dict, public: bool = True) -> dict:
             # the owner's "Publish the edition" for the batch (the ledger's publish-edition:<batch>) and how many of its
             # puzzles' editions that publishes: shipped (in xd/), the edition made (design/ship.md, "The edition")
             "edition_published": _published_public(p.get("edition_published") or {"published": False, "at": "", "by": ""}, public),
+            # gxd's import of the publication's editions, as its downloader's dry run found it (gxd_import): when and at
+            # which commit, its counts, the findings that are about ids and not one puzzle (policy), and how many of
+            # this batch's puzzles carry a finding. Absent when the publication has kept no findings file
+            # listed: this batch's puzzles with a finding; elsewhere: the file's other puzzles, in the publication's
+            # other batches or in none; stale: how many of the listed are about an edition since remade
+            **({"gxd_import": {**{k: v for k, v in p["gxd"].items() if k not in ("puzzles", "now")},
+                               "listed": sum(1 for r in p["rows"] if gxd_of(p, r)),
+                               "elsewhere": len(p["gxd"]["puzzles"]) - sum(1 for r in p["rows"] if gxd_of(p, r)),
+                               "stale": sum(1 for r in p["rows"] if (gxd_of(p, r) or {}).get("stale"))}} if p.get("gxd") else {}),
             "editions_published": editions_published(p)}
 
 
@@ -3222,7 +3320,10 @@ def _recorded_more(p: dict, r: dict) -> dict:
     place = printed_place(pk.get("xd", ""), pk.get("ocr") or {}, pk.get("review") or {})
     x = (p.get("passing") or {}).get(r["pid"])
     ed = (p.get("editions") or {}).get(r["pid"])
+    gx = gxd_of(p, r)
     return {**({"printed": place} if place else {}), **({"as_shipped": fingerprint(x["text"])} if x else {}),
+            # what gxd's import says of its edition (gxd_import): the downloader's outcome and each finding with its row
+            **({"gxd": gx} if gx else {}),
             # its edition (edition/<xdid>.xd): made, with its fingerprint, or held, with the codes that hold it
             **({"edition": {"status": ed["status"], "xd_fp": ed["xd_fp"], "held": [h["code"] for h in ed["held"]],
                             "corrections": sum(c["done"] in ("applied", "noted") for c in ed["corrections"])}} if ed else {})}

@@ -155,3 +155,25 @@ counts agree with the rows; `grade_order` is each row's own place; `walk` is exa
 ships, in that order, each with an `as_shipped` fingerprint; the sample's puzzles ship at the
 grade they are listed under and are the rows marked `to_read`; `failures` is ranked. On
 `provenance.jsonl`: each row's `grade`, where it has one. It reads the files and nothing else.
+
+## gxd's import (`gxd_import`, and `gxd` on a puzzle)
+
+When the publication's repository has `pipeline/gxd-import.json` ([gxd-import-findings.md](gxd-import-findings.md): what
+gxd's downloader said of its editions on a dry run), the record carries it:
+
+- on the batch, `gxd_import`: `made`, `by`, `repo`, `commit`, `counts`, `lint` and `policy` as the file has them (they are
+  of the whole publication, not this batch); `listed`, how many of this batch's puzzles carry a finding; `elsewhere`, how
+  many of the file's puzzles are in the publication's other batches or in none; `stale`, how many of the listed are about
+  an edition remade since the dry run. With a file that
+  isn't in the format: `problem`, and nothing on any puzzle. With no file: the field is absent, and the batch page says
+  the import is not recorded.
+- on a puzzle the file names, `gxd`: `outcome` (`converted`, `held`, `error`), `level` (the gravest of its findings:
+  `held`, `error`, `warning`), and `findings`, each `{code, level, says, where, row}`; `row` is the proof page row for
+  `where`, added by `blitz ship`. Also, when they apply: `gxd_xdid` (the id gxd would file it under) and
+  `gxd_xdid_other: true` (that id is another puzzle's in this publication); `stale` (`true` when the puzzle's edition is
+  not the one the file's `edition_sha256` names: the finding may no longer hold; absent when the file gives no
+  fingerprint). A row held because another import's file has its id (`xd-exists`) gets none: the id is that file's.
+
+The batch page shows a **gxd import** chip beside the queues whenever `listed` is above 0. Its list (`?f=gxd`) shows those puzzles with their thumbnails, each finding in the
+downloader's words as a link to its row on the proof page; a puzzle with a finding carries a `gxd:` pill on every list.
+
