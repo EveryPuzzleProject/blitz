@@ -46,7 +46,9 @@ record made from an older file says so by its `made` and `commit`.
 | `puzzles` | only the puzzles with a finding a person should look at. One that converts clean is counted and not listed |
 
 A puzzle: `xdid` (the publication's, as in `shipped.tsv`), `outcome` (`converted`, `held`, `error`: the
-dry run's own word), `gxd_xdid` when the downloader knows it (the id gxd's import would file the puzzle
+dry run's own word), `edition_sha256` (the `edition_sha256` of the puzzle's row in the `shipped.tsv` the
+run read: which edition the findings are about, so a reader can tell when it has been remade since),
+`gxd_xdid` when the downloader knows it (the id gxd's import would file the puzzle
 under: gxd letters a date's puzzles as they arrive, so it need not be the publication's; gxd's receipts
 map one to the other) and `findings`, each:
 
@@ -55,8 +57,14 @@ map one to the other) and `findings`, each:
 | `code` | a short stable name of the downloader's (`no-title`, `no-key`), or the lint rule's id (`XD002`) |
 | `level` | `held` (gxd won't take the file until it is mended), `error` (it would fail gxd's checks), `warning` (taken, with a doubt). Lint's info level is left out. Any other value is read as `warning` |
 | `says` | the reason in plain words, as the downloader prints it. The batch page shows it as it is |
-| `where` | the place in the puzzle, when known: `header:<Name>`, `grid`, `key`, `clue:<label>` (`clue:A12`, `clue:D3^Easier`), or `""` for the puzzle as a whole |
+| `where` | the place in the puzzle, when known: `header:<Name>`, `grid`, `cell:r<row>c<col>` (a square, 1-based), `key`, `clue:<label>` (`clue:A12`, `clue:D3^Easier`), or `""` for the puzzle as a whole |
 
 `blitz ship` adds `row` to each finding: the proof page row for its `where` (`header:Title` is
-`ev:title`; `grid` and `key` are `grid`; a clue is its own row; anything else has none, and the link
-opens the page at its top).
+`ev:title`, `header:Notes` is `notes`; `grid` and `key` are `grid`; a square and a clue are their own
+rows; anything else has none, and the link opens the page at its top).
+
+**Nothing in the file is trusted for its type or size.** `blitz ship` keeps text as text (cut at 500
+characters for `says`), counts only when they are whole numbers under the five names above, `lint`'s
+`tool` and `version` only, at most 50 findings a puzzle; an entry that isn't in the form is left out.
+A file that isn't JSON or isn't this format is a `problem`: the batch page says the import is not
+recorded, and why. A UTF-8 byte-order mark is read past.

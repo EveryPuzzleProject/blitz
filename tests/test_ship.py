@@ -630,9 +630,62 @@ def test_gxd_import_findings_go_on_their_puzzles_with_the_proof_page_row(tmp_pat
     (row,) = [r for r in rec["puzzles"] if r.get("gxd")]
     assert row["xdid"] == xdid and row["gxd"]["outcome"] == "held" and row["gxd"]["gxd_xdid"] == "games1978-03-01b"
     assert [(x["code"], x["level"], x["row"]) for x in row["gxd"]["findings"]] == [("no-title", "held", "ev:title"), ("XD002", "warning", "grid")]
+    assert row["gxd"]["level"] == "held" and "stale" not in row["gxd"]   # the gravest finding; no fingerprint in this file to tell staleness by
     g = rec["gxd_import"]
-    assert g["listed"] == 1 and g["counts"]["held"] == 6 and g["commit"] == "22a625e38b20" and "puzzles" not in g
+    assert g["listed"] == 1 and g["elsewhere"] == 1 and g["stale"] == 0 and g["counts"]["held"] == 6 and g["commit"] == "22a625e38b20"
+    assert "puzzles" not in g and "now" not in g
     assert g["policy"] == [{"code": "GX008", "says": "letter suffix out of order", "xdids": ["games1977-09-01e", "games1977-09-01f"]}]
     f.write_text(json.dumps({"format": "something-else/9", "puzzles": []}), encoding="utf-8")
     rec = record(plan(repo, tmp_path / "h" / "proof" / "run1", Rule(ai_ready="both"), "b"))
     assert "is not gxd-import-findings/1" in rec["gxd_import"]["problem"] and not any("gxd" in r for r in rec["puzzles"])
+
+
+def test_gxd_rows_are_the_proof_pages_own():
+    from blitz.ship import gxd_row
+
+    assert gxd_row("header:Notes") == "notes" and gxd_row("header:Puzzle Number") == "ev:puzzle_number"
+    assert gxd_row("cell:r3c4") == "cell:r3c4" and gxd_row("clue:a12") == "clue:A12" and gxd_row("clue:d3^Easier") == "clue:D3^Easier"
+    assert gxd_row("clue:A1^Two Words") == "" and gxd_row(5) == "" and gxd_row(None) == "" and gxd_row("header:") == ""
+
+
+def test_a_malformed_gxd_findings_file_is_a_problem_or_is_left_out_never_a_crash(tmp_path):
+    """What an independent review fed it (2026-12-02): each crashed blitz ship or went into the public record."""
+    from blitz import ship
+
+    repo = tmp_path / "games"
+    (repo / "pipeline").mkdir(parents=True)
+    f = repo / ship.GXD_IMPORT
+    for bad in ("not json", "[" * 100000, json.dumps({"format": "gxd-import-findings/1", "puzzles": {}}), json.dumps([1, 2])):
+        f.write_text(bad, encoding="utf-8")
+        assert ship.gxd_import(repo)["problem"] and ship.gxd_import(repo)["puzzles"] == {}
+    ok = {"xdid": "games1980-01-01", "outcome": "held", "edition_sha256": "abc",
+          "findings": [{"code": "no-title", "level": "held", "says": "s" * 2000, "where": 5}, "junk", None]}
+    f.write_text("\ufeff" + json.dumps({
+        "format": "gxd-import-findings/1", "made": 20261202, "commit": ["x"], "by": "run", "repo": "r",
+        "counts": {"published": "<img src=x onerror=alert(1)>", "due": 110, "converted": True, "held": 6, "extra": 9},
+        "lint": {"tool": "xdlint", "version": 7, "path": "C:/secret"},
+        "policy": [{"code": "GX008", "says": "s", "xdids": 3}, {"code": "GX9", "says": "t", "xdids": "games1980"}, "junk"],
+        "puzzles": ["a string", None, {"xdid": ["a"], "findings": [{"code": "x"}]}, {"xdid": "games1980-01-01b", "findings": "none"},
+                    {"xdid": "games1980-01-01c", "findings": []}, ok]}), encoding="utf-8")   # a BOM, as Windows tools write
+    g = ship.gxd_import(repo)
+    assert "problem" not in g and list(g["puzzles"]) == ["games1980-01-01"]
+    z = g["puzzles"]["games1980-01-01"]
+    assert z["level"] == "held" and z["edition_sha256"] == "abc" and len(z["findings"]) == 1
+    assert z["findings"][0]["where"] == "" and z["findings"][0]["row"] == "" and len(z["findings"][0]["says"]) == 500
+    assert g["made"] == "" and g["commit"] == "" and g["counts"] == {"due": 110, "held": 6}   # only whole numbers, only known names
+    assert g["lint"] == {"tool": "xdlint", "version": ""} and [x["xdids"] for x in g["policy"]] == [[], []]
+
+
+def test_a_gxd_finding_goes_stale_when_its_edition_is_remade_and_stays_off_another_imports_file():
+    from blitz.ship import gxd_of
+
+    gx = {"outcome": "held", "level": "held", "findings": [{"code": "no-title"}], "edition_sha256": "old", "gxd_xdid": "games1980-05-01e"}
+    p = {"gxd": {"puzzles": {"games1980-05-01g": gx}, "now": {"games1980-05-01g": "old", "games1980-05-01e": "zzz"}}, "editions": {}}
+    row = {"pid": "p1", "xdid": "games1980-05-01g", "reason": ""}
+    got = gxd_of(p, row)
+    assert got["stale"] is False and got["gxd_xdid_other"] is True and "edition_sha256" not in got   # e here is another puzzle
+    assert gxd_of({**p, "editions": {"p1": {"sha256": "new"}}}, row)["stale"] is True   # this run remakes the edition
+    p["gxd"]["now"]["games1980-05-01g"] = "new"
+    assert gxd_of(p, row)["stale"] is True   # the manifest's edition has changed since the dry run
+    assert "stale" not in gxd_of({"gxd": {"puzzles": {"x": {k: v for k, v in gx.items() if k != "edition_sha256"}}, "now": {"x": "n"}}}, {"pid": "p", "xdid": "x"})
+    assert gxd_of(p, {**row, "reason": "xd-exists"}) is None and gxd_of(p, {"pid": "p2", "xdid": "games1999"}) is None

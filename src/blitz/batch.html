@@ -256,20 +256,28 @@ const QORDER = ['question', 'unchecked', 'broken', 'shippable', 'shipped', 'set-
 // ---- gxd's import of the publication's editions (ship.json: gxd_import, and gxd on a puzzle), as its downloader's
 // dry run found it and blitz ship recorded it. The page draws the record: the outcome, each finding in the
 // downloader's words, the row it points to. No record: "not recorded".
-// a puzzle's pill and heading say its gravest recorded finding (held, then error, then warning); with none, the outcome
-const GXDOUT = {held: 'held back', error: "fails gxd's check", warning: 'taken, with a doubt', converted: 'taken'};
-const gxdWord = g => GXDOUT[['held', 'error', 'warning'].find(l => g.findings.some(f => f.level === l)) || g.outcome] || g.outcome || 'to look at';
+// a puzzle's pill and heading say its gravest finding as blitz ship recorded it (gxd.level); a finding about an
+// edition since remade (gxd.stale) says that instead: it may no longer hold
+const GXDOUT = {held: 'held back', error: "would fail gxd's check", warning: 'taken, with a doubt'};
+const gxdWord = g => g.stale ? 'finding out of date' : GXDOUT[g.level] || g.outcome || 'to look at';
+const num = v => Number.isFinite(v) ? String(v) : '?';  // a count is drawn only as a number
 const GXDLEVEL = {held: 'holds it back', error: 'an error for gxd', warning: 'a warning'};
-const gxdChip = chip => {
+const gxdMade = () => esc(String((SHIP.gxd_import || {}).made || '').slice(0, 10) || 'a date not recorded');
+// the chip, beside the queues whenever a puzzle of the batch has a finding (whatever queue it is in)
+const gxdChip = chip => SHIP && SHIP.gxd_import && SHIP.gxd_import.listed
+  ? chip('gxd', 'gxd import', num(SHIP.gxd_import.listed), `what gxd's downloader said of this publication's editions on its dry run of ${gxdMade()}: a puzzle here can also be in any queue`) : '';
+// the line over the list (and, under Shipped, the note that nothing is recorded)
+const gxdLine = () => {
   const g = SHIP && SHIP.gxd_import;
   if (!g) return ` <span class="meta">gxd import: not recorded (no dry run of gxd's downloader kept for this publication)</span>`;
   if (g.problem) return ` <span class="meta">gxd import: not recorded (${esc(g.problem)})</span>`;
+  if (filter !== 'gxd') return '';
   const c = g.counts || {};
   const pol = (g.policy || []).map(x => `${(x.xdids || []).length} ${esc(x.code)}: ${esc(x.says)}`).join('; ');
-  return chip('gxd', 'gxd import', g.listed || 0, `what gxd's downloader said of this publication's editions on its dry run of ${(g.made || '').slice(0, 10)}`)
+  return ` <span class="meta">gxd import, on its dry run of ${gxdMade()}${g.lint && g.lint.tool ? ` (with ${esc(g.lint.tool)} ${esc(g.lint.version || '')})` : ''}:</span>`
     // counts.due: the editions this dry run tried (converted + held + error); counts.published: every published edition
     // of the publication at that commit. A file made before `due` gives only the ones it tried, as `published`
-    + (filter === 'gxd' ? ` <span class="meta">on that dry run gxd's downloader tried ${c.due ?? c.published ?? '?'} edition(s)${c.due != null ? ` of the publication's ${c.published ?? '?'} published` : ''}: it takes ${c.converted ?? '?'}, holds back ${c.held ?? '?'}, refuses ${c.error ?? '?'} (the whole publication, not this batch alone, at ${esc((g.commit || '').slice(0, 7) || 'a commit not recorded')})${pol ? '. About ids, not one puzzle: ' + pol : ''}</span>` : '');
+    + ` <span class="meta">gxd's downloader tried ${num(c.due ?? c.published)} edition(s)${c.due != null ? ` of the publication's ${num(c.published)} published` : ''}: it converts ${num(c.converted)}, holds back ${num(c.held)}, fails outright on ${num(c.error)} (the whole publication, not this batch alone, at ${esc(String(g.commit || '').slice(0, 7) || 'a commit not recorded')}). A converted file can still carry a finding that would fail gxd's check.${g.elsewhere ? ` ${num(g.elsewhere)} more puzzle(s) with a finding are in this publication's other batches, or in none.` : ''}${g.stale ? ` <b>${num(g.stale)} here are about an edition remade since: make the dry run again.</b>` : ''}${pol ? ' About ids, not one puzzle: ' + pol : ''}</span>`;
 };
 const WALKED = ['question', 'unchecked', 'spot'];  // the lists a person walks on the proof page
 const recorded = () => !!(SHIP && SHIP.counts && SHIP.counts.queues);
@@ -1245,7 +1253,7 @@ function drawQueues() {
   const first = walk[0] && filter === 'question' ? ((shipOf(walk[0]).asks || [])[0] || {}).row : '';
   $('#chips').innerHTML = (rec ? QORDER.filter(q => q !== 'deferred' || n(q)).map(q => chip(q, QUEUE[q][0], n(q), QUEUE[q][3])).join('')
       + (none ? chip('none', 'Not recorded', none, "the ship record doesn't list them") : '') : `<span class="meta">Queues: <b>not recorded</b></span>`)
-    + chip('all', 'All', D.puzzles.length, rec ? 'the queues add up to this' : '')
+    + chip('all', 'All', D.puzzles.length, rec ? 'the queues add up to this' : '') + (rec ? gxdChip(chip) : '')
     + (walk.length ? `<a class="walk go" href="${proofUrl(walk[0].pid, first, walk)}"${TAB}>${filter === 'spot' ? `Spot-check these ${walk.length} →` : filter === 'question' ? `Start with these ${walk.length} →` : `Start proofreading these ${walk.length} →`}</a>` : '');
   // within a queue: the shared questions (largest group first), the stages broken puzzles point to, the spot-check sample
   const subs = (label, keys, name, of) => `<span class="meta">${label}</span>` + keys.map(k => `<button class="chip ${sub === k ? 'on' : ''}" data-s="${esc(k)}">${esc(name(k))} <b>${D.puzzles.filter(p => queueOf(p) === filter && of(p) === k).length}</b></button>`).join('');
@@ -1256,7 +1264,8 @@ function drawQueues() {
   $('#causechips').className = 'chips subchips';
   $('#causechips').innerHTML = !rec ? '' : filter === 'question' && groups.length ? subs('Shared questions first:', groups, groupName, groupOf)
     : filter === 'broken' ? subs('Points to:', uniq(stageOf).sort((a, b) => count(b) - count(a)), k => STAGENAME[k] || k, stageOf)
-    : filter === 'shipped' || filter === 'spot' || filter === 'gxd' ? `<span class="meta">For the maintainer:</span>` + chip('spot', 'Spot-check', sc, `a fixed sample, about one in ${(SHIP.spot || {}).one_in || 10} of the ${(SHIP.spot || {}).of || 'shipped puzzles'}, chosen by ${(SHIP.spot || {}).by || 'the puzzle id'}`) + gxdChip(chip) : '';
+    : filter === 'gxd' ? gxdLine()
+    : filter === 'shipped' || filter === 'spot' ? `<span class="meta">For the maintainer:</span>` + chip('spot', 'Spot-check', sc, `a fixed sample, about one in ${(SHIP.spot || {}).one_in || 10} of the ${(SHIP.spot || {}).of || 'shipped puzzles'}, chosen by ${(SHIP.spot || {}).by || 'the puzzle id'}`) + gxdLine() : '';
   $('#shipchips').innerHTML = rec ? `<span class="meta recnote">${D.puzzles.filter(p => (shipOf(p) || {}).reviewed).length} of ${D.puzzles.length} reviewed by a person (an AI's review alone never counts as that) · as blitz ship recorded it on ${esc((SHIP.at || '').slice(0, 10))}: `
     + `one person's Ready and no Not ready ships; the maintainer's decision overrides${SHIP.rule.ai_ready !== 'off' ? `; the AI reviewer's Ready counts${SHIP.rule.ai_ready === 'both' ? ' with a passing ship check' : ''}` : ''}. Answers given since then show on the cards, and move a puzzle when the record is made again.</span>`
     + (graded() ? ` <a class="walk" style="margin-left:0" href="${digestUrl()}">The run's digest: every puzzle by its grade, and the xd files that ship →</a>` : ` <span class="meta">The run's digest: not recorded (this ship record is from before the grades).</span>`) : '';
@@ -1275,7 +1284,7 @@ function drawQueues() {
     // what gxd's import says of its edition, as the ship record carries it (x.gxd): the pill on every list, the
     // findings with their proof page rows on the gxd import list
     const gx = x && x.gxd, gxk = gx ? (gx.findings.find(f => f.row) || {}).row || '' : '';
-    const gxHtml = gx && filter === 'gxd' ? `<div class="doubts">gxd's import, on its dry run of ${esc(((SHIP.gxd_import || {}).made || '').slice(0, 10) || 'a date not recorded')}: ${esc(gxdWord(gx))}${gx.gxd_xdid ? ` · gxd would file it as ${esc(gx.gxd_xdid)}${gx.gxd_xdid !== x.xdid ? ` (here it is ${esc(x.xdid)}: gxd letters a date's puzzles as they arrive)` : ''}` : ''}</div><ul class="why">${gx.findings.map(f => `<li class="g">${canOpen ? `<a href="${proofUrl(p.pid, f.row, rows)}"${TAB} title="${esc(f.code)}${f.where ? ' · ' + esc(f.where) : ''}">${esc(f.says || f.code)}</a>` : esc(f.says || f.code)} <span class="meta">${esc(GXDLEVEL[f.level] || f.level)}</span></li>`).join('')}</ul>` : '';
+    const gxHtml = gx && filter === 'gxd' ? `<div class="doubts">gxd's import, on its dry run of ${gxdMade()}: ${gx.stale ? `<b>this edition has been remade since, so what follows may no longer hold</b> (it said: ${esc(GXDOUT[gx.level] || gx.outcome || 'not recorded')})` : esc(gxdWord(gx))}${gx.gxd_xdid && gx.gxd_xdid !== x.xdid ? ` · in gxd it would be ${esc(gx.gxd_xdid)} (here it is ${esc(x.xdid)}: gxd letters a date's puzzles as they arrive${gx.gxd_xdid_other ? `; ${esc(gx.gxd_xdid)} here is another puzzle` : ''})` : ''}</div><ul class="why">${gx.findings.map(f => `<li class="g">${canOpen ? `<a href="${proofUrl(p.pid, f.row, rows)}"${TAB} title="${esc(f.code)}${f.where ? ' · ' + esc(f.where) : ''}">${esc(f.says || f.code)}</a>` : esc(f.says || f.code)} <span class="meta">${esc(GXDLEVEL[f.level] || f.level)}</span></li>`).join('')}</ul>` : '';
     const side = filter === 'gxd' && gx && canOpen ? `<a class="open go" href="${proofUrl(p.pid, gxk, rows)}"${TAB}>Look at it →</a>`
       : q === 'question' && canOpen ? `<a class="open go" href="${proofUrl(p.pid, ask, rows)}"${TAB}>Answer it →</a>`
       : q === 'unchecked' && canOpen ? `<a class="open go" href="${proofUrl(p.pid, '', rows)}"${TAB}>Proofread →</a>`
