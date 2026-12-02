@@ -155,3 +155,19 @@ counts agree with the rows; `grade_order` is each row's own place; `walk` is exa
 ships, in that order, each with an `as_shipped` fingerprint; the sample's puzzles ship at the
 grade they are listed under and are the rows marked `to_read`; `failures` is ranked. On
 `provenance.jsonl`: each row's `grade`, where it has one. It reads the files and nothing else.
+
+## gxd's import (`gxd_import`, and `gxd` on a puzzle)
+
+When the publication's repository has `pipeline/gxd-import.json` ([gxd-import-findings.md](gxd-import-findings.md): what
+gxd's downloader said of its editions on a dry run), the record carries it:
+
+- on the batch, `gxd_import`: `made`, `by`, `repo`, `commit`, `counts` and `policy` as the file has them (they are of the
+  whole publication, not this batch), and `listed`, how many of this batch's puzzles carry a finding. With a file that
+  isn't in the format: `problem`, and nothing on any puzzle. With no file: the field is absent, and the batch page says
+  the import is not recorded.
+- on a puzzle the file names, `gxd`: `outcome` (`converted`, `held`, `error`) and `findings`, each `{code, level, says,
+  where, row}`; `row` is the proof page row for `where`, added by `blitz ship`.
+
+The batch page's **gxd import** list (`?f=gxd`) shows those puzzles with their thumbnails, each finding in the
+downloader's words as a link to its row on the proof page; a puzzle with a finding carries a `gxd:` pill on every list.
+

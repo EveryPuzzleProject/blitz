@@ -1,0 +1,59 @@
+# gxd import findings (`gxd-import-findings/1`)
+
+What gxd's downloader says of a publication's published editions when it tries to take them: which it
+can take, which it holds back or refuses, and why. gxd is one downstream reader of an edition
+(`design/publishing-editions.md`); this file is how its answer comes back to the people who can fix the
+puzzle, on the batch page, beside the scan.
+
+- **Written by** gxd's downloader, on a dry run that fetches and converts the editions and writes nothing
+  to gxd or its store: `gxd-downloader epp --pubid <pubid> --dry-run --findings <path>`
+  (century-arcade/gxd-downloader).
+- **Kept in** the publication's repository as `pipeline/gxd-import.json`, committed like the ship record.
+- **Read by** `blitz ship` (`ship.gxd_import`), which puts each finding on its puzzle in the ship record
+  (`formats/ship-record.md`: `gxd` on a puzzle, `gxd_import` on the batch) with the proof page row it
+  points to. The batch page's **gxd import** list draws the record and works nothing out.
+
+It says what was true at one commit of the publication. It is made again after the edition changes; a
+record made from an older file says so by its `made` and `commit`.
+
+```json
+{
+  "format": "gxd-import-findings/1",
+  "made": "2026-12-02T10:00:00Z",
+  "by": "gxd-downloader epp --dry-run",
+  "pubid": "games",
+  "repo": "EveryPuzzleProject/games",
+  "commit": "22a625e38b202acc2eb41623ed97af61f9c6aac4",
+  "counts": {"published": 110, "converted": 104, "held": 6, "error": 0},
+  "policy": [{"code": "GX008", "says": "letter suffix out of order", "xdids": ["games1977-09-01e"]}],
+  "puzzles": [
+    {"xdid": "games1977-09-01g", "outcome": "held",
+     "findings": [{"code": "no-title", "level": "held",
+                   "says": "no Title: the paper printed none, and gxd's files need one",
+                   "where": "header:Title"}]}
+  ]
+}
+```
+
+| Field | Holds |
+|---|---|
+| `format` | `gxd-import-findings/1`. A file with another value is not read: the batch page says the import is not recorded, and why |
+| `made`, `by` | when the dry run ran (UTC), and the command |
+| `pubid`, `repo`, `commit` | the publication as gxd knows it, its repository, and the commit its manifest was read at |
+| `counts` | of the whole publication at that commit: `published` editions, and how many the dry run `converted`, `held` back, or failed on (`error`) |
+| `policy` | findings about ids or the series as a whole, not one puzzle to look at: `{code, says, xdids}`. Shown as one line on the list, not on each puzzle |
+| `puzzles` | only the puzzles with a finding a person should look at. One that converts clean is counted and not listed |
+
+A puzzle: `xdid` (the publication's, as in `shipped.tsv`), `outcome` (`converted`, `held`, `error`: the
+dry run's own word) and `findings`, each:
+
+| Field | Holds |
+|---|---|
+| `code` | a short stable name of the downloader's (`no-title`, `no-key`), or the lint rule's id (`XD002`) |
+| `level` | `held` (gxd won't take the file until it is mended), `error` (it would fail gxd's checks), `warning` (taken, with a doubt). Lint's info level is left out. Any other value is read as `warning` |
+| `says` | the reason in plain words, as the downloader prints it. The batch page shows it as it is |
+| `where` | the place in the puzzle, when known: `header:<Name>`, `grid`, `key`, `clue:<label>` (`clue:A12`, `clue:D3^Easier`), or `""` for the puzzle as a whole |
+
+`blitz ship` adds `row` to each finding: the proof page row for its `where` (`header:Title` is
+`ev:title`; `grid` and `key` are `grid`; a clue is its own row; anything else has none, and the link
+opens the page at its top).

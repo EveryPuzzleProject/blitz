@@ -497,6 +497,52 @@ def spot(pid: str) -> bool:
     return int(hashlib.sha1(pid.encode("utf-8")).hexdigest()[:8], 16) % SPOT_ONE_IN == 0
 
 
+# ---- what gxd's import says of the published editions (formats/gxd-import-findings.md) ----------------
+# gxd is one downstream reader of a publication's edition. Its downloader's dry run (`gxd-downloader epp --dry-run
+# --findings`) says which editions it can't take and why; that file, kept in the publication repo, is read here and
+# each finding goes on its puzzle in the ship record, with the proof page row it points to. The batch page draws
+# them (its "gxd import" list); nothing here or there works a finding out.
+GXD_IMPORT = "pipeline/gxd-import.json"
+GXD_IMPORT_FORMAT = "gxd-import-findings/1"
+GXD_LEVELS = ("held", "error", "warning")
+
+
+def gxd_row(where: str) -> str:
+    """The proof page row a finding's place is on (its ?k=): a header's evidence row, the grid (the answer key is
+    checked there too), a clue's row; "" for the puzzle as a whole."""
+    where = (where or "").strip()
+    if where.startswith("header:") and where[7:].strip():
+        return "ev:" + where[7:].strip().lower()
+    if where in ("grid", "key"):
+        return "grid"
+    return where if re.fullmatch(r"clue:[AD]\d+(\^[A-Za-z][\w-]*)?", where) else ""
+
+
+def gxd_import(repo: Path) -> dict | None:
+    """The publication's gxd import findings as the ship record carries them: {made, by, repo, commit, counts,
+    policy, puzzles: {xdid: {outcome, findings: [{code, level, says, where, row}]}}}; None when the repo has no
+    findings file; {"problem": ...} when the file isn't in the format (shown as not recorded, with the reason)."""
+    f = repo / GXD_IMPORT
+    if not f.exists():
+        return None
+    try:
+        d = json.loads(f.read_text(encoding="utf-8"))
+    except ValueError as e:
+        return {"problem": f"{GXD_IMPORT} is not JSON ({e})", "puzzles": {}}
+    if not isinstance(d, dict) or d.get("format") != GXD_IMPORT_FORMAT or not isinstance(d.get("puzzles"), list):
+        return {"problem": f"{GXD_IMPORT} is not {GXD_IMPORT_FORMAT}", "puzzles": {}}
+    puzzles = {}
+    for z in d["puzzles"]:
+        fs = [{"code": str(x.get("code") or ""), "level": x.get("level") if x.get("level") in GXD_LEVELS else "warning",
+               "says": str(x.get("says") or ""), "where": str(x.get("where") or ""), "row": gxd_row(x.get("where") or "")}
+              for x in z.get("findings") or [] if isinstance(x, dict)]
+        if z.get("xdid") and fs:
+            puzzles[z["xdid"]] = {"outcome": str(z.get("outcome") or ""), "findings": fs}
+    return {**{k: d.get(k) or "" for k in ("made", "by", "repo", "commit")}, "counts": d.get("counts") or {},
+            "policy": [{"code": str(x.get("code") or ""), "says": str(x.get("says") or ""), "xdids": list(x.get("xdids") or [])}
+                       for x in d.get("policy") or [] if isinstance(x, dict)], "puzzles": puzzles}
+
+
 def queues(rows: list[dict]) -> list[dict]:
     """Every row's queue and its place in it, set on the rows: what the batch page asks of people.
 
@@ -2204,6 +2250,7 @@ def plan(repo: Path, proof_root: Path, rule: Rule, batch: str = "", site: dict |
             "ignore": list(rule.ignore), "owner": list(rule.owner), **{k: getattr(rule, k) for k in WHOSE_INPUT}, "ship_grades": list(rule.ship_grades)},
             "means": means, "digest": digest(rows, batch or run, means), "scope": scope, "rows": rows, "passing": passing, "pins": [p for p in pins if p["xdid"] in {x["xdid"] for x in passing.values()}],
             "site": new_site, "packs": packs}
+    out["gxd"] = gxd_import(repo)  # what gxd's import says of the publication's editions, when its dry run has been kept
     from . import edition  # the edition of each passing puzzle, and whether the batch's edition is published (design/ship.md, "The edition")
     out["editions"] = edition.preview(repo, out["pub"], out, recs, rule)
     out["edition_published"] = edition.published_of(recs, rule, out["batch"])
@@ -3192,6 +3239,11 @@ def record(p: dict, public: bool = True) -> dict:
             # the owner's "Publish the edition" for the batch (the ledger's publish-edition:<batch>) and how many of its
             # puzzles' editions that publishes: shipped (in xd/), the edition made (design/ship.md, "The edition")
             "edition_published": _published_public(p.get("edition_published") or {"published": False, "at": "", "by": ""}, public),
+            # gxd's import of the publication's editions, as its downloader's dry run found it (gxd_import): when and at
+            # which commit, its counts, the findings that are about ids and not one puzzle (policy), and how many of
+            # this batch's puzzles carry a finding. Absent when the publication has kept no findings file
+            **({"gxd_import": {**{k: v for k, v in p["gxd"].items() if k != "puzzles"},
+                               "listed": sum(1 for r in p["rows"] if r.get("xdid") in p["gxd"]["puzzles"])}} if p.get("gxd") else {}),
             "editions_published": editions_published(p)}
 
 
@@ -3222,7 +3274,10 @@ def _recorded_more(p: dict, r: dict) -> dict:
     place = printed_place(pk.get("xd", ""), pk.get("ocr") or {}, pk.get("review") or {})
     x = (p.get("passing") or {}).get(r["pid"])
     ed = (p.get("editions") or {}).get(r["pid"])
+    gx = ((p.get("gxd") or {}).get("puzzles") or {}).get(r.get("xdid") or "")
     return {**({"printed": place} if place else {}), **({"as_shipped": fingerprint(x["text"])} if x else {}),
+            # what gxd's import says of its edition (gxd_import): the downloader's outcome and each finding with its row
+            **({"gxd": gx} if gx else {}),
             # its edition (edition/<xdid>.xd): made, with its fingerprint, or held, with the codes that hold it
             **({"edition": {"status": ed["status"], "xd_fp": ed["xd_fp"], "held": [h["code"] for h in ed["held"]],
                             "corrections": sum(c["done"] in ("applied", "noted") for c in ed["corrections"])}} if ed else {})}

@@ -599,3 +599,40 @@ def test_an_ordinary_puzzles_printed_line_that_cant_be_applied_says_why():
 
 
 PRINTED = "Printed with puzzle:"
+
+
+def test_gxd_import_findings_go_on_their_puzzles_with_the_proof_page_row(tmp_path):
+    """What gxd's downloader said of the publication's editions on its dry run (pipeline/gxd-import.json) is in the
+    ship record, on each puzzle it names and as the batch's summary; the batch page draws it from there."""
+    from blitz import ship
+
+    assert ship.gxd_row("header:Title") == "ev:title" and ship.gxd_row("grid") == "grid" and ship.gxd_row("key") == "grid"
+    assert ship.gxd_row("clue:A12") == "clue:A12" and ship.gxd_row("clue:D3^Easier") == "clue:D3^Easier"
+    assert ship.gxd_row("") == "" and ship.gxd_row("somewhere else") == ""
+    repo, p = _fixture(tmp_path)
+    assert p["gxd"] is None and "gxd_import" not in record(p) and not any("gxd" in r for r in record(p)["puzzles"])
+    xdid = next(r["xdid"] for r in p["rows"] if r.get("xdid"))
+    (repo / "pipeline").mkdir(exist_ok=True)
+    f = repo / ship.GXD_IMPORT
+    f.write_text(json.dumps({
+        "format": "gxd-import-findings/1", "made": "2026-12-02T10:00:00Z", "by": "gxd-downloader epp --dry-run",
+        "pubid": "games", "repo": "EveryPuzzleProject/games", "commit": "22a625e38b20",
+        "counts": {"published": 110, "converted": 104, "held": 6, "error": 0},
+        "policy": [{"code": "GX008", "says": "letter suffix out of order", "xdids": ["games1977-09-01e", "games1977-09-01f"]}],
+        "puzzles": [
+            {"xdid": xdid, "outcome": "held", "findings": [
+                {"code": "no-title", "level": "held", "says": "no Title: gxd's files need one", "where": "header:Title"},
+                {"code": "XD002", "level": "shouting", "says": "a digit in the grid", "where": "grid"}]},
+            {"xdid": "games1999-01-01", "outcome": "held", "findings": [{"code": "no-title", "level": "held", "says": "x", "where": ""}]},
+            {"xdid": "games1999-01-01b", "outcome": "converted", "findings": []}]}), encoding="utf-8")
+    p = plan(repo, tmp_path / "h" / "proof" / "run1", Rule(ai_ready="both"), "b")
+    rec = record(p)
+    (row,) = [r for r in rec["puzzles"] if r.get("gxd")]
+    assert row["xdid"] == xdid and row["gxd"]["outcome"] == "held"
+    assert [(x["code"], x["level"], x["row"]) for x in row["gxd"]["findings"]] == [("no-title", "held", "ev:title"), ("XD002", "warning", "grid")]
+    g = rec["gxd_import"]
+    assert g["listed"] == 1 and g["counts"]["held"] == 6 and g["commit"] == "22a625e38b20" and "puzzles" not in g
+    assert g["policy"] == [{"code": "GX008", "says": "letter suffix out of order", "xdids": ["games1977-09-01e", "games1977-09-01f"]}]
+    f.write_text(json.dumps({"format": "something-else/9", "puzzles": []}), encoding="utf-8")
+    rec = record(plan(repo, tmp_path / "h" / "proof" / "run1", Rule(ai_ready="both"), "b"))
+    assert "is not gxd-import-findings/1" in rec["gxd_import"]["problem"] and not any("gxd" in r for r in rec["puzzles"])

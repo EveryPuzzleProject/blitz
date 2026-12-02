@@ -13,6 +13,7 @@ hold, and a check that reads them (`blitz check-format`). The design this belong
 | Triage record, decisions ledger | inside blitz | `design/ship.md`; xword-ocr `docs/ship-gate.md` | not yet |
 | **Ship record**: every puzzle of a batch with its status, its queue and its grade | blitz ship to the batch page and any reader | [ship-record.md](ship-record.md) for the grades, the digest and the stubs; `design/ship.md` for the rest | `blitz check-format` (the grade fields) |
 | **Annotated xd**: the shipped transcription and its edition | blitz to any reader | [annotated-xd.md](annotated-xd.md); the design is `design/xd-fields.md` | `blitz check-format` |
+| **gxd import findings**: what gxd's downloader says of a publication's editions | gxd's downloader to blitz ship and the batch page | [gxd-import-findings.md](gxd-import-findings.md) | none yet (`ship.gxd_import` reads it; a file in another format is shown as not recorded) |
 | Provenance row (`provenance.jsonl`) | blitz to any reader | `design/ship.md`, "What it writes"; its `grade` in [ship-record.md](ship-record.md) | `blitz check-format` (its `grade`) |
 | Edition and `shipped.tsv` | blitz to any reader | `design/ship.md`, "The edition" | not yet |
 
