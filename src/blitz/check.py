@@ -216,11 +216,19 @@ def check_one(text: str, answers: dict | None) -> list[dict] | None:
         if len(unseen) >= UNSEEN_MIN:
             add("unseen-answers", f"{len(unseen)} answer(s) of {SMALL} letters or fewer that no puzzle in gxd has: {_named([f'{v} ({lab(k)})' for k, v in unseen])}: "
                 "letters read wrong, or squares that hold more than a letter", f"clue:{lab(unseen[0][0])}")
-    notes = [ln.strip() for ln in x["notes"] if not _NOTE_HEAD.match(ln.strip()) and not re.match(r"[AD]\d+", ln.strip())]
+    # the notes by their block's heading: the edition's own "Puzzle notes:" block repeats the printed lines it picked
+    # (edition.NOTES_HEAD), so it is read for garbling and left out of the count of lines there twice
+    head, blocks = "", []
+    for ln in (ln.strip() for ln in x["notes"]):
+        if _NOTE_HEAD.match(ln):
+            head = ln
+        elif not re.match(r"[AD]\d+", ln):
+            blocks.append((head, ln))
+    notes = [ln for _, ln in blocks]
     garbled = [ln for ln in dict.fromkeys(notes) if len(ln) > 40 and _GARBLED.search(ln)]
     if garbled:
         add("garbled-notes", f"{len(garbled)} line(s) of the notes read as broken OCR, the first: “{garbled[0][:120]}”", "header:Notes")
-    twice = [ln for ln, v in Counter(ln for ln in notes if len(ln) > 40).items() if v > 1]
+    twice = [ln for ln, v in Counter(ln for hd, ln in blocks if len(ln) > 40 and hd != "Puzzle notes:").items() if v > 1]
     if twice:
         add("notes-twice", f"{len(twice)} line(s) of the notes are there twice, the first: “{twice[0][:80]}”", "header:Notes")
     title, author, byline = (hdr.get(k, "").strip() for k in ("Title", "Author", "Byline"))

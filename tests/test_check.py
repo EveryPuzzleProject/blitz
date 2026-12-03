@@ -72,6 +72,7 @@ def test_the_notes_and_header_checks():
     assert "garbled-notes" in codes(garbled) and "garbled-notes" not in codes(XD)
     line = "A long line of the printed introduction that says how the puzzle works.\n"
     assert "notes-twice" in codes(XD + line)
+    assert "notes-twice" not in codes(XD + "\nPuzzle notes:\n" + line)   # the edition's own pick of a printed line
     assert "no-title" in codes(XD.replace("Title: On the Rise\n", ""))
     assert "title-form" in codes(XD.replace("Title: On the Rise", "Title: On the Rise **"))
     assert "title-form" in codes(XD.replace("Title: On the Rise", "Title: Bloomers by Mel Rosen"))
