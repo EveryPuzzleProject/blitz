@@ -168,6 +168,23 @@ def difficulty(name: str) -> tuple[str, str]:
     return rest, re.sub(r"\s+", "", m.group(1)).replace("*", "★")
 
 
+_SETS = re.compile(r"[Tt]he (\w+) set \([^\"\n]*printed heading \"([^\"\n]*)\"\)")
+
+
+def set_difficulty(text: str) -> dict | None:
+    """The difficulty marks of a puzzle printed with two clue sets, each set's on its own printed heading ("Hard Clues
+    ★★★", "Easier Clues ★": GAMES's World's Most Ornery Crossword), read from the xd's "Clue sets:" note, where
+    assembly records each set's name and heading. {marks: "Hard: ★★★; Easier: ★" (the sets with marks, in the note's
+    order), from: "clue sets", printed: the headings}, or None when the xd has no such note or no heading ends in
+    marks. The owner, 2026-12-02: "make the Difficulty header have Hard: stars; Easy: stars"."""
+    note = next((ln for ln in text.replace("\r\n", "\n").split("\n") if ln.startswith("Clue sets:")), "")
+    got = [(name, difficulty(heading)[1], heading) for name, heading in _SETS.findall(note)]
+    got = [g for g in got if g[1]]
+    if not got:
+        return None
+    return {"marks": "; ".join(f"{n}: {m}" for n, m, _ in got), "from": "clue sets", "printed": "; ".join(h for _, _, h in got)}
+
+
 def feature_title(text: str) -> dict | None:
     """The Title an edition takes when the transcription has none: the printed feature heading (the xd's Feature), which
     is the puzzle's name on the page when it has no other (the owner, 2026-12-02; gxd's EDITORIAL.md says the same of a
@@ -229,7 +246,7 @@ def make(text: str, marks: list[dict] = (), declines=(), labels=NOTE_LABELS, pri
     Returns {text (None when held), held: [{code, why}], corrections: [{key, printed, meant, by, done, note}],
     declined: [{key, printed, meant, by}], notes: [the Puzzle notes lines], title: feature_title()'s, or None,
     difficulty: {marks, from: "title" or "feature", printed: that header as the transcription has it, before any
-    correction}, or None}.
+    correction}, or None; for a puzzle with two clue sets and no marks after its name, set_difficulty()'s}.
     Same inputs, same bytes."""
     from .ship import _TYPO_KEY, mark_problem, sectioned, with_notes
     if sectioned(text):
@@ -288,6 +305,8 @@ def make(text: str, marks: list[dict] = (), declines=(), labels=NOTE_LABELS, pri
             if stars:
                 out = _with_title(out, name)
                 diff = {"marks": stars, "from": "title", "printed": _header(text, "Title")}
+        if not diff and not _header(out, "Difficulty"):
+            diff = set_difficulty(text)  # two clue sets, each with its own marks on its heading
         if diff:
             out = _with_difficulty(out, diff["marks"])
         out = with_notes(with_notes(out, lines, NOTES_HEAD), fixed, FIXED_HEAD)
@@ -306,9 +325,9 @@ def code_version() -> str:
     import inspect
 
     from . import ship
-    parts = [inspect.getsource(f) for f in (make, feature_title, difficulty, _with_title, _with_difficulty, corrected, evidenced, _norm, _one_block_line, ship.with_notes, ship._swap, ship._word,
+    parts = [inspect.getsource(f) for f in (make, feature_title, difficulty, set_difficulty, _with_title, _with_difficulty, corrected, evidenced, _norm, _one_block_line, ship.with_notes, ship._swap, ship._word,
                                             ship._count, ship.apply_edits, ship.apply_linked)]
-    return sha256("\n".join(parts + [NOTES_HEAD, FIXED_HEAD, repr(NOTED_NEEDS_EVIDENCE), _TAIL, _STARS.pattern]))[:16]
+    return sha256("\n".join(parts + [NOTES_HEAD, FIXED_HEAD, repr(NOTED_NEEDS_EVIDENCE), _TAIL, _STARS.pattern, _SETS.pattern]))[:16]
 
 
 def kinds(transcription: str, ed: dict) -> list[str]:

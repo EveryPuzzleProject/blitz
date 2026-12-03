@@ -511,3 +511,17 @@ def test_a_feature_headings_marks_go_to_difficulty_when_it_is_the_title():
     assert "Feature: Cryptic Crossword \u2605\u2605\u2605" in ed["text"]
     after = edition.make("Author: Will Shortz\nDate: 1982-09-01\nFeature: Cryptic by Will Shortz **\n\n\nAB\nCD\n\n\nA1. x ~ AB\n")
     assert after["title"]["text"] == "Cryptic" and after["difficulty"]["marks"] == "\u2605\u2605"   # marks after the byline
+
+
+def test_two_clue_sets_marks_make_the_difficulty_when_the_name_has_none():
+    note = ('Clue sets: two printed for this grid. The Hard set (printed with the grid; printed heading "Bits by Henry Hook Hard Clues **\u2605") '
+            'is the clues; the Easier set (printed heading "The Ornery Crossword (Continued) Easier Clues \u2605") is the ^Easier line under each clue.')
+    xd = "Title: Bits\nAuthor: Henry Hook\nDate: 1980-07-01\n\n\nAB\nCD\n\n\nA1. x ~ AB\nA1 ^Easier: y\n\n\n" + note + "\n"
+    ed = edition.make(xd)
+    assert ed["text"].startswith("Title: Bits\nDifficulty: Hard: \u2605\u2605\u2605; Easier: \u2605\nAuthor: Henry Hook\n")
+    assert ed["difficulty"]["from"] == "clue sets" and "Easier Clues" in ed["difficulty"]["printed"]
+    one = edition.make(xd.replace(" \u2605\")", "\")"))                      # only the Hard heading has marks
+    assert "Difficulty: Hard: \u2605\u2605\u2605\n" in one["text"]
+    named = edition.make(xd.replace("Title: Bits", "Title: Bits \u2605\u2605"))   # marks after the name come first
+    assert "Difficulty: \u2605\u2605\n" in named["text"] and named["difficulty"]["from"] == "title"
+    assert edition.make(xd.replace("Clue sets:", "Sets:"))["difficulty"] is None

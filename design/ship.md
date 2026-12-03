@@ -547,6 +547,8 @@ What it does, in this order:
    An asterisk among the marks is the OCR's reading of a star and is written as one; the hollow star is kept. The
    marks must be set apart from the name by a space, or be two or more (`S.O.S.**`), or be a star itself; a single
    asterisk with no space (`Score: 3-0*`) is left alone. An xd with a `Difficulty` header of its own keeps its Title whole.
+   A puzzle printed with two clue sets and no marks after its name takes them from the sets' printed headings, as the
+   xd's `Clue sets:` note records them: `Difficulty: Hard: ★★★; Easier: ★` (`from: "clue sets"`).
    Not yet: the record pages and the batch list read the transcription, so they still show the name with its stars. The transcription keeps its Title
    as printed. The record says so (`difficulty: {marks, from, printed}`, and `difficulty` among `kinds`).
 3. The notes are added at the end of the xd's notes, after the transcription's own blocks (which all stay for
