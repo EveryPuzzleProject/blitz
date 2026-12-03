@@ -363,9 +363,9 @@ def featured(feature=FEAT, author="A. Maker"):
 
 def test_an_edition_with_no_title_takes_the_feature_heading_cut_before_its_byline():
     ed = make(featured())
-    assert ed["title"] == {"text": "Illustrated Crossword", "from": "feature", "feature": FEAT}
-    assert ed["text"].startswith("Title: Illustrated Crossword\n") and f"Feature: {FEAT}\n" in ed["text"]   # the Feature stays
-    assert edition.kinds(featured(), ed) == ["title"]
+    assert ed["title"]["text"] == "Illustrated Crossword" and ed["title"]["feature"] == FEAT
+    assert ed["difficulty"] == {"marks": "\u2605", "from": "feature", "printed": FEAT} and ed["text"].startswith("Title: Illustrated Crossword\n") and f"Feature: {FEAT}\n" in ed["text"]   # the Feature stays
+    assert edition.kinds(featured(), ed) == ["title", "difficulty"]
     assert make(featured("Cryptic Warm-Up Puzzle ★★", author=""))["title"]["text"] == "Cryptic Warm-Up Puzzle"   # stars dropped
     assert make(featured("Crossword by Someone Else"))["title"]["text"] == "Crossword by Someone Else"            # not the xd's Author: kept whole
     assert make(featured("Stand by Me", author="Me"))["title"]["text"] == "Stand by Me"                           # not plainly a byline: whole
@@ -388,7 +388,7 @@ def test_the_feature_title_is_recorded_with_the_edition_and_the_transcription_ke
     assert not xd_of(repo).startswith("Title: ")                                             # the transcription: as printed
     assert (repo / "edition" / f"{X}.xd").read_text(encoding="utf-8").startswith("Title: Illustrated Crossword\n")
     rec = json.loads((repo / "pipeline" / "edition.json").read_text(encoding="utf-8"))["puzzles"][X]
-    assert rec["title"]["from"] == "feature" and rec["kinds"] == ["title"]
+    assert rec["title"]["from"] == "feature" and rec["kinds"] == ["title", "difficulty"] and rec["difficulty"]["from"] == "feature"
 
 
 # ---- a shipped puzzle a person then sets aside is taken out (ship.take_out) -------------------------------------------
@@ -471,3 +471,57 @@ def test_a_puzzle_gxd_already_took_keeps_its_export_row_when_it_is_taken_out(tmp
     write(repo, plan(repo, proofs, BOTH, "b"), "2026-12-02")
     assert not (repo / "xd" / f"{X}.xd").exists()
     assert f.read_text(encoding="utf-8") == head + "\n" + "\t".join(cells) + "\n"            # its credit and its link stay
+
+
+def test_difficulty_marks_leave_the_title_for_their_own_header():
+    assert edition.difficulty("Boo! \u2605\u2605") == ("Boo!", "\u2605\u2605")
+    assert edition.difficulty("Booze and Hisses ** *") == ("Booze and Hisses", "\u2605\u2605\u2605")
+    assert edition.difficulty("Cross Sets \u2605\u2606") == ("Cross Sets", "\u2605\u2606")
+    assert edition.difficulty("S.O.S.**") == ("S.O.S.", "\u2605\u2605")
+    for whole in ("Twinkle*", "Score: 3-0*", "M*A*S*H", "***", "Moving Day"):
+        assert edition.difficulty(whole) == (whole, "")
+    xd = "Title: On the Rise *\nAuthor: A B\nDate: 1982-11-01\n\n\nAB\nCD\n\n\nA1. x ~ AB\n"
+    ed = edition.make(xd)
+    assert ed["text"].startswith("Title: On the Rise\nDifficulty: \u2605\nAuthor: A B\n")
+    assert ed["difficulty"] == {"marks": "\u2605", "from": "title", "printed": "On the Rise *"}
+    assert edition.kinds(xd, ed) == ["difficulty"]
+    # the transcription's own Difficulty header is not written twice; a Title with no marks is untouched
+    own = xd.replace("Author: A B", "Difficulty: Hard\nAuthor: A B")
+    kept = edition.make(own)
+    assert kept["text"] == own and kept["difficulty"] is None and edition.kinds(own, kept) == []   # nothing moved, nothing unrecorded
+    # odd ends: a star itself needs no space, a lone asterisk does; a hanging separator goes; nothing but marks is left alone
+    assert edition.difficulty("Boo!\u2605") == ("Boo!", "\u2605") and edition.difficulty("Hard: \u2605\u2605") == ("Hard", "\u2605\u2605")
+    assert edition.difficulty("* *") == ("* *", "")
+    # a corrected Title: the record's "printed" is the transcription's, the edition's Title the corrected name
+    fixed = edition.make(xd, marks=[{"key": "meta:title", "printed": "Rise", "meant": "Rose", "by": "p"}])
+    assert fixed["text"].startswith("Title: On the Rose\nDifficulty: \u2605\n") and fixed["difficulty"]["printed"] == "On the Rise *"
+    crlf = edition.make(xd.replace("\n", "\r\n"))
+    assert crlf["text"].startswith("Title: On the Rise\nDifficulty: \u2605\nAuthor: A B\n")
+    field = "## Metadata\n\nTitle: On the Rise *\nDate: 1982-11-01\n\n\n## Grid\n\nAB\n\n\n## Clues\n\nA1. x ~ AB\n"
+    assert edition.make(field)["text"] == field and edition.make(field)["difficulty"] is None
+    plain = xd.replace(" *", "")
+    assert edition.make(plain)["text"] == plain and edition.make(plain)["difficulty"] is None
+
+
+def test_a_feature_headings_marks_go_to_difficulty_when_it_is_the_title():
+    xd = "Author: Will Shortz\nDate: 1982-09-01\nFeature: Cryptic Crossword \u2605\u2605\u2605\n\n\nAB\nCD\n\n\nA1. x ~ AB\n"
+    ed = edition.make(xd)
+    assert ed["text"].startswith("Title: Cryptic Crossword\nDifficulty: \u2605\u2605\u2605\nAuthor: Will Shortz\n")
+    assert ed["title"]["text"] == "Cryptic Crossword" and ed["difficulty"]["from"] == "feature"
+    assert "Feature: Cryptic Crossword \u2605\u2605\u2605" in ed["text"]
+    after = edition.make("Author: Will Shortz\nDate: 1982-09-01\nFeature: Cryptic by Will Shortz **\n\n\nAB\nCD\n\n\nA1. x ~ AB\n")
+    assert after["title"]["text"] == "Cryptic" and after["difficulty"]["marks"] == "\u2605\u2605"   # marks after the byline
+
+
+def test_two_clue_sets_marks_make_the_difficulty_when_the_name_has_none():
+    note = ('Clue sets: two printed for this grid. The Hard set (printed with the grid; printed heading "Bits by Henry Hook Hard Clues **\u2605") '
+            'is the clues; the Easier set (printed heading "The Ornery Crossword (Continued) Easier Clues \u2605") is the ^Easier line under each clue.')
+    xd = "Title: Bits\nAuthor: Henry Hook\nDate: 1980-07-01\n\n\nAB\nCD\n\n\nA1. x ~ AB\nA1 ^Easier: y\n\n\n" + note + "\n"
+    ed = edition.make(xd)
+    assert ed["text"].startswith("Title: Bits\nDifficulty: Hard: \u2605\u2605\u2605; Easier: \u2605\nAuthor: Henry Hook\n")
+    assert ed["difficulty"]["from"] == "clue sets" and "Easier Clues" in ed["difficulty"]["printed"]
+    one = edition.make(xd.replace(" \u2605\")", "\")"))                      # only the Hard heading has marks
+    assert "Difficulty: Hard: \u2605\u2605\u2605\n" in one["text"]
+    named = edition.make(xd.replace("Title: Bits", "Title: Bits \u2605\u2605"))   # marks after the name come first
+    assert "Difficulty: \u2605\u2605\n" in named["text"] and named["difficulty"]["from"] == "title"
+    assert edition.make(xd.replace("Clue sets:", "Sets:"))["difficulty"] is None
