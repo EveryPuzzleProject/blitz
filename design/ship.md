@@ -541,6 +541,12 @@ What it does, in this order:
    Feature. The record says so (`title: {text, from: "feature", feature}`, and `title` among `kinds`), and the batch
    page and the proof page's "as it ships" view say the Title is the printed feature heading. A heading that is only
    a number (`Crossword Puzzle #7`, read as `Number: 7`) is not covered: nothing records it as a feature.
+   **Difficulty marks leave the Title.** The stars a paper prints after a puzzle's name (`Boo! ★★`, GAMES's
+   difficulty) are not part of the name: the edition's Title is the name alone and the marks go in a `Difficulty`
+   header after it (the owner, 2026-12-02), whether the name is the transcription's Title or the feature heading.
+   An asterisk among the marks is the OCR's reading of a star and is written as one; the hollow star is kept. The
+   marks must be set apart from the name by a space (`Twinkle*` is left alone). The transcription keeps its Title
+   as printed. The record says so (`difficulty: {marks, from, printed}`, and `difficulty` among `kinds`).
 3. The notes are added at the end of the xd's notes, after the transcription's own blocks (which all stay for
    now; what a published edition holds is open, `design/publishing-editions.md`): a `Puzzle notes:` block, the
    printed lines the Notes rule takes, one entry each, and a `Misprints corrected:` block, one line per
