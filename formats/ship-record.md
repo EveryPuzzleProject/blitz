@@ -177,3 +177,18 @@ gxd's downloader said of its editions on a dry run), the record carries it:
 The batch page shows a **gxd import** chip beside the queues whenever `listed` is above 0. Its list (`?f=gxd`) shows those puzzles with their thumbnails, each finding in the
 downloader's words as a link to its row on the proof page; a puzzle with a finding carries a `gxd:` pill on every list.
 
+## The edition check (`edition_check`, and `edcheck` on a puzzle)
+
+When the publication's repository has `pipeline/edition-check.json` ([edition-check.md](edition-check.md): what a
+mechanical read of every published edition found), the record carries it the same way:
+
+- on the batch, `edition_check`: `made`, `by`, `commit`, `counts`, `checks`, `answers` and `policy` as the file has them
+  (of the whole publication); `listed`, `elsewhere` and `stale` as for gxd's import. With a file that isn't in the
+  format: `problem`. With no file: the field is absent, and the batch page says the check is not recorded.
+- on a puzzle the file names, `edcheck`: `level` (`error` or `warning`: the gravest of its findings), `findings`, each
+  `{code, level, says, where, row}`, and `stale` when the edition has been remade since the check read it.
+
+The batch page shows an **Edition check** chip beside the queues whenever `listed` is above 0. Its list (`?f=edcheck`)
+shows those puzzles with their thumbnails, each finding in the check's words as a link to its row on the proof page;
+a puzzle with a finding carries a `check:` pill on every list.
+

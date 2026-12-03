@@ -41,6 +41,7 @@ Shipping a batch (design/ship.md):
                                          --record / --snapshot DIR / --publish: the batch's ship record alone (every
                                          puzzle's queue: what the batch page asks of people), shipping nothing
     blitz ship-export <pub> --dest DIR   the gxd export of what's shipped, as files (nothing is sent anywhere)
+    blitz edition-check <pub>            mechanical checks over every published edition, as one pass
     blitz edition <pub>                  each shipped puzzle's edition (edition/) and the manifest of the editions
                                          (shipped.tsv): which are published; blitz ship runs it when it writes or
                                          records. Publishing an edition is the owner's button on the batch page,
@@ -608,6 +609,38 @@ def _edition_line(r: dict | None, repo: Path) -> None:
         print(f"  withdrawn, edition file removed: {', '.join(r['removed'])}")
 
 
+def cmd_edition_check(a) -> None:
+    from . import check
+
+    repo = Path(a.repo or f"../{a.pub}").resolve()
+    words = Path(a.words).resolve() if a.words else None
+    try:
+        if a.make_words:
+            if not words:
+                raise ValueError("--make-words needs --words: where the answers file goes")
+            w = check.make_words(Path(a.make_words).resolve(), a.pub, words)
+            print(f"{words}: {len(w['answers'])} answers from {w['puzzles']} puzzles of gxd at {w['gxd_commit'][:10] or 'a commit not known'}, without {a.pub}/")
+        d = check.run(repo, a.pub, words)
+    except (ValueError, OSError) as e:
+        raise SystemExit(f"blitz edition-check: {e}")
+    if a.json:
+        print(json.dumps(d, ensure_ascii=False, indent=1))
+        return
+    c = d["counts"]
+    print(f"{a.pub}: {c['published']} published edition(s), {c['checked']} checked ({c['skipped']} in a form not checked): "
+          f"{c['clean']} clean, {c['error']} with an error, {c['warning']} with a doubt only"
+          + ("" if words else "; answers not compared with gxd's (no --words)"))
+    for k in d["checks"]:
+        if k["found"]:
+            print(f"  {k['found']:4}  {k['code']} ({k['level']}): {k['looks_for']}")
+    for line in d["policy"]:
+        print(f"  across the publication: {line['says']}")
+    if a.write:
+        print(f"wrote {check.write(repo, d)}; blitz ship --record puts the findings on the batch page")
+    else:
+        print("dry run: --write keeps it as pipeline/edition-check.json")
+
+
 def cmd_edition(a) -> None:
     from . import edition, ship
 
@@ -850,6 +883,16 @@ def main(argv=None) -> None:
                         "transcriptions with no edition")
     q.add_argument("--json", action="store_true")
     q.set_defaults(fn=cmd_edition)
+    q = sub.add_parser("edition-check", help="mechanical checks over every published edition as one pass: unknown squares, numbering, "
+                                             "clues with no text, answers gxd has never seen, garbled notes, header outliers "
+                                             "(formats/edition-check.md); the batch page lists what it finds")
+    q.add_argument("pub")
+    q.add_argument("--repo", help="the publication's checkout (default ../<pub>)")
+    q.add_argument("--words", help="gxd's answers, as --make-words wrote them; without it the answers are not compared with gxd's")
+    q.add_argument("--make-words", metavar="GXD", help="make the answers file at --words from this gxd checkout first (minutes; made again when gxd moves)")
+    q.add_argument("--write", action="store_true", help="keep the result as pipeline/edition-check.json")
+    q.add_argument("--json", action="store_true")
+    q.set_defaults(fn=cmd_edition_check)
     q = sub.add_parser("records", help="the public record page of each transcribed puzzle (everypuzzleproject.org/<pub>/<date>/)")
     q.add_argument("pub_repo", help="the publication's repo, e.g. ../judge")
     q.add_argument("--pub", help="the publication (default: the repo folder's name)")

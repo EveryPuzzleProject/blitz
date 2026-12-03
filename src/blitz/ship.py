@@ -594,6 +594,71 @@ def gxd_of(p: dict, r: dict) -> dict | None:
             **({"gxd_xdid_other": True} if other else {})}
 
 
+# ---- what the edition check says of the published editions (formats/edition-check.md) ----------------
+# `blitz edition-check` reads every published edition as one pass (check.py) and keeps what it finds in the
+# publication repo. Read here like gxd's import findings: each finding on its puzzle in the ship record with its
+# proof page row; the batch page's "Edition check" list draws them and works nothing out.
+EDITION_CHECK = "pipeline/edition-check.json"
+EDITION_CHECK_FORMAT = "edition-check/1"
+CHECK_LEVELS = ("error", "warning")  # gravest first
+CHECK_COUNTS = ("published", "checked", "clean", "error", "warning", "skipped")
+
+
+def edition_check(repo: Path) -> dict | None:
+    """The publication's edition check as the ship record carries it: {made, by, commit, counts, checks, answers,
+    policy, puzzles: {xdid: {level, findings: [{code, level, says, where, row}], edition_sha256}}, now}; None when the
+    repo has no file; {"problem": ...} when the file isn't in the format. As with gxd_import, nothing in the file is
+    trusted for its type or its size."""
+    f = repo / EDITION_CHECK
+    if not f.exists():
+        return None
+    try:
+        d = json.loads(f.read_text(encoding="utf-8-sig"))
+    except (ValueError, RecursionError) as e:
+        return {"problem": f"{EDITION_CHECK} is not JSON ({str(e)[:120]})", "puzzles": {}}
+    if not isinstance(d, dict) or d.get("format") != EDITION_CHECK_FORMAT or not isinstance(d.get("puzzles"), list):
+        return {"problem": f"{EDITION_CHECK} is not {EDITION_CHECK_FORMAT}", "puzzles": {}}
+    text = lambda v, n=GXD_MAX["says"]: v[:n] if isinstance(v, str) else ""
+    count = lambda v: v if isinstance(v, int) and not isinstance(v, bool) else None
+    puzzles = {}
+    for z in d["puzzles"]:
+        if not isinstance(z, dict) or not isinstance(z.get("xdid"), str) or not z["xdid"]:
+            continue
+        fs = [{"code": text(x.get("code"), 40), "level": x.get("level") if x.get("level") in CHECK_LEVELS else "warning",
+               "says": text(x.get("says")), "where": text(x.get("where"), 80), "row": gxd_row(text(x.get("where"), 80))}
+              for x in (z.get("findings") if isinstance(z.get("findings"), list) else [])[:GXD_MAX["findings"]] if isinstance(x, dict)]
+        if fs:
+            puzzles[z["xdid"]] = {"level": next(l for l in CHECK_LEVELS if any(x["level"] == l for x in fs)), "findings": fs,
+                                  **({"edition_sha256": text(z["edition_sha256"], 64)} if text(z.get("edition_sha256"), 64) else {})}
+    counts = d.get("counts") if isinstance(d.get("counts"), dict) else {}
+    answers = d.get("answers") if isinstance(d.get("answers"), dict) else {}
+    return {**{k: text(d.get(k), 80) for k in ("made", "by", "commit")},
+            "counts": {k: counts[k] for k in CHECK_COUNTS if count(counts.get(k)) is not None},
+            "checks": [{"code": text(x.get("code"), 40), "level": x.get("level") if x.get("level") in CHECK_LEVELS else "warning",
+                        "looks_for": text(x.get("looks_for"), 200), "ran": x.get("ran") is True, "found": count(x.get("found")) or 0}
+                       for x in (d.get("checks") if isinstance(d.get("checks"), list) else [])[:60] if isinstance(x, dict)],
+            **({"answers": {"gxd_commit": text(answers.get("gxd_commit"), 40), "made": text(answers.get("made"), 30),
+                            "puzzles": count(answers.get("puzzles")) or 0}} if answers else {}),
+            "policy": [{"code": text(x.get("code"), 40), "says": text(x.get("says")),
+                        "xdids": [v for v in (x.get("xdids") if isinstance(x.get("xdids"), list) else [])[:GXD_MAX["xdids"]] if isinstance(v, str)]}
+                       for x in (d.get("policy") if isinstance(d.get("policy"), list) else [])[:GXD_MAX["policy"]] if isinstance(x, dict)],
+            "puzzles": puzzles,
+            "now": {r["xdid"]: r.get("edition_sha256", "") for r in _tsv(repo / "shipped.tsv") if r.get("xdid")}}
+
+
+def check_of(p: dict, r: dict) -> dict | None:
+    """What the edition check says of one row's puzzle, for the record: its findings, with stale when the edition
+    has been remade since the check read it (the finding may no longer hold). As gxd_of: not for a row held because
+    another import's file has its id."""
+    g = p.get("check") or {}
+    ck = (g.get("puzzles") or {}).get(r.get("xdid") or "")
+    if not ck or r.get("reason") == "xd-exists":
+        return None
+    ed = (p.get("editions") or {}).get(r["pid"]) or {}
+    now, was = ed.get("sha256") or (g.get("now") or {}).get(r["xdid"]) or "", ck.get("edition_sha256")
+    return {**{k: v for k, v in ck.items() if k != "edition_sha256"}, **({"stale": was != now} if was and now else {})}
+
+
 def queues(rows: list[dict]) -> list[dict]:
     """Every row's queue and its place in it, set on the rows: what the batch page asks of people.
 
@@ -2312,6 +2377,7 @@ def plan(repo: Path, proof_root: Path, rule: Rule, batch: str = "", site: dict |
             "means": means, "digest": digest(rows, batch or run, means), "scope": scope, "rows": rows, "passing": passing, "pins": [p for p in pins if p["xdid"] in {x["xdid"] for x in passing.values()}],
             "site": new_site, "packs": packs}
     out["gxd"] = gxd_import(repo)  # what gxd's import says of the publication's editions, when its dry run has been kept
+    out["check"] = edition_check(repo)  # what the edition check found in them, when it has been run and kept
     from . import edition  # the edition of each passing puzzle, and whether the batch's edition is published (design/ship.md, "The edition")
     out["editions"] = edition.preview(repo, out["pub"], out, recs, rule)
     out["edition_published"] = edition.published_of(recs, rule, out["batch"])
@@ -3347,6 +3413,13 @@ def record(p: dict, public: bool = True) -> dict:
                                "listed": sum(1 for r in p["rows"] if gxd_of(p, r)),
                                "elsewhere": len(p["gxd"]["puzzles"]) - sum(1 for r in p["rows"] if gxd_of(p, r)),
                                "stale": sum(1 for r in p["rows"] if (gxd_of(p, r) or {}).get("stale"))}} if p.get("gxd") else {}),
+            # the edition check (edition_check): when it ran and at which commit, its counts, each check with how many
+            # puzzles it found, what it found across the publication (policy), and how many of this batch's puzzles
+            # carry a finding (listed), are in other batches (elsewhere), or are about an edition since remade (stale)
+            **({"edition_check": {**{k: v for k, v in p["check"].items() if k not in ("puzzles", "now")},
+                                  "listed": sum(1 for r in p["rows"] if check_of(p, r)),
+                                  "elsewhere": len(p["check"]["puzzles"]) - sum(1 for r in p["rows"] if check_of(p, r)),
+                                  "stale": sum(1 for r in p["rows"] if (check_of(p, r) or {}).get("stale"))}} if p.get("check") else {}),
             "editions_published": editions_published(p)}
 
 
@@ -3378,9 +3451,12 @@ def _recorded_more(p: dict, r: dict) -> dict:
     x = (p.get("passing") or {}).get(r["pid"])
     ed = (p.get("editions") or {}).get(r["pid"])
     gx = gxd_of(p, r)
+    ck = check_of(p, r)
     return {**({"printed": place} if place else {}), **({"as_shipped": fingerprint(x["text"])} if x else {}),
             # what gxd's import says of its edition (gxd_import): the downloader's outcome and each finding with its row
             **({"gxd": gx} if gx else {}),
+            # what the edition check found in its edition (edition_check): each finding with its row
+            **({"edcheck": ck} if ck else {}),
             # its edition (edition/<xdid>.xd): made, with its fingerprint, or held, with the codes that hold it
             **({"edition": {"status": ed["status"], "xd_fp": ed["xd_fp"], "held": [h["code"] for h in ed["held"]],
                             "corrections": sum(c["done"] in ("applied", "noted") for c in ed["corrections"]),
