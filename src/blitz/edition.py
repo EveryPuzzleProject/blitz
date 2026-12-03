@@ -148,13 +148,14 @@ def evidenced(c: dict, evidence: list[dict]) -> bool:
 _TAIL = " \t*★☆·•|:;,-–—"  # what is left hanging at the end of a heading once its byline is cut: stars, separators
 
 
-_STARS = re.compile(r"(?<=\S)\s+([*★☆](?:\s*[*★☆])*)\s*$")  # the difficulty marks GAMES prints after a puzzle's name
+_STARS = re.compile(r"(?:(?<=\S)\s+|(?<=[^\s*★☆])(?=[*★☆]{2}))([*★☆](?:\s*[*★☆])*)\s*$")  # the difficulty marks GAMES prints after a puzzle's name
 
 
 def difficulty(name: str) -> tuple[str, str]:
     """(the name without them, the marks) for a name that ends in the paper's difficulty marks ("Boo! ★★",
     "Cross Sets ★☆", "On the Rise *"); (the name, "") when it has none. The marks are set apart from the name by a
-    space, so a name that is only stars, or one ending in a footnote's asterisk ("Twinkle*"), is left alone. In the
+    space, or are two or more ("S.O.S.**"), so a name that is only stars, or one ending in a single asterisk with no
+    space ("Twinkle*", "Score: 3-0*": a footnote's, for all the code knows), is left alone. In the
     marks an asterisk is the page OCR's reading of a star and is written as one ("** ★" is "★★★"); the hollow star
     is kept (GAMES's half step)."""
     t = (name or "").strip()

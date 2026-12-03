@@ -477,7 +477,8 @@ def test_difficulty_marks_leave_the_title_for_their_own_header():
     assert edition.difficulty("Boo! \u2605\u2605") == ("Boo!", "\u2605\u2605")
     assert edition.difficulty("Booze and Hisses ** *") == ("Booze and Hisses", "\u2605\u2605\u2605")
     assert edition.difficulty("Cross Sets \u2605\u2606") == ("Cross Sets", "\u2605\u2606")
-    for whole in ("Twinkle*", "M*A*S*H", "***", "Moving Day"):
+    assert edition.difficulty("S.O.S.**") == ("S.O.S.", "\u2605\u2605")
+    for whole in ("Twinkle*", "Score: 3-0*", "M*A*S*H", "***", "Moving Day"):
         assert edition.difficulty(whole) == (whole, "")
     xd = "Title: On the Rise *\nAuthor: A B\nDate: 1982-11-01\n\n\nAB\nCD\n\n\nA1. x ~ AB\n"
     ed = edition.make(xd)
