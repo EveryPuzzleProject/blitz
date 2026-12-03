@@ -148,21 +148,24 @@ def evidenced(c: dict, evidence: list[dict]) -> bool:
 _TAIL = " \t*★☆·•|:;,-–—"  # what is left hanging at the end of a heading once its byline is cut: stars, separators
 
 
-_STARS = re.compile(r"(?:(?<=\S)\s+|(?<=[^\s*★☆])(?=[*★☆]{2}))([*★☆](?:\s*[*★☆])*)\s*$")  # the difficulty marks GAMES prints after a puzzle's name
+_STARS = re.compile(r"(?:(?<=\S)\s+|(?<=[^\s*★☆])(?=[*★☆]{2}|[★☆]))([*★☆](?:\s*[*★☆])*)\s*$")  # the difficulty marks GAMES prints after a puzzle's name
 
 
 def difficulty(name: str) -> tuple[str, str]:
     """(the name without them, the marks) for a name that ends in the paper's difficulty marks ("Boo! ★★",
     "Cross Sets ★☆", "On the Rise *"); (the name, "") when it has none. The marks are set apart from the name by a
-    space, or are two or more ("S.O.S.**"), so a name that is only stars, or one ending in a single asterisk with no
-    space ("Twinkle*", "Score: 3-0*": a footnote's, for all the code knows), is left alone. In the
+    space, or are two or more ("S.O.S.**"), or are a star itself ("Boo!★": never a footnote's), so a name ending in a
+    single asterisk with no space ("Twinkle*", "Score: 3-0*": a footnote's, for all the code knows) is left alone, as
+    is one with no letter or digit left before the marks ("* *"). A separator left hanging before the marks goes
+    with them ("Hard: ★★" is "Hard"). In the
     marks an asterisk is the page OCR's reading of a star and is written as one ("** ★" is "★★★"); the hollow star
     is kept (GAMES's half step)."""
     t = (name or "").strip()
     m = _STARS.search(t)
-    if not m:
+    rest = t[: m.start()].rstrip(_TAIL).strip() if m else ""
+    if not m or not re.search(r"\w", rest):
         return t, ""
-    return t[: m.start()].rstrip(), re.sub(r"\s+", "", m.group(1)).replace("*", "★")
+    return rest, re.sub(r"\s+", "", m.group(1)).replace("*", "★")
 
 
 def feature_title(text: str) -> dict | None:
@@ -180,6 +183,7 @@ def feature_title(text: str) -> dict | None:
     if _header(text, "Title") or not feature:
         return None
     name, author = feature, _header(text, "Author")
+    name, after = difficulty(name.strip())
     if author:
         m = re.search(r"\bby\s+" + re.escape(author) + r"\s*$", name, re.I)
         # plainly a byline: a separator before "by" (a star, a dash), or an Author of more than one word. "Stand by Me"
@@ -187,6 +191,7 @@ def feature_title(text: str) -> dict | None:
         if m and (len(author.split()) > 1 or name[:m.start()].rstrip()[-1:] in _TAIL.strip()):
             name = name[:m.start()]
     name, marks = difficulty(name.strip())
+    marks = marks or after  # before the byline ("... * by A. Maker") or after it
     name = name.rstrip(_TAIL).strip()
     return {"text": name, "from": "feature", "feature": feature, **({"difficulty": marks} if marks else {})} if name else None
 
@@ -218,11 +223,13 @@ def make(text: str, marks: list[dict] = (), declines=(), labels=NOTE_LABELS, pri
     A transcription with no Title and a Feature gets the feature heading as its edition's Title (feature_title),
     after the corrections, so a corrected Feature gives a corrected Title. Difficulty marks printed after the name
     (the Title's, or the feature heading's) leave the Title and go in a Difficulty header (the owner, 2026-12-02:
-    "stars should be stripped from the title", in their own header); an xd that already has one is left as it is.
+    "stars should be stripped from the title", in their own header). An xd that has a Difficulty header of its own is
+    left as it is, Title and all: nothing is moved, so nothing changes unrecorded.
 
     Returns {text (None when held), held: [{code, why}], corrections: [{key, printed, meant, by, done, note}],
     declined: [{key, printed, meant, by}], notes: [the Puzzle notes lines], title: feature_title()'s, or None,
-    difficulty: {marks, from: "title" or "feature", printed: the name as the transcription has it}, or None}.
+    difficulty: {marks, from: "title" or "feature", printed: that header as the transcription has it, before any
+    correction}, or None}.
     Same inputs, same bytes."""
     from .ship import _TYPO_KEY, mark_problem, sectioned, with_notes
     if sectioned(text):
@@ -274,16 +281,13 @@ def make(text: str, marks: list[dict] = (), declines=(), labels=NOTE_LABELS, pri
         title = feature_title(out)
         if title:
             out = _with_title(out, title["text"])
-            if title.get("difficulty"):
-                diff = {"marks": title["difficulty"], "from": "feature", "printed": title["feature"]}
-        else:
-            printed_title = _header(out, "Title")
-            name, stars = difficulty(printed_title)
-            if stars and name:
+            if title.get("difficulty") and not _header(out, "Difficulty"):
+                diff = {"marks": title["difficulty"], "from": "feature", "printed": _header(text, "Feature")}
+        elif not _header(out, "Difficulty"):  # an xd with its own Difficulty header keeps its Title whole
+            name, stars = difficulty(_header(out, "Title"))
+            if stars:
                 out = _with_title(out, name)
-                diff = {"marks": stars, "from": "title", "printed": printed_title}
-        if diff and _header(out, "Difficulty"):
-            diff = None  # the transcription has its own: not written twice
+                diff = {"marks": stars, "from": "title", "printed": _header(text, "Title")}
         if diff:
             out = _with_difficulty(out, diff["marks"])
         out = with_notes(with_notes(out, lines, NOTES_HEAD), fixed, FIXED_HEAD)

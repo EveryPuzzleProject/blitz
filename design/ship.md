@@ -545,8 +545,9 @@ What it does, in this order:
    difficulty) are not part of the name: the edition's Title is the name alone and the marks go in a `Difficulty`
    header after it (the owner, 2026-12-02), whether the name is the transcription's Title or the feature heading.
    An asterisk among the marks is the OCR's reading of a star and is written as one; the hollow star is kept. The
-   marks must be set apart from the name by a space, or be two or more (`S.O.S.**`); a single asterisk with no space
-   (`Score: 3-0*`) is left alone. The transcription keeps its Title
+   marks must be set apart from the name by a space, or be two or more (`S.O.S.**`), or be a star itself; a single
+   asterisk with no space (`Score: 3-0*`) is left alone. An xd with a `Difficulty` header of its own keeps its Title whole.
+   Not yet: the record pages and the batch list read the transcription, so they still show the name with its stars. The transcription keeps its Title
    as printed. The record says so (`difficulty: {marks, from, printed}`, and `difficulty` among `kinds`).
 3. The notes are added at the end of the xd's notes, after the transcription's own blocks (which all stay for
    now; what a published edition holds is open, `design/publishing-editions.md`): a `Puzzle notes:` block, the
