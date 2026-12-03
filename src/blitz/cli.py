@@ -498,6 +498,16 @@ def cmd_ship(a) -> None:
     if p["site"]:
         print(f"{len(p['site'])} decision(s) from the review site {'added to' if a.write else 'not yet in'} the ledger")
     print(f"shipped {c['shipped']}, shippable {c['shippable']}, held {c['held']}, set aside or not a crossword {c['out']}")
+    if res.get("withdrawn"):
+        print(f"taken out of xd/ ({len(res['withdrawn'])}), set aside or said not a crossword since they shipped: "
+              f"{', '.join(res['withdrawn'])}; shipped.tsv lists them as withdrawn")
+    wd = ship.withdrawals(p)
+    if wd.get("to-take-out"):
+        print(f"--write would take out of xd/ ({len(wd['to-take-out'])}), set aside or said not a crossword by a person since "
+              f"they shipped: {', '.join(wd['to-take-out'])}")
+    if wd.get("awaits-person"):
+        print(f"shipped, then put out by the pipeline's own record, not a person's ({len(wd['awaits-person'])}): "
+              f"{', '.join(wd['awaits-person'])}; they stay in xd/ until a person sets them aside or drops them")
     q = c["queues"]
     print(f"what it asks of people: held on a question {q['question']}, not checked yet {q['unchecked']}, broken in the pipeline "
           f"{q['broken']}, ready to ship {q['shippable']}, shipped {q['shipped']} (spot-check {c['spot_check']}), set aside "

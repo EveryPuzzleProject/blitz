@@ -75,7 +75,8 @@ together (GAMES's batches) is one mark per batch, pressed when the series is rea
 - **Fixes go back to the publication.** A reader that finds a mistake reports it to EPP (a mark on the proof page),
   and the next edition carries it; hand-editing a published edition downstream makes re-reading it lose the edit.
 - **Withdrawals.** A puzzle stays in the manifest with `status=withdrawn` and `why` (no longer in `xd/`: set aside as
-  not a crossword, re-dated). Taking a batch's edition back puts its rows back to `held: not-published`; what a reader
+  not a crossword or as outside the collection criteria, re-dated). A person's set-aside or drop of a shipped puzzle
+  takes it out at the next `blitz ship --write`, with the reason in `why` (`design/ship.md`, "The edition"). Taking a batch's edition back puts its rows back to `held: not-published`; what a reader
   does with that is the reader's to say.
 
 ## Visibility: an open decision

@@ -145,6 +145,15 @@ def kind_of(rec: dict, rule: Rule = Rule()) -> str:
     return "helper" if rec.get("via") == SITE and _name(rec) not in rule.owner else "owner"
 
 
+NOT_PEOPLE = ("triage",)  # a ledger record's `by` when a stage of the pipeline wrote it (xword-ocr's triage drops what the text step says is no crossword)
+
+
+def by_person(rec: dict) -> bool:
+    """Whether a person wrote a ledger record (a drop, a set-aside): not an AI's (via the agent review), not a stage of
+    the pipeline's (NOT_PEOPLE), and somebody is named. Taking a shipped puzzle out rests on it (take_out)."""
+    return rec.get("via") != AGENT and bool(str(rec.get("by") or "").strip()) and rec.get("by") not in NOT_PEOPLE
+
+
 def counts_for(rec: dict, rule: Rule, what: str) -> bool:
     """Whether a person's input of one kind (WHOSE_INPUT: marks, grid_fixes, typed_clues) counts as the owner's would:
     the owner's always, a helper's or a guest's when the rule says "people" for it, an ignored account's never. An AI
@@ -2009,6 +2018,10 @@ def plan(repo: Path, proof_root: Path, rule: Rule, batch: str = "", site: dict |
         grid = xd.split("\n\n\n")[1].split("\n") if xd else o.get("grid") or [""]
         places[pid] = (page[0], str(page[1]), f"{len(grid)}x{len(grid[0])}")
     prov = {r["pid"]: r for r in provenance(repo)}
+    in_xd = {}  # {pid: the xdids this batch shipped it under}, for a puzzle set aside or dropped since (take_out)
+    for r in provenance(repo):
+        if r.get("batch") == (batch or run):
+            in_xd.setdefault(r["pid"], []).append(r["xdid"])
     rows, passing = [], {}
     by_xdid = {r["xdid"]: r for r in prov.values()}
     for t in tri["puzzles"]:
@@ -2028,6 +2041,12 @@ def plan(repo: Path, proof_root: Path, rule: Rule, batch: str = "", site: dict |
                        doubts=[], gaps=[], lacks=[], diagnosis=None)
             if kind == "set-aside":  # known, not transcribed: a stub, as a puzzle the scope rule defers has
                 row["stub"] = stub_of(pid, row["date"], places[pid], *recorded_kind(t), f"set aside by {rec.get('by', '')}: {rec.get('note', '')}")
+            if in_xd.get(pid):  # it shipped, and is out since: its file is taken out on a person's word only (take_out)
+                there = [x for x in in_xd[pid] if (repo / "xd" / f"{x}.xd").exists()]
+                # either standing record, the drop or the set-aside, being a person's is a person's word
+                person = any(by_person(x) for x, a in ((drop, "not-a-crossword"), (aside, "set-aside")) if x.get("answer") == a)
+                row["withdraw"] = {"xdids": in_xd[pid], "by_person": person,
+                                   "state": "taken-out" if not there else "to-take-out" if person else "awaits-person"}
             continue
         # out of scope for now: its kind as a milestone recorded it, deferred by the publication's rule. Never a puzzle
         # this batch already shipped (a rule written later doesn't take back what is in xd/)
@@ -3176,11 +3195,44 @@ def write(repo: Path, p: dict, today: str = "") -> dict:
             if new:
                 fh.write("xdid\tidentifier\tleaf\tsize\tnth\n")
             fh.writelines("\t".join(r[k] for k in ("xdid", "identifier", "leaf", "size", "nth")) + "\n" for r in pins)
+    withdrawn = take_out(repo, p)
     p["groups"] = queues(p["rows"])  # what was just written is shipped now
     p["digest"] = digest(p["rows"], p["batch"], p.get("means"))
     write_exports(repo, p["pub"])
     write_record(repo, p)
-    return {"written": written, "ledger": len(p["site"])}
+    return {"written": written, "ledger": len(p["site"]), "withdrawn": withdrawn}
+
+
+def take_out(repo: Path, p: dict) -> list[str]:
+    """A puzzle this batch shipped that a person has since set aside or said is not a crossword (setaside:<pid>,
+    drop:<pid>: the plan's row is out, with that reason) is taken out of xd/: its file is removed (the repo's history
+    keeps it), its provenance row and its pinned xdid stay, so the id is never given to another puzzle. The edition
+    step then lists it as withdrawn, with the person's reason, and removes its edition. Never a puzzle the scope rule
+    defers (a rule written later doesn't take back what is in xd/), and never on a record the pipeline wrote (triage's
+    drop: by_person): the plan marks that one awaits-person and its file stays. Returns the xdids taken out."""
+    repo, out = Path(repo), []
+    for r in p["rows"]:
+        w = r.get("withdraw") or {}
+        if r.get("status") == "out" and r.get("reason") in ("set-aside", "not-a-crossword") and w.get("state") == "to-take-out":
+            for xdid in w["xdids"]:
+                f = repo / "xd" / f"{xdid}.xd"
+                if f.exists():
+                    f.unlink()
+                    out.append(xdid)
+            w["state"] = "taken-out"
+    return out
+
+
+def withdrawals(p: dict) -> dict:
+    """What the plan says of the shipped puzzles that are out since: {state: [xdid]} (to-take-out: --write removes
+    them; awaits-person: the record that put them out is the pipeline's, so a person's word is waited for;
+    taken-out)."""
+    out = {}
+    for r in p["rows"]:
+        w = r.get("withdraw")
+        if w:
+            out.setdefault(w["state"], []).extend(w["xdids"])
+    return out
 
 
 EXPORT_COLS = ("gxd_id", "xdid", "date", "number", "gxd_mr", "exported", "proof_url", "package_url", "scan_url",
@@ -3196,11 +3248,13 @@ def write_exports(repo: Path, pub: str) -> None:
     out = ["\t".join(EXPORT_COLS)]
     for r in sorted(provenance(repo), key=lambda r: r["xdid"]):
         f = repo / "xd" / f"{r['xdid']}.xd"
+        o = old.get(r["xdid"]) or {}
         if not f.exists():
+            if o.get("gxd_mr") or o.get("exported"):  # taken out after gxd took it: its row stays, so its credit and link do
+                out.append("\t".join(o.get(c, "") for c in EXPORT_COLS))
             continue
         xd = f.read_text(encoding="utf-8")
         kinds = {s["kind"] for s in r.get("said") or [] if s["answer"] == "ready" and not s.get("stale")}
-        o = old.get(r["xdid"]) or {}
         out.append("\t".join([o.get("gxd_id") or r["xdid"], r["xdid"], _header(xd, "Date"), _header(xd, "Number"), o.get("gxd_mr", ""),
                               o.get("exported", ""), PROOF_PAGE + r["pid"], f"{PUBLIC}/{pub}/{r['pid']}/", _header(xd, "Source"),
                               "y" if kinds & {"ai", "check"} or "Text-Review: " in xd else "", "y" if kinds & {"owner", "helper"} else "", CREDIT,
@@ -3248,6 +3302,9 @@ def record(p: dict, public: bool = True) -> dict:
              **({"candidates": r["candidates"]} if r.get("candidates") else {}),
              # shipped as it stands: what is missing, and the reviewer's word on why we stop here
              **({"partial": r["partial"]} if r.get("partial") else {}),
+             # it shipped and is out since (take_out): the xdids, and whether its file is taken out, will be at the next
+             # write, or waits for a person because the pipeline's own record put it out
+             **({"withdraw": r["withdraw"]} if r.get("withdraw") else {}),
              **({"review": why({**r, "why": r["review"]})} if r.get("review") else {}),
              # its grade (grade_of; formats/ship-record.md): how far to trust it, the doubts left open (each with its row
              # on the proof page), the gaps named, a held puzzle's diagnosis, its place in the digest, and whether it is
@@ -3326,7 +3383,9 @@ def _recorded_more(p: dict, r: dict) -> dict:
             **({"gxd": gx} if gx else {}),
             # its edition (edition/<xdid>.xd): made, with its fingerprint, or held, with the codes that hold it
             **({"edition": {"status": ed["status"], "xd_fp": ed["xd_fp"], "held": [h["code"] for h in ed["held"]],
-                            "corrections": sum(c["done"] in ("applied", "noted") for c in ed["corrections"])}} if ed else {})}
+                            "corrections": sum(c["done"] in ("applied", "noted") for c in ed["corrections"]),
+                            # its Title, when the edition took the printed feature heading for one (edition.feature_title)
+                            **({"title": ed["title"]} if ed.get("title") else {})}} if ed else {})}
 
 
 # ---- the xd as it will ship: one file per passing puzzle, beside the ship record ----------------

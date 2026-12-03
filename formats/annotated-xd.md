@@ -118,7 +118,8 @@ The check holds the block form only to its structure: three parts or more, heade
 
 A field-form transcription is its own edition: nothing is rewritten, since the corrections are
 already fields. A block-form edition is the transcription with the corrections applied and
-`Puzzle notes:` and `Misprints corrected:` blocks added (`design/ship.md`, "The edition").
+`Puzzle notes:` and `Misprints corrected:` blocks added, and, when the transcription has no `Title`
+and a `Feature`, a `Title` header that is the feature heading (`design/ship.md`, "The edition").
 
 ## What the check found on 2026-11-25
 

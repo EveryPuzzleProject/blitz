@@ -117,7 +117,7 @@ A puzzle:
 | `key` | null, or the answer grid matched: `label`, `scan`, `leaf`, `box`, `differ` (black squares that differ), `issue` (`this`, `next`, `other`), `crop` |
 | `cryptic` | most clues end with an enumeration: no grid key expected |
 | `flags` | what assembly wasn't sure of, in words |
-| `heads`, `notes` | the headings and text printed with it, each with `role`, `label`, `scan`, `leaf`, `box` |
+| `heads`, `notes` | the headings and text printed with it, each with `role`, `label`, `scan`, `leaf`, `box`. A head may carry `over_start` (since assembly/5): the label of the clue list it is printed over the start of, when it was linked from another box of a clue page that has no grid (a title and byline over a list that starts on another leaf than the grid) |
 | `clue_sets`, `candidates`, `scan` | when present: two printed clue sets; lists that fit and are neither; what is wrong with the scan of its page |
 
 ## Coordinates
