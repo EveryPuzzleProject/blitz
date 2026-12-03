@@ -29,10 +29,11 @@ WORDS_FORMAT = "gxd-answers/1"
 SMALL = 6  # an answer this short that no gxd puzzle has is a doubt; a longer one is as likely a theme entry
 UNSEEN_MIN = 2  # how many such answers make a finding: one alone is common in a sound puzzle (TRACS, HONDOS)
 MAX_LISTED = 12  # labels or words named in one finding's sentence
+USUAL_OPENING = (5, 0.1)  # a Byline's opening is the publication's own way when this many puzzles, and this share, have it
 CHECKS = {  # code: (level, what it looks for), in the order the format's document lists them
     "unknown-squares": ("error", "squares still unknown in a grid whose answer key was matched"),
-    "not-letters": ("warning", "squares that are not letters, with no Rebus header to say what they are"),
-    "numbering": ("error", "clue numbers that don't fit the grid: an answer with no clue, a clue with no answer, a number twice"),
+    "not-letters": ("warning", "squares that are not letters, which no Rebus header explains"),
+    "numbering": ("error", "clue numbers that don't fit the grid: an answer with no clue, a clue with no answer, a number twice, a line among the clues that is not a clue"),
     "answer-differs": ("error", "a clue's answer that is not the grid's"),
     "short-answers": ("warning", "answers under three letters"),
     "asymmetric": ("warning", "black squares that are not symmetric"),
@@ -41,12 +42,13 @@ CHECKS = {  # code: (level, what it looks for), in the order the format's docume
     "unseen-answers": ("warning", f"{UNSEEN_MIN} or more answers of {SMALL} letters or fewer that no puzzle in gxd has"),
     "garbled-notes": ("warning", "a line of the notes that reads as broken OCR"),
     "notes-twice": ("warning", "a line of the notes that is there twice"),
+    "clues-in-notes": ("warning", "a line of the notes that reads as clues run together"),
     "no-title": ("error", "no Title"),
     "title-form": ("warning", "a Title that ends in marks or carries a byline"),
     "no-author": ("warning", "no Author"),
-    "author-form": ("warning", "an Author that is more than a name, or initials only"),
+    "author-form": ("warning", "an Author that is more than a name, initials only, or all in capitals"),
     "author-variant": ("warning", "an Author spelled another way on more of the publication's puzzles"),
-    "byline-form": ("warning", "a Byline that carries more than the credit"),
+    "byline-form": ("warning", "a Byline that carries marks, or opens as few of the publication's do"),
 }
 
 
@@ -109,11 +111,15 @@ def read_words(path: Path) -> dict:
 
 # ---- one edition ----------------
 
-_CLUE = re.compile(r"([AD])(\d+)\. (.*?) ~ (.*)$")
+_CLUE = re.compile(r"([AD])(\d+)\. (.*) ~ (.*)$")  # the last " ~ ": a clue can have one of its own
 _SET = re.compile(r"([AD])(\d+) \^([A-Za-z][\w-]*): ?(.*)$")
 _NO_TEXT = re.compile(r"^\s*(\[missing\]|\[XXX\])?\s*$")
 _ODD = re.compile(r"[|{}\\<>`^~¹²³§¶]")
-_GARBLED = re.compile(r"[,.;]\s+[,.;]\s|\S\s{2,}\S.*\S\s{2,}\S|(?:(?<!\S)[A-Za-z]{1,2}\s+){5,}")
+_ELLIPSIS = re.compile(r"\.(?:\s\.){2,}")  # ". . ." as printed, which is not garbling
+_COMMON = {"a", "i", "am", "an", "as", "at", "be", "by", "do", "go", "he", "if", "in", "is", "it", "me", "my", "no", "of",
+           "on", "or", "so", "to", "up", "us", "we"}
+_CLUE_RUN = re.compile(r"(?<!\d)\d{1,3} [A-Z\"“][a-z]")  # a clue's number and its first word; three in a line: "47 Aggregate 48 Boot part 49 German pronouns"
+BLACK = "#_"  # a black square, and a square outside the puzzle's shape
 _STARS = re.compile(r"[*★☆]\s*$")
 _NOTE_HEAD = re.compile(r"^[A-Z][^\n]{0,60}:$")
 
@@ -136,7 +142,8 @@ def parse(text: str) -> dict | None:
             clues.append((s[1], int(s[2]), s[3], s[4], ""))
         elif ln.strip():
             stray.append(ln)
-    return {"headers": dict(ln.split(": ", 1) for ln in parts[0].split("\n") if ": " in ln),
+    headers = dict(ln.split(": ", 1) for ln in parts[0].split("\n") if ": " in ln)
+    return {"headers": headers, "rebus": dict(kv.split("=", 1) for kv in headers.get("Rebus", "").split() if "=" in kv),
             "grid": [r for r in parts[1].split("\n") if r], "clues": clues, "stray": stray,
             "notes": [ln for part in parts[3:] for ln in part.split("\n") if ln.strip()]}
 
@@ -144,7 +151,7 @@ def parse(text: str) -> dict | None:
 def slots(grid: list[str]) -> dict[tuple[str, int], tuple[str, int, int]]:
     """{(dir, number): (the answer as the grid has it, row, col)} by the usual numbering; row and col from 1."""
     h, w = len(grid), len(grid[0])
-    blk = lambda r, c: r < 0 or c < 0 or r >= h or c >= w or grid[r][c] == "#"
+    blk = lambda r, c: r < 0 or c < 0 or r >= h or c >= w or grid[r][c] in BLACK
     out, n = {}, 0
     for r in range(h):
         for c in range(w):
@@ -161,45 +168,75 @@ def slots(grid: list[str]) -> dict[tuple[str, int], tuple[str, int, int]]:
     return out
 
 
+def _garbled(ln: str) -> bool:
+    """A line of the notes that reads as broken OCR: stray punctuation, wide gaps, or a run of one- and two-letter
+    scraps that are not words. A printed ". . ." and a run of small words ("if it is up to us") are neither."""
+    ln = _ELLIPSIS.sub("…", ln)
+    if re.search(r"[,.;]\s+[,.;]\s|\S\s{2,}\S.*\S\s{2,}\S", ln):
+        return True
+    run = 0
+    for t in ln.split():
+        scrap = len(t) <= 2 and t.isalpha() and t.lower() not in _COMMON
+        run = run + 1 if len(t) <= 2 and t.isalpha() else 0
+        if run >= 5 and scrap:
+            return True
+    return False
+
+
+def opening(byline: str) -> str:
+    """How a Byline opens: its first two words, letters only, any case ("Submitted by", "The above")."""
+    return " ".join(re.sub(r"[^a-z]", "", t.lower()) for t in byline.split()[:2])
+
+
 def _named(items: list[str]) -> str:
     return ", ".join(items[:MAX_LISTED]) + (f" and {len(items) - MAX_LISTED} more" if len(items) > MAX_LISTED else "")
 
 
-def check_one(text: str, answers: dict | None) -> list[dict] | None:
+def check_one(text: str, answers: dict | None, usual: frozenset | set = frozenset()) -> list[dict] | None:
     """The findings of one edition's own text: [{code, level, says, where}]; None when it is in a form not checked.
-    answers: gxd's (read_words()["answers"]), or None to leave the unseen-answers check out."""
+    answers: gxd's (read_words()["answers"]), or None to leave the unseen-answers check out. usual: the Byline openings
+    that are the publication's own way (run() counts them), beside "by" and its like."""
     x = parse(text)
     if x is None:
         return None
     out = []
     add = lambda code, says, where="": out.append({"code": code, "level": CHECKS[code][0], "says": says, "where": where})
-    hdr, grid, lab = x["headers"], x["grid"], lambda k: f"{k[0]}{k[1]}"
+    hdr, grid, rebus, lab = x["headers"], x["grid"], x["rebus"], lambda k: f"{k[0]}{k[1]}"
+    full = lambda s: "".join(rebus.get(c, c) for c in s).upper()  # an answer as its clue's line has it: rebus squares spelled out, a marked (lowercase) square as its letter
     if not grid or len({len(r) for r in grid}) != 1:
         add("numbering", "the grid's rows are not one length", "grid")
         return out
     cells = "".join(grid)
     unknown, letters = cells.count("."), sum(c.isalpha() for c in cells)
-    if unknown and letters and hdr.get("Solution", "").startswith("matched"):
+    if unknown and hdr.get("Solution", "").startswith("matched"):
         r, c = next((i + 1, row.index(".") + 1) for i, row in enumerate(grid) if "." in row)
         add("unknown-squares", f"{unknown} square(s) unknown of {unknown + letters}, though the answer key was matched (Solution: {hdr['Solution']})", f"cell:r{r}c{c}")
-    odd = sorted({c for c in cells if not (c.isupper() or c in "#.")})
-    if odd and not hdr.get("Rebus"):
+    odd = sorted({c for c in cells if not (c.isalpha() or c in BLACK + "." or c in rebus)})
+    if odd:
         r, c = next((i + 1, j + 1) for i, row in enumerate(grid) for j, ch in enumerate(row) if ch in odd)
-        add("not-letters", f"square(s) that are not letters ({' '.join(odd)}) and no Rebus header", f"cell:r{r}c{c}")
+        add("not-letters", f"square(s) that are not letters ({' '.join(odd)}) and " + ("that the Rebus header does not name" if rebus else "no Rebus header"), f"cell:r{r}c{c}")
     h, w = len(grid), len(grid[0])
-    asym = sum((grid[r][c] == "#") != (grid[h - 1 - r][w - 1 - c] == "#") for r in range(h) for c in range(w)) // 2
+    asym = sum((grid[r][c] in BLACK) != (grid[h - 1 - r][w - 1 - c] in BLACK) for r in range(h) for c in range(w)) // 2
     if asym:
         add("asymmetric", f"{asym} pair(s) of squares where a black square has no partner opposite: a grid read wrong, or a puzzle that breaks the rule", "grid")
     sl = slots(grid)
     main = [c for c in x["clues"] if not c[2]]
-    have = Counter((d, n) for d, n, *_ in main)
-    no_clue, no_place, twice = sorted(set(sl) - set(have), key=lambda k: (k[0], k[1])), sorted(set(have) - set(sl)), sorted(k for k, v in have.items() if v > 1)
-    if no_clue or no_place or twice or x["stray"]:
-        says = "; ".join(s for s in (no_clue and f"no clue for {_named([lab(k) for k in no_clue])}", no_place and f"no place in the grid for {_named([lab(k) for k in no_place])}",
-                                     twice and f"given twice: {_named([lab(k) for k in twice])}", x["stray"] and f"{len(x['stray'])} line(s) among the clues that are not clues") if s)
-        first = (no_place or twice or no_clue or [None])[0]
-        add("numbering", says, f"clue:{lab(first)}" if first in have else "grid")
-    differs = [(d, n) for d, n, _, _, a in main if (d, n) in sl and a != sl[(d, n)][0]]
+    # the printed clues, then each further set ("^Easier") on its own: a set, once begun, has a clue for every answer
+    says, first = [], None
+    for name in dict.fromkeys(c[2] for c in [("", 0, "")] + x["clues"]):
+        have = Counter((d, n) for d, n, s, *_ in x["clues"] if s == name)
+        tag = lambda k: lab(k) + (f"^{name}" if name else "")
+        no_clue, no_place, twice = sorted(set(sl) - set(have), key=lambda k: (k[0], k[1])), sorted(set(have) - set(sl)), sorted(k for k, v in have.items() if v > 1)
+        says += [s for s in (no_clue and f"no {'^' + name + ' ' if name else ''}clue for {_named([lab(k) for k in no_clue])}",
+                             no_place and f"no place in the grid for {_named([tag(k) for k in no_place])}",
+                             twice and f"given twice: {_named([tag(k) for k in twice])}") if s]
+        if first is None and (no_place or twice):
+            first = f"clue:{tag((no_place or twice)[0])}"
+    if x["stray"]:
+        says.append(f"{len(x['stray'])} line(s) among the clues that are not clues")
+    if says:
+        add("numbering", "; ".join(says), first or "grid")
+    differs = [(d, n) for d, n, _, _, a in main if (d, n) in sl and a.upper() != full(sl[(d, n)][0])]
     if differs:
         add("answer-differs", f"the answer on the clue's line is not the grid's at {_named([lab(k) for k in differs])}", f"clue:{lab(differs[0])}")
     short = [k for k, v in sl.items() if len(v[0]) < 3]
@@ -212,7 +249,7 @@ def check_one(text: str, answers: dict | None) -> list[dict] | None:
     for d, n, s, t, _ in [c for c in x["clues"] if not _NO_TEXT.match(c[3]) and (len(c[3].strip()) < 3 or _ODD.search(c[3]))][:5]:
         add("odd-clue", f"{d}{n}{'^' + s if s else ''} reads “{t.strip()[:80]}”", f"clue:{d}{n}" + (f"^{s}" if s else ""))
     if answers is not None:
-        unseen = [(k, v[0]) for k, v in sl.items() if 3 <= len(v[0]) <= SMALL and v[0].isalpha() and v[0] not in answers]
+        unseen = [(k, full(v[0])) for k, v in sl.items() if 3 <= len(full(v[0])) <= SMALL and full(v[0]).isalpha() and full(v[0]) not in answers]
         if len(unseen) >= UNSEEN_MIN:
             add("unseen-answers", f"{len(unseen)} answer(s) of {SMALL} letters or fewer that no puzzle in gxd has: {_named([f'{v} ({lab(k)})' for k, v in unseen])}: "
                 "letters read wrong, or squares that hold more than a letter", f"clue:{lab(unseen[0][0])}")
@@ -225,12 +262,15 @@ def check_one(text: str, answers: dict | None) -> list[dict] | None:
         elif not re.match(r"[AD]\d+", ln):
             blocks.append((head, ln))
     notes = [ln for _, ln in blocks]
-    garbled = [ln for ln in dict.fromkeys(notes) if len(ln) > 40 and _GARBLED.search(ln)]
+    garbled = [ln for ln in dict.fromkeys(notes) if len(ln) > 40 and _garbled(ln)]
     if garbled:
         add("garbled-notes", f"{len(garbled)} line(s) of the notes read as broken OCR, the first: “{garbled[0][:120]}”", "header:Notes")
     twice = [ln for ln, v in Counter(ln for hd, ln in blocks if len(ln) > 40 and hd != "Puzzle notes:").items() if v > 1]
     if twice:
         add("notes-twice", f"{len(twice)} line(s) of the notes are there twice, the first: “{twice[0][:80]}”", "header:Notes")
+    run = [ln for ln in dict.fromkeys(notes) if len(_CLUE_RUN.findall(ln)) >= 3 and not ln.startswith("Note:")]
+    if run:
+        add("clues-in-notes", f"{len(run)} line(s) of the notes read as clues run together, the first: “{run[0][:120]}”", "header:Notes")
     title, author, byline = (hdr.get(k, "").strip() for k in ("Title", "Author", "Byline"))
     if not title:
         add("no-title", "no Title", "header:Title")
@@ -242,8 +282,12 @@ def check_one(text: str, answers: dict | None) -> list[dict] | None:
         add("author-form", f"the Author “{author[:100]}” is more than a name", "header:Author")
     elif not re.search(r"[A-Za-z]{2}", author):
         add("author-form", f"the Author “{author}” is initials only", "header:Author")
-    if byline and (re.search(r"[*★☆]", byline) or not re.match(r"(?i)(by|edited by|constructed by)\b", byline)):
-        add("byline-form", f"the Byline “{byline[:100]}” carries more than the credit", "header:Byline")
+    elif author.isupper():
+        add("author-form", f"the Author “{author}” is all in capitals", "header:Author")
+    if byline and re.search(r"[*★☆]", byline):
+        add("byline-form", f"the Byline “{byline[:100]}” carries marks", "header:Byline")
+    elif byline and not re.match(r"(?i)(by|edited by|constructed by)\b", byline) and opening(byline) not in usual:
+        add("byline-form", f"the Byline “{byline[:100]}” opens as few of the publication's do: more than the credit?", "header:Byline")
     return out
 
 
@@ -280,23 +324,30 @@ def run(repo: Path, pub: str, words: Path | None = None) -> dict:
     """The check of every published edition in the publication's manifest, as the file's dict (not written)."""
     from . import edition
 
+    if not (Path(repo) / edition.MANIFEST).is_file():
+        raise ValueError(f"{Path(repo) / edition.MANIFEST} is not there: is {repo} the publication's checkout?")
     rows = [r for r in edition.read_manifest(repo).values() if r.get("status") == "published" and r.get("edition")]
     w = read_words(words) if words else None
-    puzzles, authors, skipped = {}, {}, []
+    texts, skipped = {}, []
     for r in rows:
-        f = repo / r["edition"]
-        if not f.exists():
+        try:  # an edition with no file, or one that is not text, is counted as not read; the rest are still checked
+            texts[r["xdid"]] = (repo / r["edition"]).read_text(encoding="utf-8")
+        except (OSError, UnicodeDecodeError):
             skipped.append(r["xdid"])
-            continue
-        text = f.read_text(encoding="utf-8")
-        got = check_one(text, w["answers"] if w else None)
+    parsed = {x: parse(t) for x, t in texts.items()}
+    openings = Counter(opening(p["headers"].get("Byline", "").strip()) for p in parsed.values() if p and p["headers"].get("Byline", "").strip())
+    usual = {o for o, n in openings.items() if n >= USUAL_OPENING[0] and n >= USUAL_OPENING[1] * sum(openings.values())}
+    puzzles, authors = {}, {}
+    for x, text in texts.items():
+        got = check_one(text, w["answers"] if w else None, usual)
         if got is None:
-            skipped.append(r["xdid"])
+            skipped.append(x)
             continue
-        puzzles[r["xdid"]] = {"xdid": r["xdid"], "edition_sha256": r.get("edition_sha256", ""), "findings": got}
-        a = (parse(text)["headers"].get("Author") or "").strip()
+        # the fingerprint of the text that was read, not the manifest's word for it
+        puzzles[x] = {"xdid": x, "edition_sha256": edition.sha256(text), "findings": got}
+        a = (parsed[x]["headers"].get("Author") or "").strip()
         if a:
-            authors[r["xdid"]] = a
+            authors[x] = a
     variants, policy = author_variants(authors)
     for x, finding in variants.items():
         puzzles[x]["findings"].append(finding)
@@ -313,7 +364,7 @@ def run(repo: Path, pub: str, words: Path | None = None) -> dict:
                         "found": sum(any(f["code"] == c for f in p["findings"]) for p in listed)} for c in CHECKS],
             **({"answers": {"gxd_commit": w.get("gxd_commit", ""), "made": w.get("made", ""), "puzzles": w.get("puzzles", 0),
                             "exclude": w.get("exclude", ""), "sha256": _sha(words)}} if w else {}),
-            "skipped": skipped, "policy": policy, "puzzles": sorted(listed, key=lambda p: p["xdid"])}
+            "skipped": sorted(skipped), "policy": policy, "puzzles": sorted(listed, key=lambda p: p["xdid"])}
 
 
 def write(repo: Path, d: dict) -> Path:

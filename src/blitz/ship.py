@@ -638,7 +638,8 @@ def edition_check(repo: Path) -> dict | None:
                         "looks_for": text(x.get("looks_for"), 200), "ran": x.get("ran") is True, "found": count(x.get("found")) or 0}
                        for x in (d.get("checks") if isinstance(d.get("checks"), list) else [])[:60] if isinstance(x, dict)],
             **({"answers": {"gxd_commit": text(answers.get("gxd_commit"), 40), "made": text(answers.get("made"), 30),
-                            "puzzles": count(answers.get("puzzles")) or 0}} if answers else {}),
+                            "puzzles": count(answers.get("puzzles")) or 0, "exclude": text(answers.get("exclude"), 40),
+                            "sha256": text(answers.get("sha256"), 64)}} if answers else {}),
             "policy": [{"code": text(x.get("code"), 40), "says": text(x.get("says")),
                         "xdids": [v for v in (x.get("xdids") if isinstance(x.get("xdids"), list) else [])[:GXD_MAX["xdids"]] if isinstance(v, str)]}
                        for x in (d.get("policy") if isinstance(d.get("policy"), list) else [])[:GXD_MAX["policy"]] if isinstance(x, dict)],
