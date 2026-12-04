@@ -277,7 +277,7 @@ const ckLine = () => {
   if (g.problem) return ` <span class="meta">Edition check: not recorded (${esc(g.problem)})</span>`;
   if (filter !== 'edcheck') return '';
   const c = g.counts || {}, found = (g.checks || []).filter(k => k.found), notRun = (g.checks || []).filter(k => !k.ran);
-  return ` <span class="meta">The edition check of ${ckMade()} read ${num(c.checked)} of the publication's ${num(c.published)} published edition(s)${c.skipped ? ` (${num(c.skipped)} in a form it does not check)` : ''}, at ${esc(String(g.commit || '').slice(0, 7) || 'a commit not recorded')}: ${num(c.clean)} clean, ${num(c.error)} with an error, ${num(c.warning)} with a doubt only.`
+  return ` <span class="meta">The edition check of ${ckMade()} read ${num(c.checked)} of the publication's ${num(c.published)} published edition(s)${c.skipped ? ` (${num(c.skipped)} not read: in a form it does not check, or with no file)` : ''}, at ${esc(String(g.commit || '').slice(0, 7) || 'a commit not recorded')}: ${num(c.clean)} clean, ${num(c.error)} with an error, ${num(c.warning)} with a doubt only.`
     + (found.length ? ' Found: ' + found.map(k => `${esc(k.looks_for)} (${num(k.found)})`).join('; ') + '.' : '')
     + (notRun.length ? ` Not run: ${notRun.map(k => esc(k.looks_for)).join('; ')}.` : '')
     + (g.answers ? ` Answers compared with ${num(g.answers.puzzles)} puzzles of gxd at ${esc(String(g.answers.gxd_commit || '').slice(0, 7) || 'a commit not recorded')}.` : '')
