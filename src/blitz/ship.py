@@ -663,7 +663,7 @@ def check_of(p: dict, r: dict) -> dict | None:
 SCAN_AUDIT = "pipeline/scan-audit.json"
 SCAN_AUDIT_FORMAT = "scan-audit/1"
 AUDIT_VERDICTS = ("differs", "cannot-tell", "agrees")  # gravest first
-AUDIT_COUNTS = ("planned", "audited", "waiting", "refused", "agrees", "differs", "cannot-tell")
+AUDIT_COUNTS = ("planned", "audited", "waiting", "refused", "dropped", "unplanned", "agrees", "differs", "cannot-tell")
 AUDIT_IMAGES = ("answers.png", "grid.png", "answer_page.jpg", "page.jpg")
 
 

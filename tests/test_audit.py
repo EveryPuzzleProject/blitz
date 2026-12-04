@@ -58,6 +58,7 @@ def test_the_plan_takes_the_doubted_and_a_fixed_sample_of_the_rest(tmp_path):
     assert first["pid"] == "L1" and first["batch"] == "b1" and first["images"] == ["answers.png"] and first["edition_sha256"] == edition.sha256(XD)
     rest = [i for i in d["puzzles"][1:]]
     assert all(i["why"] == ["sample"] and audit.sampled(i["xdid"]) for i in rest) and len(rest) == sum(audit.sampled(x) for x in ids[1:])
+    assert ("sample" in first["why"]) == audit.sampled(ids[0])   # a doubted puzzle the sample also picks says so
     assert [i["xdid"] for i in audit.plan(repo, "games", [proof])["puzzles"]] == [i["xdid"] for i in d["puzzles"]]   # the same puzzles every run
     kept = json.loads(audit.write_plan(repo, d).read_text(encoding="utf-8"))
     assert "_packet" not in kept["puzzles"][0] and kept["rule"]["targets"] == list(audit.TARGETS)   # no machine's paths in the repo
@@ -81,6 +82,16 @@ def test_a_verdict_is_taken_only_when_it_holds_up():
         got, said = ok(**over)
         assert got is None and why in said, (over, said)
     assert audit.read_verdict("not a dict", item, grid)[0] is None
+    # a file a model wrote is refused, never a crash: wrong types, a number too long to read, a place that is no square
+    for over in ({"verdict": ["agrees"]}, {"verdict": {}}, {"findings": [{**finding, "code": ["x"]}]},
+                 {"verdict": "differs", "findings": [{**finding, "where": "cell:r" + "1" * 5000 + "c1"}]},
+                 {"verdict": "differs", "findings": [{**finding, "where": ""}]}, {"verdict": "differs", "findings": [{**finding, "where": "clue:A999"}]}):
+        assert ok(**over)[0] is None, over
+    # none is cut: an error past the fortieth finding is not lost
+    marked = [{"code": "square-marked", "where": "grid", "says": "shaded"}] * 40
+    assert ok(findings=marked)[0] and "more than 40" in ok(findings=marked + [finding])[1]
+    # a square is of its own row
+    assert audit.read_verdict(_verdict(item, verdict="differs", findings=[{**finding, "where": "cell:r2c4"}]), item, ["CAT#", "OR", "#TEN"])[0] is None
 
 
 def test_collecting_and_what_ship_makes_of_it(tmp_path):
@@ -106,5 +117,17 @@ def test_collecting_and_what_ship_makes_of_it(tmp_path):
     # the edition is remade: the verdict that was taken is refused, and the puzzle waits again
     (repo / "edition" / f"{a['xdid']}.xd").write_text(XD.replace("OREO", "ORAO"), encoding="utf-8")
     assert audit.collect(repo, "games")["counts"]["audited"] == 0
+    # withdrawn since the plan: a puzzle with no verdict is dropped, not waiting; a newly doubted one is not in the plan
+    rows = (repo / "shipped.tsv").read_text(encoding="utf-8").replace(f"{planned[2]['xdid']}\t1982-11-01\t\tpublished", f"{planned[2]['xdid']}\t1982-11-01\t\twithdrawn")
+    (repo / "shipped.tsv").write_text(rows, encoding="utf-8")
+    late = next(x for x in ids if x not in {i["xdid"] for i in planned})
+    ck = json.loads((repo / "pipeline" / "edition-check.json").read_text(encoding="utf-8"))
+    ck["puzzles"].append({"xdid": late, "findings": [{"code": "asymmetric", "says": "not symmetric"}]})
+    (repo / "pipeline" / "edition-check.json").write_text(json.dumps(ck), encoding="utf-8")
+    d = audit.collect(repo, "games")
+    assert d["dropped"] == [planned[2]["xdid"]] and planned[2]["xdid"] not in d["waiting"] and d["unplanned"] == [late] and d["counts"]["unplanned"] == 1
+    assert ship.scan_audit(repo)["counts"]["planned"] == len(planned)
+    with pytest.raises(ValueError, match="whole number"):
+        audit.plan(repo, "games", [proof], 0)
     (repo / "pipeline" / "scan-audit.json").write_text('{"format": "other/1", "puzzles": []}', encoding="utf-8")
     assert "is not scan-audit/1" in ship.scan_audit(repo)["problem"] and ship.scan_audit(tmp_path) is None

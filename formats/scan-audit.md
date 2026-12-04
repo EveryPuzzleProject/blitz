@@ -25,8 +25,8 @@ which puzzles were looked at, not only which were found wrong.
 Which puzzles, and why:
 
 - every published edition the edition check doubts for its squares: `unseen-answers`, `not-letters`, `asymmetric`;
-- of the rest, a fixed sample of about one in eight, chosen by the hash of the puzzle's id, so it is the same puzzles
-  on every run. This part measures how often a puzzle nothing doubted is wrong.
+- a fixed sample of about one in eight of all of them, chosen by the hash of the puzzle's id, so it is the same
+  puzzles on every run. The sampled puzzles nothing doubted measure how often such a puzzle is wrong.
 
 ```json
 {"format": "scan-audit-plan/1", "made": "...", "by": "blitz scan-audit --plan", "pubid": "games", "commit": "...",
@@ -37,7 +37,8 @@ Which puzzles, and why:
               "images": ["answers.png", "grid.png", "answer_page.jpg", "page.jpg"]}]}
 ```
 
-`why` is `["sample"]` for a puzzle of the fixed sample; `doubts` are the edition check's own sentences for a puzzle
+`why` has `"sample"` for a puzzle of the fixed sample, beside any doubt (a doubted puzzle the sample also picked
+has both, so the sample can be counted whatever the edition check comes to doubt); `doubts` are the edition check's own sentences for a puzzle
 it doubts, so the auditor can say whether the scan bears them out. `images` are the files its packet has, of `answers.png` (the
 crop of the printed answer key), `grid.png` (the crop of the printed grid), `answer_page.jpg` and `page.jpg` (the
 pages they are on). The packet's place on a machine is not kept: the command prints it.
@@ -48,8 +49,9 @@ pages they are on). The packet's place on a machine is not kept: the command pri
 {"format": "scan-audit-verdict/1", "xdid": "games1981-07-01b", "edition_sha256": "<the plan's>",
  "by": "claude-opus-5-5", "at": "2026-12-04T01:00:00Z", "looked_at": ["answers.png", "grid.png"],
  "verdict": "differs",
- "says": "Seven squares of the answer key print a dollar sign; the edition has S in each.",
- "findings": [{"code": "square-not-a-letter", "where": "cell:r1c11", "says": "the key prints a dollar sign here; the edition has S"}]}
+ "says": "Two squares of the answer key print a dollar sign; the edition has S in each.",
+ "findings": [{"code": "square-not-a-letter", "where": "cell:r1c11", "says": "the key prints a dollar sign here; the edition has S"},
+              {"code": "square-not-a-letter", "where": "cell:r5c1", "says": "the key prints a dollar sign here; the edition has S"}]}
 ```
 
 | Field | Holds |
@@ -59,7 +61,7 @@ pages they are on). The packet's place on a machine is not kept: the command pri
 | `looked_at` | which of the packet's images it looked at; at least one |
 | `verdict` | `agrees`: every square of the edition's grid is what the scan prints. `differs`: at least one is not. `cannot-tell`: the scan could not be read well enough to say |
 | `says` | one or two sentences, for a person |
-| `findings` | `{code, where, says}`. `where` is `cell:r<row>c<col>` (from 1, from the top left), `grid`, or `clue:<label>` |
+| `findings` | `{code, where, says}`, forty at most. `where` is `cell:r<row>c<col>` (from 1, from the top left) or `grid`; nothing else |
 
 | Code | Level | What the auditor saw |
 |---|---|---|
@@ -113,13 +115,27 @@ Rules:
 {"format": "scan-audit/1", "made": "...", "by": "blitz scan-audit", "pubid": "games", "commit": "...",
  "rule": {"targets": ["..."], "one_in": 8, "edition_check": {"made": "...", "commit": "..."}},
  "verdicts": [{"verdict": "agrees", "means": "every square of the edition's grid is what the scan prints"}],
- "counts": {"planned": 20, "audited": 20, "waiting": 0, "refused": 0, "agrees": 12, "differs": 7, "cannot-tell": 1},
- "waiting": [], "refused": [{"xdid": "...", "why": "is about an edition that has been remade since"}],
+ "counts": {"planned": 21, "audited": 20, "waiting": 0, "refused": 1, "dropped": 0, "unplanned": 0, "agrees": 12, "differs": 7, "cannot-tell": 1},
+ "waiting": [], "refused": [{"xdid": "...", "why": "is about an edition that has been remade since"}], "dropped": [], "unplanned": [],
  "puzzles": [{"xdid": "...", "why": ["sample"], "verdict": "agrees", "says": "...", "by": "...", "at": "...",
               "looked_at": ["answers.png"], "edition_sha256": "...", "findings": []}]}
 ```
 
-Collecting trusts nothing in a verdict file for its type, its size or its sense. A verdict is refused, with why, when
-it is not in the format, names another puzzle, is about an edition since remade, names no image it looked at, has a
-finding with no known code or one that points outside the grid, or says `differs` and names no square. `waiting` are
-the planned puzzles with no verdict file yet.
+Collecting trusts nothing in a verdict file for its type, its size or its sense. A verdict is refused, with why, when:
+
+- it is not in the format, or its verdict is not one of the three;
+- it names another puzzle, or is about an edition since remade;
+- its edition could not be read;
+- it names no image of the packet that it looked at;
+- it has more than forty findings (none is cut: a square past the cut would be lost);
+- a finding has no known code, no sentence, or a `where` that is not a square of the grid or `grid`;
+- it says `differs` with no error-level finding, or `agrees` with one.
+
+What is kept is cut to size: `says` to 400 characters, `by` to 80, `at` to 30, `looked_at` to eight names.
+
+| List | Holds |
+|---|---|
+| `waiting` | planned puzzles, still published, with no verdict file yet |
+| `refused` | planned puzzles whose verdict file was refused, with why |
+| `dropped` | planned puzzles withdrawn or held since the plan, that have no verdict to keep. One that has a verdict about its edition as it still is on disk keeps it: the verdict may be why it was held |
+| `unplanned` | published editions the edition check doubts for their squares now and the plan does not have: the plan is older than the check. Make the plan again; the verdicts already written are kept |

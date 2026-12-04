@@ -622,7 +622,8 @@ def cmd_scan_audit(a) -> None:
             else:
                 print(f"{a.pub}: {len(d['puzzles'])} puzzle(s) to audit: "
                       f"{sum(i['why'] != ['sample'] for i in d['puzzles'])} the edition check doubts for their squares, "
-                      f"{sum(i['why'] == ['sample'] for i in d['puzzles'])} the fixed sample (one in {a.one_in} of the rest)")
+                      f"{sum('sample' in i['why'] for i in d['puzzles'])} in the fixed sample (one in {a.one_in} of all, "
+                      f"{sum(i['why'] == ['sample'] for i in d['puzzles'])} of them not doubted)")
                 for i in d["puzzles"]:
                     print(f"  {i['xdid']}  {', '.join(i['why'])}  " + (i["_packet"] if i["images"] else "NO PACKET FOUND: give its proof folder with --proof"))
             if a.write:
@@ -638,7 +639,12 @@ def cmd_scan_audit(a) -> None:
     print(f"{a.pub}: {c['planned']} planned, {c['audited']} audited ({c['agrees']} agree with the scan, {c['differs']} differ, "
           f"{c['cannot-tell']} could not be told), {c['waiting']} waiting, {c['refused']} refused")
     for z in d["refused"]:
-        print(f"  refused {z['xdid']}: its verdict {z['why']}")
+        print(f"  refused {z['xdid']}: {z['why']}")
+    if d["dropped"]:
+        print(f"  {len(d['dropped'])} planned and no longer published, so not audited: {', '.join(d['dropped'])}")
+    if d["unplanned"]:
+        print(f"  {len(d['unplanned'])} the edition check doubts now and the plan does not have: {', '.join(d['unplanned'])}\n"
+              f"  make the plan again (blitz scan-audit {a.pub} --plan --write); verdicts already written are kept")
     if a.write:
         print(f"wrote {audit.write(repo, d)}; blitz ship --record puts the audit on the batch page")
     else:

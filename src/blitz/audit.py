@@ -61,17 +61,27 @@ def _json(path: Path):
         return None
 
 
+def _doubted(repo: Path) -> tuple[dict, dict]:
+    """(the edition check as it is now, {xdid: its findings about the puzzle's squares})."""
+    ck = _json(Path(repo).joinpath(*EDITION_CHECK))
+    ck = ck if isinstance(ck, dict) else {}
+    puzzles = ck.get("puzzles") if isinstance(ck.get("puzzles"), list) else []
+    return ck, {p.get("xdid"): [f for f in (p.get("findings") if isinstance(p.get("findings"), list) else [])
+                                if isinstance(f, dict) and isinstance(f.get("code"), str) and f["code"] in TARGETS]
+                for p in puzzles if isinstance(p, dict) and isinstance(p.get("xdid"), str)}
+
+
 def plan(repo: Path, pub: str, proofs: list[Path], one_in: int = ONE_IN) -> dict:
     """The plan (not written): every published edition the edition check doubts for its squares, and the fixed sample
     of the rest. proofs: the proof folders that hold the packets (one folder per puzzle id), for the images."""
     from . import edition
 
     repo = Path(repo)
+    if not isinstance(one_in, int) or one_in < 1:
+        raise ValueError(f"--one-in is {one_in}: it is a whole number from 1 (1 is every puzzle)")
     if not (repo / edition.MANIFEST).is_file():
         raise ValueError(f"{repo / edition.MANIFEST} is not there: is {repo} the publication's checkout?")
-    ck = _json(repo.joinpath(*EDITION_CHECK)) or {}
-    found = {p.get("xdid"): [f for f in p.get("findings") or [] if isinstance(f, dict) and f.get("code") in TARGETS]
-             for p in ck.get("puzzles") or [] if isinstance(p, dict)}
+    ck, found = _doubted(repo)
     doubts = {x: [f["code"] for f in fs] for x, fs in found.items()}
     pids = {}
     for f in sorted(repo.joinpath(*SHIP_RECORDS).glob("*.json")):
@@ -84,7 +94,7 @@ def plan(repo: Path, pub: str, proofs: list[Path], one_in: int = ONE_IN) -> dict
         x = r.get("xdid") or ""
         if r.get("status") != "published" or not r.get("edition"):
             continue
-        why = [f"edition check: {c}" for c in doubts.get(x) or []] or (["sample"] if sampled(x, one_in) else [])
+        why = [f"edition check: {c}" for c in doubts.get(x) or []] + (["sample"] if sampled(x, one_in) else [])
         if not why:
             continue
         try:
@@ -113,10 +123,11 @@ def write_plan(repo: Path, d: dict) -> Path:
 
 
 def _where_ok(where: str, grid: list[str]) -> bool:
-    m = re.fullmatch(r"cell:r(\d+)c(\d+)", where)
+    """A finding is at a square of the grid (of its own row: a grid's rows need not be one length) or of the grid."""
+    m = re.fullmatch(r"cell:r(\d{1,4})c(\d{1,4})", where)
     if m:
-        return 1 <= int(m[1]) <= len(grid) and 1 <= int(m[2]) <= len(grid[0])
-    return where in ("grid", "") or bool(re.fullmatch(r"clue:[AD]\d+", where))
+        return 1 <= int(m[1]) <= len(grid) and 1 <= int(m[2]) <= len(grid[int(m[1]) - 1])
+    return where == "grid"
 
 
 def read_verdict(v, item: dict, grid: list[str]) -> tuple[dict | None, str]:
@@ -129,15 +140,17 @@ def read_verdict(v, item: dict, grid: list[str]) -> tuple[dict | None, str]:
         return None, "names another puzzle"
     if v.get("edition_sha256") != item["edition_sha256"]:
         return None, "is about an edition that has been remade since"
-    if v.get("verdict") not in VERDICTS:
+    if not isinstance(v.get("verdict"), str) or v["verdict"] not in VERDICTS:
         return None, "its verdict is not one of " + ", ".join(VERDICTS)
     text = lambda s, n=MAX["says"]: s.strip()[:n] if isinstance(s, str) else ""
     looked = [n for n in (v.get("looked_at") if isinstance(v.get("looked_at"), list) else [])[:MAX["looked_at"]] if n in IMAGES]
     if not looked:
         return None, "does not say which of the packet's images it looked at"
-    findings = []
-    for f in (v.get("findings") if isinstance(v.get("findings"), list) else [])[:MAX["findings"]]:
-        if not isinstance(f, dict) or f.get("code") not in CODES or not text(f.get("says")):
+    findings, given = [], v.get("findings") if isinstance(v.get("findings"), list) else []
+    if len(given) > MAX["findings"]:  # never cut: a square that differs past the cut would be lost
+        return None, f"has more than {MAX['findings']} findings"
+    for f in given:
+        if not isinstance(f, dict) or not isinstance(f.get("code"), str) or f["code"] not in CODES or not text(f.get("says")):
             return None, "a finding has no known code or no sentence"
         if not isinstance(f.get("where"), str) or not _where_ok(f["where"], grid):
             return None, f"a finding points outside the grid ({str(f.get('where'))[:40]})"
@@ -159,18 +172,28 @@ def collect(repo: Path, pub: str) -> dict:
 
     repo = Path(repo)
     p = _json(repo.joinpath(*DIR, "plan.json"))
-    if not isinstance(p, dict) or p.get("format") != PLAN_FORMAT or not isinstance(p.get("puzzles"), list):
+    ok = lambda i: isinstance(i, dict) and all(isinstance(i.get(k), str) and i[k] for k in ("xdid", "edition", "edition_sha256")) \
+        and re.fullmatch(r"[\w.-]+", i["xdid"]) and isinstance(i.get("why"), list)
+    if not isinstance(p, dict) or p.get("format") != PLAN_FORMAT or not isinstance(p.get("puzzles"), list) or not all(ok(i) for i in p["puzzles"]):
         raise ValueError(f"{repo.joinpath(*DIR, 'plan.json')} is not {PLAN_FORMAT}: make the plan first (blitz scan-audit {pub} --plan)")
-    puzzles, waiting, refused = [], [], []
+    status = {r.get("xdid"): r.get("status") for r in edition.read_manifest(repo).values()} if (repo / edition.MANIFEST).is_file() else {}
+    planned = {i["xdid"] for i in p["puzzles"]}
+    # what the plan does not cover as things are now: a published edition the edition check has come to doubt since
+    unplanned = sorted(x for x, fs in _doubted(repo)[1].items() if fs and x not in planned and status.get(x) == "published")
+    puzzles, waiting, refused, dropped = [], [], [], []
     for item in p["puzzles"]:
         f = repo.joinpath(*DIR, f"{item['xdid']}.json")
+        gone = status.get(item["xdid"], "published") != "published"  # withdrawn or held since the plan
         if not f.is_file():
-            waiting.append(item["xdid"])
+            (dropped if gone else waiting).append(item["xdid"])
             continue
         try:
             text = (repo / item["edition"]).read_text(encoding="utf-8")
         except (OSError, UnicodeDecodeError):
-            refused.append({"xdid": item["xdid"], "why": "its edition could not be read"})
+            if gone:
+                dropped.append(item["xdid"])
+            else:
+                refused.append({"xdid": item["xdid"], "why": "its edition could not be read"})
             continue
         x = parse(text)
         now = {**item, "edition_sha256": edition.sha256(text)}
@@ -182,8 +205,8 @@ def collect(repo: Path, pub: str) -> dict:
     return {"format": FORMAT, "made": _now(), "by": "blitz scan-audit", "pubid": pub, "commit": _git(repo, "rev-parse", "HEAD"),
             "rule": p.get("rule") or {}, "verdicts": [{"verdict": k, "means": v} for k, v in VERDICTS.items()],
             "counts": {"planned": len(p["puzzles"]), "audited": len(puzzles), "waiting": len(waiting), "refused": len(refused),
-                       **{k: sum(z["verdict"] == k for z in puzzles) for k in VERDICTS}},
-            "waiting": waiting, "refused": refused, "puzzles": puzzles}
+                       "dropped": len(dropped), "unplanned": len(unplanned), **{k: sum(z["verdict"] == k for z in puzzles) for k in VERDICTS}},
+            "waiting": waiting, "refused": refused, "dropped": dropped, "unplanned": unplanned, "puzzles": puzzles}
 
 
 def write(repo: Path, d: dict) -> Path:
