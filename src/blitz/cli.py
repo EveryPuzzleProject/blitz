@@ -677,6 +677,17 @@ def cmd_ship_export(a) -> None:
     print(f"nothing was sent anywhere. Lint it:  python ../xd/xdlint.py --profile gxd {Path(a.dest) / r['shelf']}")
 
 
+def cmd_gxd_ids(a) -> None:
+    from . import ship
+
+    repo = Path(a.repo or f"../{a.pub}").resolve()
+    r = ship.gxd_ids(repo, Path(a.receipts), a.pub, a.mr or "", a.write)
+    for xdid, old, new in r["changed"]:
+        print(f"  {xdid}: {old or '(none)'} -> {new or '(none: not in gxd)'}")
+    print(f"{len(r['changed'])} of {r['rows']} gxd id(s) {'changed' if a.write else 'would change'}; "
+          f"{len(r['missing'])} not in gxd's receipts" + ("" if a.write else " (--write to save)"))
+
+
 def cmd_drop(a) -> None:
     s = work.drop(_root())
     print(f"Dropped {s['pr']}; its claims expire after 48 hours." if s else "No run to drop.")
@@ -874,6 +885,14 @@ def main(argv=None) -> None:
     q.add_argument("--pages", action="store_true", help="also copy the source pages into <dest>/source/")
     q.add_argument("--name", help="the publication's name for gxd's publications.tsv (default: the pubid in capitals)")
     q.set_defaults(fn=cmd_ship_export)
+    q = sub.add_parser("gxd-ids", help="gxd-exports.tsv's gxd_id from gxd's receipts.tsv, after gxd imports the publication's "
+                                       "editions (gxd letters puzzles its own way; crossref and the record pages go by this id)")
+    q.add_argument("pub")
+    q.add_argument("--receipts", required=True, help="gxd's receipts.tsv, e.g. ../gxd/receipts.tsv on gxd's master")
+    q.add_argument("--repo", help="the publication's checkout (default ../<pub>)")
+    q.add_argument("--mr", help="the gxd merge request that carried them, for gxd_mr where empty, e.g. rabidrat/gxd!512")
+    q.add_argument("--write", action="store_true", help="save gxd-exports.tsv (default: say what would change)")
+    q.set_defaults(fn=cmd_gxd_ids)
     q = sub.add_parser("edition", help="each shipped puzzle's edition (edition/<xdid>.xd: the misprint corrections and the Notes "
                                         "rule applied, with a note for each) and the manifest shipped.tsv; xd/ is untouched")
     q.add_argument("pub")

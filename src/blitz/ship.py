@@ -3322,11 +3322,58 @@ def write_exports(repo: Path, pub: str) -> None:
             continue
         xd = f.read_text(encoding="utf-8")
         kinds = {s["kind"] for s in r.get("said") or [] if s["answer"] == "ready" and not s.get("stale")}
-        out.append("\t".join([o.get("gxd_id") or r["xdid"], r["xdid"], _header(xd, "Date"), _header(xd, "Number"), o.get("gxd_mr", ""),
+        # a row's gxd_id is kept as it is, even empty (gxd_ids found gxd hasn't the puzzle); a new row starts with the
+        # puzzle's own xdid, right only when blitz's own export named it (gxd_ids corrects it from gxd's receipts)
+        out.append("\t".join([o.get("gxd_id", "") if o else r["xdid"], r["xdid"], _header(xd, "Date"), _header(xd, "Number"), o.get("gxd_mr", ""),
                               o.get("exported", ""), PROOF_PAGE + r["pid"], f"{PUBLIC}/{pub}/{r['pid']}/", _header(xd, "Source"),
                               "y" if kinds & {"ai", "check"} or "Text-Review: " in xd else "", "y" if kinds & {"owner", "helper"} else "", CREDIT,
                               record_url(pub, r["xdid"])]))
     (repo / "gxd-exports.tsv").write_text("\n".join(out) + "\n", encoding="utf-8", newline="\n")
+
+
+def gxd_ids(repo: Path, receipts: Path, pub: str, mr: str = "", write: bool = False) -> dict:
+    """gxd-exports.tsv's gxd_id from gxd's own receipts.tsv, for a publication gxd imports from EPP's editions (gxd-downloader's
+    epp adapter). gxd letters the puzzles as they arrive, so its id for a puzzle need not be EPP's: the receipt names the EPP
+    file (SourceFilename <shelf>/<xdid>.xd, ExternalSource the publication's repo) and the gxd xdid it became. A row with a
+    receipt gets that id, and exported (ReceivedTime) and gxd_mr (mr) where empty; a row with none that gxd never confirmed
+    (no gxd_mr, no exported) gets an empty gxd_id, so nothing credits a gxd puzzle by a guessed id. Returns
+    {"changed": [(xdid, old, new)], "missing": [xdid], "rows": n}; writes the file only with write."""
+    repo = Path(repo)
+    source = f"https://github.com/EveryPuzzleProject/{pub}"
+    got: dict[str, tuple[str, str]] = {}
+    for r in _tsv(receipts):
+        if r.get("ExternalSource", "").rstrip("/") != source:
+            continue
+        name = Path(r.get("SourceFilename", "")).name
+        if not name.endswith(".xd"):
+            continue
+        xdid = name[:-3]
+        if xdid in got and got[xdid][0] != r["xdid"]:
+            raise ValueError(f"{xdid}: gxd's receipts give it two ids, {got[xdid][0]} and {r['xdid']}")
+        got.setdefault(xdid, (r["xdid"], r.get("ReceivedTime", "")))
+    taken = {}
+    for xdid, (gid, _) in got.items():
+        if gid in taken:
+            raise ValueError(f"gxd id {gid} is in the receipts for both {taken[gid]} and {xdid}")
+        taken[gid] = xdid
+    rows = _tsv(repo / "gxd-exports.tsv")
+    changed, missing = [], []
+    for r in rows:
+        if r["xdid"] in got:
+            gid, received = got[r["xdid"]]
+            new = {"gxd_id": gid, "exported": r.get("exported") or received, "gxd_mr": r.get("gxd_mr") or mr}
+        elif not (r.get("gxd_mr") or r.get("exported")):
+            missing.append(r["xdid"])
+            new = {"gxd_id": ""}
+        else:
+            continue
+        if r.get("gxd_id") != new["gxd_id"]:
+            changed.append((r["xdid"], r.get("gxd_id", ""), new["gxd_id"]))
+        r.update(new)
+    if write and rows:
+        out = ["\t".join(EXPORT_COLS)] + ["\t".join(r.get(c, "") for c in EXPORT_COLS) for r in rows]
+        (repo / "gxd-exports.tsv").write_text("\n".join(out) + "\n", encoding="utf-8", newline="\n")
+    return {"changed": changed, "missing": missing, "rows": len(rows)}
 
 
 def record(p: dict, public: bool = True) -> dict:
