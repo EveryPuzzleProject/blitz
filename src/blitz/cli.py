@@ -42,6 +42,7 @@ Shipping a batch (design/ship.md):
                                          puzzle's queue: what the batch page asks of people), shipping nothing
     blitz ship-export <pub> --dest DIR   the gxd export of what's shipped, as files (nothing is sent anywhere)
     blitz edition-check <pub>            mechanical checks over every published edition, as one pass
+    blitz scan-audit <pub>               a model's look at the scan of a sample of them: plan, then collect
     blitz edition <pub>                  each shipped puzzle's edition (edition/) and the manifest of the editions
                                          (shipped.tsv): which are published; blitz ship runs it when it writes or
                                          records. Publishing an edition is the owner's button on the batch page,
@@ -609,6 +610,41 @@ def _edition_line(r: dict | None, repo: Path) -> None:
         print(f"  withdrawn, edition file removed: {', '.join(r['removed'])}")
 
 
+def cmd_scan_audit(a) -> None:
+    from . import audit
+
+    repo = Path(a.repo or f"../{a.pub}").resolve()
+    try:
+        if a.plan:
+            d = audit.plan(repo, a.pub, [Path(p).resolve() for p in a.proof or []], a.one_in)
+            if a.json:
+                print(json.dumps(d, ensure_ascii=False, indent=1))
+            else:
+                print(f"{a.pub}: {len(d['puzzles'])} puzzle(s) to audit: "
+                      f"{sum(i['why'] != ['sample'] for i in d['puzzles'])} the edition check doubts for their squares, "
+                      f"{sum(i['why'] == ['sample'] for i in d['puzzles'])} the fixed sample (one in {a.one_in} of the rest)")
+                for i in d["puzzles"]:
+                    print(f"  {i['xdid']}  {', '.join(i['why'])}  " + (i["_packet"] if i["images"] else "NO PACKET FOUND: give its proof folder with --proof"))
+            if a.write:
+                print(f"wrote {audit.write_plan(repo, d)}")
+            return
+        d = audit.collect(repo, a.pub)
+    except (ValueError, OSError) as e:
+        raise SystemExit(f"blitz scan-audit: {e}")
+    if a.json:
+        print(json.dumps(d, ensure_ascii=False, indent=1))
+        return
+    c = d["counts"]
+    print(f"{a.pub}: {c['planned']} planned, {c['audited']} audited ({c['agrees']} agree with the scan, {c['differs']} differ, "
+          f"{c['cannot-tell']} could not be told), {c['waiting']} waiting, {c['refused']} refused")
+    for z in d["refused"]:
+        print(f"  refused {z['xdid']}: its verdict {z['why']}")
+    if a.write:
+        print(f"wrote {audit.write(repo, d)}; blitz ship --record puts the audit on the batch page")
+    else:
+        print("dry run: --write keeps it as pipeline/scan-audit.json")
+
+
 def cmd_edition_check(a) -> None:
     from . import check
 
@@ -893,6 +929,17 @@ def main(argv=None) -> None:
     q.add_argument("--write", action="store_true", help="keep the result as pipeline/edition-check.json")
     q.add_argument("--json", action="store_true")
     q.set_defaults(fn=cmd_edition_check)
+    q = sub.add_parser("scan-audit", help="the scan audit of a sample of the published editions (formats/scan-audit.md): --plan says which "
+                                          "puzzles and why; a model writes a verdict for each from the packet's crops; without --plan the "
+                                          "verdicts are collected into pipeline/scan-audit.json, which the batch page lists")
+    q.add_argument("pub")
+    q.add_argument("--repo", help="the publication's checkout (default ../<pub>)")
+    q.add_argument("--plan", action="store_true", help="make the plan: the puzzles the edition check doubts for their squares, and a fixed sample of the rest")
+    q.add_argument("--proof", action="append", help="with --plan: a proof folder that holds the packets (repeatable)")
+    q.add_argument("--one-in", type=int, default=8, help="with --plan: the sample's share of the puzzles the edition check does not doubt (default 8)")
+    q.add_argument("--write", action="store_true", help="keep the plan (pipeline/scan-audit/plan.json) or the collected audit (pipeline/scan-audit.json)")
+    q.add_argument("--json", action="store_true")
+    q.set_defaults(fn=cmd_scan_audit)
     q = sub.add_parser("records", help="the public record page of each transcribed puzzle (everypuzzleproject.org/<pub>/<date>/)")
     q.add_argument("pub_repo", help="the publication's repo, e.g. ../judge")
     q.add_argument("--pub", help="the publication (default: the repo folder's name)")
