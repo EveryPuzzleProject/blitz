@@ -188,6 +188,23 @@ mechanical read of every published edition found), the record carries it the sam
 - on a puzzle the file names, `edcheck`: `level` (`error` or `warning`: the gravest of its findings), `findings`, each
   `{code, level, says, where, row}`, and `stale` when the edition has been remade since the check read it.
 
+## The scan audit (`scan_audit`, and `audit` on a puzzle)
+
+When the publication's repository has `pipeline/scan-audit.json` ([scan-audit.md](scan-audit.md): what a model said
+after comparing the grids of a sample of the published editions with their scans), the record carries it:
+
+- on the batch, `scan_audit`: `made`, `by`, `commit`, `rule` (`targets`, `one_in`), `counts`, `verdicts` and `waiting`
+  as the file has them (of the whole publication); `listed` (this batch's audited puzzles), `differs` (those of them
+  that differ from their scan), `elsewhere` and `stale` as for the edition check. With a file that isn't in the
+  format: `problem`. With no file: the field is absent, and the batch page says the audit is not recorded.
+- on a puzzle the file names, `audit`: `verdict` (`agrees`, `differs`, `cannot-tell`), `why` (why it was chosen),
+  `says`, `by`, `at`, `looked_at`, `findings`, each `{code, level, says, where, row}`, and `stale` when the edition
+  has been remade since the auditor read it.
+
+The batch page shows a **Scan audit** chip beside the queues whenever `listed` is above 0. Its list (`?f=audit`)
+shows every audited puzzle, the ones that agree too, each finding as a link to its square on the proof page; an
+audited puzzle carries an `audit:` pill on every list.
+
 The batch page shows an **Edition check** chip beside the queues whenever `listed` is above 0. Its list (`?f=edcheck`)
 shows those puzzles with their thumbnails, each finding in the check's words as a link to its row on the proof page;
 a puzzle with a finding carries a `check:` pill on every list.

@@ -263,6 +263,24 @@ const gxdWord = g => g.stale ? 'finding out of date' : GXDOUT[g.level] || g.outc
 const num = v => Number.isFinite(v) ? String(v) : '?';  // a count is drawn only as a number
 const GXDLEVEL = {held: 'holds it back', error: 'an error for gxd', warning: 'a warning'};
 const gxdMade = () => esc(String((SHIP.gxd_import || {}).made || '').slice(0, 10) || 'a date not recorded');
+// ---- the scan audit (ship.json: scan_audit, and audit on a puzzle): what a model said after looking at the scan of
+// a sample of the published editions (formats/scan-audit.md), as blitz ship recorded it. Every audited puzzle is
+// listed, the ones that agree with their scan too. No record: "not recorded".
+const AUWORD = {agrees: 'agrees with the scan', differs: 'differs from the scan', 'cannot-tell': 'scan could not be read'};
+const auWord = a => a.stale ? 'audit out of date' : AUWORD[a.verdict] || 'not recorded';
+const auMade = () => esc(String((SHIP.scan_audit || {}).made || '').slice(0, 10) || 'a date not recorded');
+const auWhy = a => (a.why || []).map(w => w === 'sample' ? 'in the fixed sample' : 'doubted by the ' + w).join('; ') || 'reason not recorded';
+const auChip = chip => SHIP && SHIP.scan_audit && SHIP.scan_audit.listed
+  ? chip('audit', 'Scan audit', num(SHIP.scan_audit.listed), `the puzzles a model compared with their scans in the audit of ${auMade()}, ${num(SHIP.scan_audit.differs)} of which differ: a puzzle here can also be in any queue`) : '';
+const auLine = () => {
+  const g = SHIP && SHIP.scan_audit;
+  if (!g) return ` <span class="meta">Scan audit: not recorded (blitz scan-audit has not been run and kept for this publication)</span>`;
+  if (g.problem) return ` <span class="meta">Scan audit: not recorded (${esc(g.problem)})</span>`;
+  if (filter !== 'audit') return '';
+  const c = g.counts || {}, r = g.rule || {};
+  return ` <span class="meta">The scan audit of ${auMade()}, at ${esc(String(g.commit || '').slice(0, 7) || 'a commit not recorded')}: a model compared each grid with the crop of its printed answer key. It changes no puzzle. Chosen: every published edition the edition check doubts for its squares${(r.targets || []).length ? ` (${r.targets.map(esc).join(', ')})` : ''}${r.one_in ? `, and a fixed sample of one in ${num(r.one_in)} of the rest` : ''}. Of the publication's ${num(c.planned)} planned: ${num(c.agrees)} agree with the scan, ${num(c.differs)} differ, ${num(c['cannot-tell'])} could not be told${c.waiting ? `, ${num(c.waiting)} not audited yet` : ''}${c.refused ? `, ${num(c.refused)} with a verdict that was refused` : ''}${c.dropped ? `, ${num(c.dropped)} no longer published` : ''}.${c.unplanned ? ` <b>${num(c.unplanned)} more that the edition check doubts now are not in the plan.</b>` : ''}`
+    + (g.stale ? ` ${num(g.stale)} of those listed here are about an edition remade since.` : '') + `</span>`;
+};
 // ---- the edition check (ship.json: edition_check, and edcheck on a puzzle): what `blitz edition-check` found
 // reading every published edition as one pass, as blitz ship recorded it. Drawn like gxd's import: each finding in
 // the check's words, a link to its row. No record: "not recorded".
@@ -693,7 +711,7 @@ async function load() {
   // a snapshot opens on the puzzles held on a question (with none, on the ones not checked yet, when there are any);
   // with no record of the queues, on all of them
   const opens = () => !SHIP.counts.queues.question && SHIP.counts.queues.unchecked ? 'unchecked' : 'question';
-  if (DATA) filter = !recorded() ? 'all' : [...QORDER, 'all', 'spot', 'gxd', 'edcheck', 'none'].includes(params.get('f')) ? params.get('f') : opens();
+  if (DATA) filter = !recorded() ? 'all' : [...QORDER, 'all', 'spot', 'gxd', 'edcheck', 'audit', 'none'].includes(params.get('f')) ? params.get('f') : opens();
   draw();
   $('#tools').hidden = !!DATA;
   if (!DATA) { drawTools(); drawRerun(); }
@@ -838,7 +856,7 @@ document.addEventListener('visibilitychange', async () => {
 const causeOf = pid => ((D.causes || {}).causes || []).find(c => c.pids.includes(pid));
 function shown() {
   // a snapshot: the recorded queue's puzzles in the recorded order (the ones you've answered go last)
-  if (DATA) return D.puzzles.filter(p => filter === 'all' || (filter === 'spot' ? !!(shipOf(p) || {}).spot_check : filter === 'gxd' ? !!(shipOf(p) || {}).gxd : filter === 'edcheck' ? !!(shipOf(p) || {}).edcheck : filter === 'none' ? !queueOf(p) : queueOf(p) === filter))
+  if (DATA) return D.puzzles.filter(p => filter === 'all' || (filter === 'spot' ? !!(shipOf(p) || {}).spot_check : filter === 'gxd' ? !!(shipOf(p) || {}).gxd : filter === 'edcheck' ? !!(shipOf(p) || {}).edcheck : filter === 'audit' ? !!(shipOf(p) || {}).audit : filter === 'none' ? !queueOf(p) : queueOf(p) === filter))
     .filter(p => !sub || (filter === 'question' ? groupOf(p) === sub : filter === 'broken' ? stageOf(p) === sub : true))
     .sort((a, b) => (WALKED.includes(filter) ? (checked(a) === 2) - (checked(b) === 2) : 0) || ordOf(a) - ordOf(b) || a.pid.localeCompare(b.pid));
   return D.puzzles.filter(p => (filter === 'all' || (filter === 'held' ? p.held_for_you : filter === 'foryou' ? forYou(p) : filter === 'sentback' ? !!p.sent_back : kindOf(p) === filter)) && (!cause || (causeOf(p.pid) || {}).id === cause))
@@ -900,7 +918,7 @@ const walkable = (rows, pid = '') => filter === 'setaside' && !DATA ? rows : row
 function proofUrl(pid, k, rows) {
   rows = walkable(rows, pid);
   const c = ((D.causes || {}).causes || []).find(x => x.id === cause);
-  const label = [filter === 'held' ? 'Held for you' : filter === 'foryou' ? 'For you' : filter === 'sentback' ? 'Sent back' : filter === 'spot' ? 'Spot-check' : filter === 'gxd' ? 'gxd import' : filter === 'edcheck' ? 'Edition check' : filter === 'none' ? 'Not recorded' : DATA && QUEUE[filter] ? QUEUE[filter][0] + (sub ? ', ' + (filter === 'question' ? groupName(sub) : sub) : '') : filter !== 'all' ? KIND[filter][0] : '', c ? c.title : ''].filter(Boolean).join(' · ') || 'all puzzles';
+  const label = [filter === 'held' ? 'Held for you' : filter === 'foryou' ? 'For you' : filter === 'sentback' ? 'Sent back' : filter === 'spot' ? 'Spot-check' : filter === 'gxd' ? 'gxd import' : filter === 'edcheck' ? 'Edition check' : filter === 'audit' ? 'Scan audit' : filter === 'none' ? 'Not recorded' : DATA && QUEUE[filter] ? QUEUE[filter][0] + (sub ? ', ' + (filter === 'question' ? groupName(sub) : sub) : '') : filter !== 'all' ? KIND[filter][0] : '', c ? c.title : ''].filter(Boolean).join(' · ') || 'all puzzles';
   const back = '&back=' + encodeURIComponent(location.pathname + location.search);
   if (DATA) return `${SITE ? '../' : params.get('proof') || '/proof/'}?p=${encodeURIComponent(pid)}`
     + (!SITE && params.get('base') ? '&base=' + encodeURIComponent(params.get('base')) : '')
@@ -1280,7 +1298,7 @@ function drawQueues() {
   const first = walk[0] && filter === 'question' ? ((shipOf(walk[0]).asks || [])[0] || {}).row : '';
   $('#chips').innerHTML = (rec ? QORDER.filter(q => q !== 'deferred' || n(q)).map(q => chip(q, QUEUE[q][0], n(q), QUEUE[q][3])).join('')
       + (none ? chip('none', 'Not recorded', none, "the ship record doesn't list them") : '') : `<span class="meta">Queues: <b>not recorded</b></span>`)
-    + chip('all', 'All', D.puzzles.length, rec ? 'the queues add up to this' : '') + (rec ? gxdChip(chip) + ckChip(chip) : '')
+    + chip('all', 'All', D.puzzles.length, rec ? 'the queues add up to this' : '') + (rec ? gxdChip(chip) + ckChip(chip) + auChip(chip) : '')
     + (walk.length ? `<a class="walk go" href="${proofUrl(walk[0].pid, first, walk)}"${TAB}>${filter === 'spot' ? `Spot-check these ${walk.length} →` : filter === 'question' ? `Start with these ${walk.length} →` : `Start proofreading these ${walk.length} →`}</a>` : '');
   // within a queue: the shared questions (largest group first), the stages broken puzzles point to, the spot-check sample
   const subs = (label, keys, name, of) => `<span class="meta">${label}</span>` + keys.map(k => `<button class="chip ${sub === k ? 'on' : ''}" data-s="${esc(k)}">${esc(name(k))} <b>${D.puzzles.filter(p => queueOf(p) === filter && of(p) === k).length}</b></button>`).join('');
@@ -1293,7 +1311,8 @@ function drawQueues() {
     : filter === 'broken' ? subs('Points to:', uniq(stageOf).sort((a, b) => count(b) - count(a)), k => STAGENAME[k] || k, stageOf)
     : filter === 'gxd' ? gxdLine()
     : filter === 'edcheck' ? ckLine()
-    : filter === 'shipped' || filter === 'spot' ? `<span class="meta">For the maintainer:</span>` + chip('spot', 'Spot-check', sc, `a fixed sample, about one in ${(SHIP.spot || {}).one_in || 10} of the ${(SHIP.spot || {}).of || 'shipped puzzles'}, chosen by ${(SHIP.spot || {}).by || 'the puzzle id'}`) + gxdLine() + ckLine() : '';
+    : filter === 'audit' ? auLine()
+    : filter === 'shipped' || filter === 'spot' ? `<span class="meta">For the maintainer:</span>` + chip('spot', 'Spot-check', sc, `a fixed sample, about one in ${(SHIP.spot || {}).one_in || 10} of the ${(SHIP.spot || {}).of || 'shipped puzzles'}, chosen by ${(SHIP.spot || {}).by || 'the puzzle id'}`) + gxdLine() + ckLine() + auLine() : '';
   $('#shipchips').innerHTML = rec ? `<span class="meta recnote">${D.puzzles.filter(p => (shipOf(p) || {}).reviewed).length} of ${D.puzzles.length} reviewed by a person (an AI's review alone never counts as that) · as blitz ship recorded it on ${esc((SHIP.at || '').slice(0, 10))}: `
     + `one person's Ready and no Not ready ships; the maintainer's decision overrides${SHIP.rule.ai_ready !== 'off' ? `; the AI reviewer's Ready counts${SHIP.rule.ai_ready === 'both' ? ' with a passing ship check' : ''}` : ''}. Answers given since then show on the cards, and move a puzzle when the record is made again.</span>`
     + (graded() ? ` <a class="walk" style="margin-left:0" href="${digestUrl()}">The run's digest: every puzzle by its grade, and the xd files that ship →</a>` : ` <span class="meta">The run's digest: not recorded (this ship record is from before the grades).</span>`) : '';
@@ -1317,7 +1336,12 @@ function drawQueues() {
     // on the Edition check list
     const ck = x && x.edcheck, ckk = ck ? (ck.findings.find(f => f.row) || {}).row || '' : '';
     const ckHtml = ck && filter === 'edcheck' ? `<div class="doubts">The edition check of ${ckMade()}${ck.stale ? `: <b>this edition has been remade since, so what follows may no longer hold</b>` : ''}:</div><ul class="why">${ck.findings.map(f => `<li class="g">${canOpen ? `<a href="${proofUrl(p.pid, f.row, rows)}"${TAB} title="${esc(f.code)}${f.where ? ' · ' + esc(f.where) : ''}">${esc(f.says || f.code)}</a>` : esc(f.says || f.code)} <span class="meta">${esc(CKLEVEL[f.level] || f.level)}</span></li>`).join('')}</ul>` : '';
-    const side = filter === 'edcheck' && ck && canOpen ? `<a class="open go" href="${proofUrl(p.pid, ckk, rows)}"${TAB}>Look at it →</a>`
+    // what the scan audit said of its edition (x.audit): the pill on every list; on the Scan audit list the verdict,
+    // why it was chosen, who looked at which images, and each finding as a link to its square on the proof page
+    const au = x && x.audit, auk = au ? (au.findings.find(f => f.row) || {}).row || 'grid' : '';
+    const auHtml = au && filter === 'audit' ? `<div class="doubts">The scan audit of ${auMade()}: <b>${esc(auWord(au))}</b>${au.stale ? ` (<b>this edition has been remade since, so what follows may no longer hold</b>: it said ${esc(AUWORD[au.verdict] || 'nothing recorded')})` : ''} · ${esc(auWhy(au))} · ${esc(au.by || 'auditor not recorded')} looked at ${(au.looked_at || []).map(esc).join(', ') || 'images not recorded'}${au.says ? `<br>${esc(au.says)}` : ''}</div>${au.findings.length ? `<ul class="why">${au.findings.map(f => `<li class="g">${canOpen ? `<a href="${proofUrl(p.pid, f.row, rows)}"${TAB} title="${esc(f.code)}${f.where ? ' · ' + esc(f.where) : ''}">${esc(f.where ? f.where.replace(/^cell:r(\d+)c(\d+)$/, 'row $1, column $2') + ': ' : '')}${esc(f.says || f.code)}</a>` : esc(f.says || f.code)} <span class="meta">${esc(CKLEVEL[f.level] || f.level)}</span></li>`).join('')}</ul>` : ''}` : '';
+    const side = filter === 'audit' && au && canOpen ? `<a class="open go" href="${proofUrl(p.pid, auk, rows)}"${TAB}>Look at it →</a>`
+      : filter === 'edcheck' && ck && canOpen ? `<a class="open go" href="${proofUrl(p.pid, ckk, rows)}"${TAB}>Look at it →</a>`
       : filter === 'gxd' && gx && canOpen ? `<a class="open go" href="${proofUrl(p.pid, gxk, rows)}"${TAB}>Look at it →</a>`
       : q === 'question' && canOpen ? `<a class="open go" href="${proofUrl(p.pid, ask, rows)}"${TAB}>Answer it →</a>`
       : q === 'unchecked' && canOpen ? `<a class="open go" href="${proofUrl(p.pid, '', rows)}"${TAB}>Proofread →</a>`
@@ -1327,8 +1351,8 @@ function drawQueues() {
       <div>${p.feature ? `<div class="feat">${esc(p.feature)}</div>` : ''}<div class="t">${p.title ? esc(p.title) : '<span class="none">no title found</span>'}</div>
         <div class="meta">${esc(p.date)} · ${p.grid.length}×${(p.grid[0] || '').length}${p.byline ? ' · ' + esc(p.byline) : ''}${p.cryptic ? ' · cryptic' : ''}${rec ? '' : ' · triage: ' + esc(p.choice === 'drop' ? 'not a crossword' : p.triage || 'not recorded')}</div>
         ${q === 'question' && (x.asks || []).length ? asksHtmlQ(p, x, rows) : ''}${q === 'broken' ? askedHtmlQ(p, x, rows) + brokenHtmlQ(x) : ''}${q === 'set-aside' ? asideHtml(p) : ''}
-        ${rec ? standsHtmlQ(p, x, q) + candHtmlQ(p, x) : `<div class="shipline none"><b>Where it stands: not recorded</b></div>`}${doubts}${gxHtml}${ckHtml}</div>
-      <div class="side"><span class="pill ${k[1]}" title="${esc(k[3] || '')}">${k[0]}</span>${graded() && x ? gradePill(x) : ''}${x && x.spot_check ? '<span class="pill p-spot" title="in the maintainer\'s spot-check sample">Spot-check</span>' : ''}${gx ? `<span class="pill p-gxd" title="gxd's import, on its dry run: ${esc(gx.findings.map(f => f.says || f.code).join('; '))}">gxd: ${esc(gxdWord(gx))}</span>` : ''}${ck ? `<span class="pill p-gxd" title="the edition check: ${esc(ck.findings.map(f => f.says || f.code).join('; '))}">check: ${esc(ckWord(ck))}</span>` : ''}
+        ${rec ? standsHtmlQ(p, x, q) + candHtmlQ(p, x) : `<div class="shipline none"><b>Where it stands: not recorded</b></div>`}${doubts}${gxHtml}${ckHtml}${auHtml}</div>
+      <div class="side"><span class="pill ${k[1]}" title="${esc(k[3] || '')}">${k[0]}</span>${graded() && x ? gradePill(x) : ''}${x && x.spot_check ? '<span class="pill p-spot" title="in the maintainer\'s spot-check sample">Spot-check</span>' : ''}${gx ? `<span class="pill p-gxd" title="gxd's import, on its dry run: ${esc(gx.findings.map(f => f.says || f.code).join('; '))}">gxd: ${esc(gxdWord(gx))}</span>` : ''}${ck ? `<span class="pill p-gxd" title="the edition check: ${esc(ck.findings.map(f => f.says || f.code).join('; '))}">check: ${esc(ckWord(ck))}</span>` : ''}${au ? `<span class="pill p-gxd" title="the scan audit: ${esc(au.says || AUWORD[au.verdict] || '')}">audit: ${esc(au.stale ? 'out of date' : au.verdict === 'agrees' ? 'agrees' : au.verdict === 'differs' ? 'differs' : 'cannot tell')}</span>` : ''}
         <span class="state">${tally(p) || (WALKED.includes(q) && started(p.pid) ? '<b class="started">you started this</b>' : '')}</span>${side}</div></div>`;
   }).join('') || `<p class="meta">None.</p>`;
   wirePics(rows);
