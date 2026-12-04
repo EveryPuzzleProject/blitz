@@ -638,7 +638,9 @@ def build(pub_repo: Path, out: Path, cache: Path, only: list[str] | None = None,
     itself). copy_images: copy the cached images next to each page (for a local preview)."""
     pub = pub or pub_repo.name
     exports = {r["xdid"]: r for r in read_tsv(pub_repo / "gxd-exports.tsv")}
-    status = {r["xdid"]: r for r in read_tsv(pub_repo / "status.tsv")}
+    # judge's status.tsv (its CI writes it) has a row per xdid; another publication's status.tsv may be its own table
+    # (newyorkworld's, by World number), which has nothing for a record page
+    status = {r["xdid"]: r for r in read_tsv(pub_repo / "status.tsv") if r.get("xdid")}
     corr = defaultdict(list)
     cpath = pub_repo / "fixes" / "corrections.jsonl"
     if cpath.exists():
