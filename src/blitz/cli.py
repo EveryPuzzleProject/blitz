@@ -678,13 +678,23 @@ def cmd_ship_export(a) -> None:
 
 
 def cmd_gxd_ids(a) -> None:
+    import subprocess
+
     from . import ship
 
     repo = Path(a.repo or f"../{a.pub}").resolve()
-    r = ship.gxd_ids(repo, Path(a.receipts), a.pub, a.mr or "", a.write)
+    git = lambda *args: subprocess.run(["git", "-C", str(Path(a.gxd).resolve()), *args], capture_output=True, text=True,
+                                       encoding="utf-8", check=True).stdout
+    receipts = git("show", f"{a.ref}:receipts.tsv")
+    files = {Path(f).name.removesuffix(".stub").removesuffix(".xd") for f in git("ls-tree", "-r", "--name-only", a.ref).splitlines()
+             if f.endswith((".xd", ".xd.stub"))}
+    try:
+        r = ship.gxd_ids(repo, a.pub, receipts, files, a.mr or "", a.write)
+    except ValueError as e:
+        sys.exit(f"blitz gxd-ids: {e}")
     for xdid, old, new in r["changed"]:
         print(f"  {xdid}: {old or '(none)'} -> {new or '(none: not in gxd)'}")
-    print(f"{len(r['changed'])} of {r['rows']} gxd id(s) {'changed' if a.write else 'would change'}; "
+    print(f"{len(r['changed'])} of {r['rows']} gxd id(s) {'changed' if a.write else 'would change'} (gxd at {a.ref}); "
           f"{len(r['missing'])} not in gxd's receipts" + ("" if a.write else " (--write to save)"))
 
 
@@ -888,7 +898,8 @@ def main(argv=None) -> None:
     q = sub.add_parser("gxd-ids", help="gxd-exports.tsv's gxd_id from gxd's receipts.tsv, after gxd imports the publication's "
                                        "editions (gxd letters puzzles its own way; crossref and the record pages go by this id)")
     q.add_argument("pub")
-    q.add_argument("--receipts", required=True, help="gxd's receipts.tsv, e.g. ../gxd/receipts.tsv on gxd's master")
+    q.add_argument("--gxd", default="../gxd", help="a gxd clone (default ../gxd); its receipts.tsv and files are read at --ref")
+    q.add_argument("--ref", default="HEAD", help="gxd's commit to read, e.g. upstream/master (default HEAD)")
     q.add_argument("--repo", help="the publication's checkout (default ../<pub>)")
     q.add_argument("--mr", help="the gxd merge request that carried them, for gxd_mr where empty, e.g. rabidrat/gxd!512")
     q.add_argument("--write", action="store_true", help="save gxd-exports.tsv (default: say what would change)")

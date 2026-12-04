@@ -3331,32 +3331,52 @@ def write_exports(repo: Path, pub: str) -> None:
     (repo / "gxd-exports.tsv").write_text("\n".join(out) + "\n", encoding="utf-8", newline="\n")
 
 
-def gxd_ids(repo: Path, receipts: Path, pub: str, mr: str = "", write: bool = False) -> dict:
-    """gxd-exports.tsv's gxd_id from gxd's own receipts.tsv, for a publication gxd imports from EPP's editions (gxd-downloader's
+def gxd_ids(repo: Path, pub: str, receipts: str, gxd_files: set[str], mr: str = "", write: bool = False) -> dict:
+    """gxd-exports.tsv's gxd_id from gxd's own receipts, for a publication gxd imports from EPP's editions (gxd-downloader's
     epp adapter). gxd letters the puzzles as they arrive, so its id for a puzzle need not be EPP's: the receipt names the EPP
-    file (SourceFilename <shelf>/<xdid>.xd, ExternalSource the publication's repo) and the gxd xdid it became. A row with a
-    receipt gets that id, and exported (ReceivedTime) and gxd_mr (mr) where empty; a row with none that gxd never confirmed
-    (no gxd_mr, no exported) gets an empty gxd_id, so nothing credits a gxd puzzle by a guessed id. Returns
-    {"changed": [(xdid, old, new)], "missing": [xdid], "rows": n}; writes the file only with write."""
+    file (SourceFilename <shelf>/<xdid>.xd, ExternalSource the publication's repo) and the gxd xdid it became.
+
+    receipts is receipts.tsv's text; gxd_files the ids gxd has a file for now (<id>.xd or <id>.xd.stub anywhere in its tree).
+    A receipt records the id at import, which a later gxd change can leave stale, so an id is only taken if gxd still has
+    it: of a file's receipts, the one id gxd has; none, or more than one, is an error and nothing is written.
+
+    A row with a receipt gets that id, and exported (ReceivedTime) and gxd_mr (mr) where empty; a row with none that gxd
+    never confirmed (no gxd_mr, no exported) gets an empty gxd_id, so nothing credits a gxd puzzle by a guessed id. A
+    publication with no receipt naming one of its EPP files (one gxd takes by blitz ship-export, whose receipts name scan
+    pages) is refused: its ids are blitz's own, and emptying them would lose them.
+
+    Returns {"changed": [(xdid, old, new)], "missing": [xdid], "rows": n}; writes the file only with write."""
     repo = Path(repo)
     source = f"https://github.com/EveryPuzzleProject/{pub}"
-    got: dict[str, tuple[str, str]] = {}
-    for r in _tsv(receipts):
-        if r.get("ExternalSource", "").rstrip("/") != source:
+    ids: dict[str, dict[str, str]] = {}  # EPP xdid -> {gxd id: ReceivedTime of its first receipt}
+    other = 0
+    for r in csv.DictReader(io.StringIO(receipts), delimiter="\t", quoting=csv.QUOTE_NONE):
+        src = (r.get("ExternalSource") or "").strip().rstrip("/")
+        if src.removesuffix(".git").split("://")[-1] != source.split("://")[-1]:
             continue
-        name = Path(r.get("SourceFilename", "")).name
+        name = Path(r.get("SourceFilename") or "").name
         if not name.endswith(".xd"):
+            other += 1
             continue
-        xdid = name[:-3]
-        if xdid in got and got[xdid][0] != r["xdid"]:
-            raise ValueError(f"{xdid}: gxd's receipts give it two ids, {got[xdid][0]} and {r['xdid']}")
-        got.setdefault(xdid, (r["xdid"], r.get("ReceivedTime", "")))
+        ids.setdefault(name[:-3], {}).setdefault(r["xdid"], r.get("ReceivedTime", ""))
+    rows = _tsv(repo / "gxd-exports.tsv")
+    if rows and not ids:
+        raise ValueError(f"no receipt in gxd names one of {pub}'s EPP files ({other} receipt(s) from its repo name other files): "
+                         "it isn't imported from EPP's editions, so its gxd ids are blitz's own; nothing changed")
+    got, bad = {}, []
+    for xdid, cands in ids.items():
+        live = [g for g in cands if g in gxd_files]
+        if len(live) == 1:
+            got[xdid] = (live[0], cands[live[0]])
+        else:
+            bad.append(f"{xdid}: receipts give {', '.join(sorted(cands))}; gxd has {', '.join(live) or 'none of them'}")
     taken = {}
     for xdid, (gid, _) in got.items():
         if gid in taken:
-            raise ValueError(f"gxd id {gid} is in the receipts for both {taken[gid]} and {xdid}")
+            bad.append(f"gxd id {gid} is in the receipts for both {taken[gid]} and {xdid}")
         taken[gid] = xdid
-    rows = _tsv(repo / "gxd-exports.tsv")
+    if bad:
+        raise ValueError("gxd's receipts don't settle these ids; nothing changed:\n  " + "\n  ".join(bad))
     changed, missing = [], []
     for r in rows:
         if r["xdid"] in got:
