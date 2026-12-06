@@ -77,6 +77,16 @@ def test_build_writes_a_page_with_share_tags(tmp_path):
     assert "<del>Tw0 letters</del>" in html and "Claude Opus 5.5" in html
 
 
+def test_a_status_tsv_of_another_shape_is_passed_over(tmp_path):
+    """newyorkworld's status.tsv is its own table, by World number: no xdid column, nothing for a record page."""
+    repo = tmp_path / "newyorkworld"
+    (repo / "xd").mkdir(parents=True)
+    (repo / "xd" / "nyw1913-12-21.xd").write_text(XD.replace("1924-11-01", "1913-12-21"), encoding="utf-8")
+    (repo / "status.tsv").write_text("world_no\tsunday_inferred\tstatus\n1\t1913-12-21\thave\n", encoding="utf-8")
+    [page] = build(repo, tmp_path / "site", tmp_path / "cache")
+    assert page.exists()
+
+
 def test_a_scan_links_to_its_full_image():
     from blitz.records import scan_figure
     fig = scan_figure("scan-page", "https://x/page.jpg", (1217, 1600), {}, "The puzzle as printed", "")
