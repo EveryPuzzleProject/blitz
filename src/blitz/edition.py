@@ -213,6 +213,78 @@ def feature_title(text: str) -> dict | None:
     return {"text": name, "from": "feature", "feature": feature, **({"difficulty": marks} if marks else {})} if name else None
 
 
+_ROLE = re.compile(r"\b(?:Editor|Editors)\b")  # a job title after an Author's name, in its byline
+
+
+def _by(author: str) -> str:
+    return r"\bby\s+" + re.escape(author) + r"(?!\w)"
+
+
+def tidy_headers(text: str) -> list[dict]:
+    """The headers of an xd that run on into other printed text, each with the value the edition gives it:
+    [{header, text, printed, why}]. The box a heading is read from often holds the feature's name, the puzzle's
+    name, its byline and a clue set's heading on one line, and the transcription keeps what was read. The edition
+    cuts by what the xd's own other headers show, and never by a guess at the page:
+
+    - Feature: cut before the puzzle's own Title, where the Title stands in it after other words and the byline
+      ("by <the xd's Author>") follows it at once ("The World's Most Ornery Crossword Bits & Pieces By Henry Hook
+      Hard Clues ***", Title "Bits & Pieces"); else before its byline (when it is plainly one: an Author of more
+      than one word, or a star or separator before "by"). Stars and separators left at its end are dropped. A cut
+      that would take difficulty marks out of an xd with no Difficulty header is not made: the marks would be lost.
+    - Byline: one that ends "by <Author>" after the feature's name or the puzzle's (the Feature as cut, or the Title)
+      begins at "by" ("Illustrated Crossword * by Jack Luzzatto").
+    - Author: a name followed by a comma and a job title (", Crossword Puzzle Editor, The New York Times") is cut
+      at the comma before the title, so what stands before it stays ("Sam Smith, Jr., Crossword Editor" is
+      "Sam Smith, Jr."). The Byline keeps the title: it is the line as printed.
+
+    Words of the page before a feature's name ("FOLD THIS PAGE The World's ...") are not covered: nothing in the xd
+    says where the name begins. A field-form xd is left alone. [] when nothing runs on."""
+    from .ship import _header, sectioned
+    if sectioned(text):
+        return []
+    out = []
+    title, author, feature, byline = (_header(text, h) for h in ("Title", "Author", "Feature", "Byline"))
+    name = feature
+    if feature:
+        # the Title, whole, after other words, with the byline next: "<feature> <Title> by <Author> ..."
+        m = re.search(r"(?<=\s)" + re.escape(title) + r"\s+" + _by(author), feature, re.I) if title and author else None
+        if m and re.search(r"\w", feature[:m.start()]):
+            name, why = feature[:m.start()], "cut before the puzzle's own Title"
+        elif author:
+            m = re.search(_by(author), feature, re.I)
+            if m and m.start() and (len(author.split()) > 1 or feature[:m.start()].rstrip()[-1:] in _TAIL.strip()):
+                name, why = feature[:m.start()], "cut before its byline"
+        name = name.rstrip(_TAIL).strip() if name != feature else feature
+        if name != feature and re.search(r"[*★☆]", feature[len(name):]) and not _header(text, "Difficulty"):
+            name = feature  # the part cut has difficulty marks and the xd has no Difficulty header to hold them
+        if name != feature and re.search(r"\w", name):
+            out.append({"header": "Feature", "text": name, "printed": feature, "why": why})
+        else:
+            name = feature
+    if byline and author:
+        m = re.search(_by(author) + r"\s*$", byline, re.I)
+        before = byline[:m.start()].rstrip(_TAIL).strip().lower() if m else ""
+        if before and before in {name.lower(), title.lower()} - {""}:
+            out.append({"header": "Byline", "text": byline[m.start():].strip(), "printed": byline,
+                        "why": "begins at \"by\": the words before it are the feature's name or the puzzle's"})
+    parts = author.split(",")
+    at = next((i for i, p in enumerate(parts) if i and _ROLE.search(p)), 0)  # the first part after a comma that is a job title
+    head = ",".join(parts[:at]).strip()
+    if at and len(head.split()) > 1:
+        out.append({"header": "Author", "text": head, "printed": author, "why": "the name alone: a job title follows the comma"})
+    return out
+
+
+def _with_header(text: str, header: str, value: str) -> str:
+    """An unsectioned xd with one header's value changed, in its place (the first such line: the one _header reads)."""
+    head, sep, rest = text.replace("\r\n", "\n").partition("\n\n\n")
+    lines = head.split("\n")
+    at = next((i for i, h in enumerate(lines) if h.startswith(header + ": ")), None)
+    if at is not None:
+        lines[at] = f"{header}: {value}"
+    return "\n".join(lines) + sep + rest
+
+
 def _with_title(text: str, title: str) -> str:
     """An unsectioned xd with Title as its first header (an empty Title line, if it had one, goes)."""
     head, sep, rest = text.replace("\r\n", "\n").partition("\n\n\n")
@@ -241,12 +313,15 @@ def make(text: str, marks: list[dict] = (), declines=(), labels=NOTE_LABELS, pri
     after the corrections, so a corrected Feature gives a corrected Title. Difficulty marks printed after the name
     (the Title's, or the feature heading's) leave the Title and go in a Difficulty header (the owner, 2026-12-02:
     "stars should be stripped from the title", in their own header). An xd that has a Difficulty header of its own is
-    left as it is, Title and all: nothing is moved, so nothing changes unrecorded.
+    left as it is, Title and all: nothing is moved, so nothing changes unrecorded. A Feature, Byline or Author
+    that runs on into other printed text is cut by what the xd's other headers show (tidy_headers), last, so the
+    Title and the Difficulty are taken from the heading as it was read.
 
     Returns {text (None when held), held: [{code, why}], corrections: [{key, printed, meant, by, done, note}],
     declined: [{key, printed, meant, by}], notes: [the Puzzle notes lines], title: feature_title()'s, or None,
     difficulty: {marks, from: "title" or "feature", printed: that header as the transcription has it, before any
-    correction}, or None; for a puzzle with two clue sets and no marks after its name, set_difficulty()'s}.
+    correction}, or None; for a puzzle with two clue sets and no marks after its name, set_difficulty()'s;
+    headers: tidy_headers()'s, [{header, text, printed, why}]}.
     Same inputs, same bytes."""
     from .ship import _TYPO_KEY, mark_problem, sectioned, with_notes
     if sectioned(text):
@@ -261,7 +336,7 @@ def make(text: str, marks: list[dict] = (), declines=(), labels=NOTE_LABELS, pri
                  **({"kind": c["kind"]} if c.get("kind") else {})}
                 for c in sorted(marks or [], key=_mark) for k, pr, m in [_mark(c)] if (k, pr, m) not in no]
         declined = [{k: c.get(k, "") for k in ("key", "printed", "meant", "by")} for c in marks or [] if _mark(c) in no]
-        return {"text": text, "held": [], "corrections": rows, "declined": declined, "notes": [], "title": None, "difficulty": None}
+        return {"text": text, "held": [], "corrections": rows, "declined": declined, "notes": [], "title": None, "difficulty": None, "headers": []}
     no = {(k, p, m) for k, p, m in declines}
     live = sorted((c for c in marks or [] if _mark(c) not in no), key=_mark)
     declined = [{k: c.get(k, "") for k in ("key", "printed", "meant", "by")} for c in marks or [] if _mark(c) in no]
@@ -293,6 +368,7 @@ def make(text: str, marks: list[dict] = (), declines=(), labels=NOTE_LABELS, pri
     if heads:  # a printed line that reads as one of the edition's block heads would split its notes wrongly
         held.append({"code": "notes-head", "why": f"a printed line the Notes rule takes reads as a block head of the edition: {heads[0][:80]!r}"})
     title = diff = None
+    tidied = []
     if not held:
         from .ship import _header
         title = feature_title(out)
@@ -309,8 +385,11 @@ def make(text: str, marks: list[dict] = (), declines=(), labels=NOTE_LABELS, pri
             diff = set_difficulty(text)  # two clue sets, each with its own marks on its heading
         if diff:
             out = _with_difficulty(out, diff["marks"])
+        tidied = tidy_headers(out)
+        for h in tidied:
+            out = _with_header(out, h["header"], h["text"])
         out = with_notes(with_notes(out, lines, NOTES_HEAD), fixed, FIXED_HEAD)
-    return {"text": None if held else out, "held": held, "corrections": rows, "declined": declined, "notes": lines, "title": title, "difficulty": diff}
+    return {"text": None if held else out, "held": held, "corrections": rows, "declined": declined, "notes": lines, "title": title, "difficulty": diff, "headers": tidied}
 
 
 def sha256(data: str | bytes) -> str:
@@ -325,18 +404,19 @@ def code_version() -> str:
     import inspect
 
     from . import ship
-    parts = [inspect.getsource(f) for f in (make, feature_title, difficulty, set_difficulty, _with_title, _with_difficulty, corrected, evidenced, _norm, _one_block_line, ship.with_notes, ship._swap, ship._word,
-                                            ship._count, ship.apply_edits, ship.apply_linked)]
-    return sha256("\n".join(parts + [NOTES_HEAD, FIXED_HEAD, repr(NOTED_NEEDS_EVIDENCE), _TAIL, _STARS.pattern, _SETS.pattern]))[:16]
+    parts = [inspect.getsource(f) for f in (make, feature_title, difficulty, set_difficulty, tidy_headers, _by, _with_header, _with_title, _with_difficulty, corrected, evidenced, _norm, _one_block_line, ship.with_notes, ship._swap, ship._word,
+                                            ship._count, ship.apply_edits, ship.apply_linked, ship._header, ship.sectioned)]
+    return sha256("\n".join(parts + [NOTES_HEAD, FIXED_HEAD, repr(NOTED_NEEDS_EVIDENCE), _TAIL, _STARS.pattern, _SETS.pattern, _ROLE.pattern]))[:16]
 
 
 def kinds(transcription: str, ed: dict) -> list[str]:
     """How an edition differs from its transcription, for reports: title (its Title is the feature heading, the
-    transcription having none), difficulty (the difficulty marks moved from the Title to their own header), misprint (a clue or header corrected), notes (the Notes rule's block); [] when they
+    transcription having none), difficulty (the difficulty marks moved from the Title to their own header), headers (a
+    Feature, Byline or Author that ran on, cut), misprint (a clue or header corrected), notes (the Notes rule's block); [] when they
     are the same."""
     if not ed.get("text") or ed["text"] == transcription:
         return []
-    return [k for k, on in (("title", bool(ed.get("title"))), ("difficulty", bool(ed.get("difficulty"))), ("misprint", any(r["done"] in ("applied", "noted") for r in ed["corrections"])), ("notes", bool(ed["notes"]))) if on]
+    return [k for k, on in (("title", bool(ed.get("title"))), ("difficulty", bool(ed.get("difficulty"))), ("headers", bool(ed.get("headers"))), ("misprint", any(r["done"] in ("applied", "noted") for r in ed["corrections"])), ("notes", bool(ed["notes"]))) if on]
 
 
 # ---- the mark that publishes the edition ---------------------------------------------------------------------------------------------
@@ -535,6 +615,7 @@ def run(repo: Path, pub: str, plan: dict | None = None, today: str = "") -> dict
                         "declined": ed["declined"], "notes": ed["notes"], "kinds": kinds(text, ed),
                         **({"title": ed["title"]} if ed.get("title") else {}),
                         **({"difficulty": ed["difficulty"]} if ed.get("difficulty") else {}),
+                        **({"headers": ed["headers"]} if ed.get("headers") else {}),
                         "edition_sha256": sha256(ed["text"]) if ed["text"] is not None else ""}
             if ed["text"] is None:
                 if target.exists():
@@ -617,7 +698,8 @@ def preview(repo: Path, pub: str, p: dict, records: list[dict], rule) -> dict[st
                     "xd_fp": fingerprint(ed["text"]) if ed["text"] is not None else "", "sha256": sha256(ed["text"]) if ed["text"] is not None else "",
                     "held": ed["held"], "corrections": ed["corrections"], "declined": ed["declined"], "notes": ed["notes"],
                     "kinds": kinds(x["text"], ed), "notes_from": labels_from, **({"title": ed["title"]} if ed.get("title") else {}),
-                    **({"difficulty": ed["difficulty"]} if ed.get("difficulty") else {})}
+                    **({"difficulty": ed["difficulty"]} if ed.get("difficulty") else {}),
+                    **({"headers": ed["headers"]} if ed.get("headers") else {})}
     return out
 
 
