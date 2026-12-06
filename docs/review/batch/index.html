@@ -313,7 +313,7 @@ const hrLine = () => {
   const found = (g.codes || []).filter(k => k.found), w = g.reviewer || {};
   return ` <span class="meta">The header review of ${hrMade()}: ${esc(w.by || 'a reviewer not recorded')} read the ${(t.headers || []).map(esc).join(', ') || 'headers'} of the publication's ${num(c.read)} published edition(s) as one table (made ${esc(String(t.made || '').slice(0, 10) || 'on a date not recorded')}, at ${esc(String(t.commit || '').slice(0, 7) || 'a commit not recorded')})${t.skipped ? `, ${num(t.skipped)} not read` : ''}. It changes no puzzle. ${num(c.named)} named (${num(c.error)} with an error, ${num(c.warning)} with a doubt only), ${num(c.clean)} with nothing said.`
     + (found.length ? ' Found: ' + found.map(k => `${esc(k.looks_for)} (${num(k.found)})`).join('; ') + '.' : '')
-    + (c.remade || c.new ? ` <b>${num((c.remade || 0) + (c.new || 0))} edition(s) remade or published since the table was made have not been read.</b>` : '')
+    + (c.remade || c.new ? ` <b>${num((c.remade || 0) + (c.new || 0))} edition(s) remade or published since the table was made have not been read.</b>` : '') + (c.gone ? ` ${num(c.gone)} of the table's are no longer published.` : '')
     + (w.says ? `<br>${esc(w.says)}` : '') + `</span>`;
 };
 

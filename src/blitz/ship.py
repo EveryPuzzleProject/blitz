@@ -722,6 +722,8 @@ def audit_of(p: dict, r: dict) -> dict | None:
 HEADER_REVIEW = "pipeline/header-review.json"
 HEADER_REVIEW_FORMAT = "header-review/1"
 HEADER_STATES = ("reviewed", "waiting", "refused")
+HEADER_ROWS = ("Title", "Number", "Date", "Byline", "Author", "Editor", "Feature")  # the headers the proof page has a row for
+HEADER_MAX = 200  # a puzzle's findings: as many as one findings file may hold (headers.MAX), so none is cut
 HEADER_COUNTS = ("read", "findings", "named", "clean", "error", "warning", "remade", "gone", "new")
 
 
@@ -744,12 +746,14 @@ def header_review(repo: Path) -> dict | None:
     strs = lambda v, n, m=80: [text(x, m) for x in (v if isinstance(v, list) else [])[:n] if isinstance(x, str)]
     puzzles = {}
     for z in d["puzzles"]:
-        if not isinstance(z, dict) or not isinstance(z.get("xdid"), str) or not z["xdid"]:
+        if not isinstance(z, dict) or not isinstance(z.get("xdid"), str) or not z["xdid"] or len(z["xdid"]) > 80:
             continue
         fs = [{"code": text(x.get("code"), 40), "level": x.get("level") if x.get("level") in CHECK_LEVELS else "warning",
                "header": text(x.get("header"), 40), "value": text(x.get("value"), 300), "says": text(x.get("says")),
-               "where": text(x.get("where"), 80), "row": gxd_row(text(x.get("where"), 80)), "with": strs(x.get("with"), 60)}
-              for x in (z.get("findings") if isinstance(z.get("findings"), list) else [])[:GXD_MAX["findings"]] if isinstance(x, dict)]
+               "where": text(x.get("where"), 80), "with": strs(x.get("with"), 60),
+               # its row on the proof page, where the page has one for that header ("" opens the puzzle's page)
+               "row": gxd_row(text(x.get("where"), 80)) if x.get("header") in HEADER_ROWS else ""}
+              for x in (z.get("findings") if isinstance(z.get("findings"), list) else [])[:HEADER_MAX] if isinstance(x, dict)]
         if fs:
             puzzles[z["xdid"]] = {"level": next(l for l in CHECK_LEVELS if any(x["level"] == l for x in fs)), "findings": fs,
                                   **({"edition_sha256": text(z["edition_sha256"], 64)} if text(z.get("edition_sha256"), 64) else {})}

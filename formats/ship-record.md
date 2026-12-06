@@ -217,7 +217,9 @@ model said after reading the headers of every published edition as one table), t
   the review is not recorded.
 - on a puzzle a finding names, `hreview`: `level` (`error` or `warning`: the gravest of its findings), `findings`,
   each `{code, level, header, value, says, where, row, with}` (`value` is the edition's own, from the table; `with`
-  the other puzzles the same finding names), and `stale` when the edition has been remade since the table was made.
+  the other puzzles the same finding names; `row` is the header's row on the proof page for Title, Number, Date,
+  Byline, Author, Editor and Feature, and empty for a header the page has no row for, whose link opens the
+  puzzle's page), and `stale` when the edition has been remade since the table was made.
 
 The batch page shows a **Header review** chip beside the queues whenever `listed` is above 0. Its list (`?f=headers`)
 shows those puzzles with their thumbnails, each finding as the header, its value and the reviewer's sentence, a link

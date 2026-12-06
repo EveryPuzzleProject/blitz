@@ -41,6 +41,7 @@ CODES = {  # code: (level, what the reviewer saw)
     "other": ("warning", "something else about a header that a person should look at"),
 }
 LEVELS = ("error", "warning")  # gravest first
+CUT = "\u2026"  # ends a value that was longer than the table keeps
 MAX = {"says": 400, "findings": 200, "xdids": 60, "value": 300}
 
 
@@ -49,6 +50,12 @@ def _json(path: Path):
         return json.loads(path.read_text(encoding="utf-8-sig"))
     except (OSError, ValueError, RecursionError):
         return None
+
+
+def _value(v: str) -> str:
+    """A header's value as the table keeps it: whole, or cut to size with a mark that says it was cut."""
+    v = v.strip()
+    return v if len(v) <= MAX["value"] else v[:MAX["value"] - 1] + CUT
 
 
 def _fingerprint(headers: list[str], puzzles: list[dict]) -> str:
@@ -88,7 +95,7 @@ def table(repo: Path, pub: str) -> dict:
         pid, batch = pids.get(x, ("", ""))
         puzzles.append({"xdid": x, "pid": pid, "batch": batch, "edition": r["edition"], "edition_sha256": edition.sha256(text),
                         "size": f"{max((len(g) for g in grid), default=0)}x{len(grid)}",
-                        "headers": {h: got["headers"][h].strip()[:MAX["value"]] for h in FIELDS if got["headers"].get(h, "").strip()}})
+                        "headers": {h: _value(got["headers"][h]) for h in FIELDS if got["headers"].get(h, "").strip()}})
     puzzles.sort(key=lambda p: p["xdid"])
     headers = [h for h in FIELDS if any(h in p["headers"] for p in puzzles)]
     return {"format": TABLE_FORMAT, "made": _now(), "by": "blitz header-review --table", "pubid": pub, "commit": _git(repo, "rev-parse", "HEAD"),
@@ -112,6 +119,8 @@ def read_table(repo: Path) -> dict | None:
         and re.fullmatch(r"[\w.-]+", p["xdid"]) and isinstance(p.get("headers"), dict) \
         and all(isinstance(k, str) and isinstance(v, str) for k, v in p["headers"].items())
     if not isinstance(t, dict) or t.get("format") != TABLE_FORMAT or not isinstance(t.get("puzzles"), list) or not all(ok(p) for p in t["puzzles"]):
+        return None
+    if not isinstance(t.get("skipped", []), list) or not all(isinstance(x, str) for x in t.get("skipped", [])):
         return None
     if not isinstance(t.get("headers"), list) or not all(isinstance(h, str) for h in t["headers"]) or t.get("sha256") != _fingerprint(t["headers"], t["puzzles"]):
         return None
@@ -149,6 +158,8 @@ def read_findings(v, t: dict) -> tuple[dict | None, str]:
             return None, "a finding names a puzzle the table does not have"
         if f["code"] != "missing" and not any(values[x].get(f["header"]) for x in ids):
             return None, f"a finding is about a value no puzzle it names has ({f['header']})"
+        if f["code"] == "missing" and any(values[x].get(f["header"]) for x in ids):
+            return None, f"a finding says a puzzle has no {f['header']} and it has one"
         findings.append({"code": f["code"], "level": CODES[f["code"]][0], "header": f["header"], "says": text(f["says"]), "xdids": list(ids)})
     return {"by": text(v.get("by"), 80), "at": text(v.get("at"), 30), "says": text(v["says"]), "findings": findings}, ""
 

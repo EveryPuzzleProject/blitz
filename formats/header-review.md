@@ -36,7 +36,8 @@ review** list draws the record and works nothing out.
 Every published edition in the manifest, in the order of their ids. `headers` (top) are the headers read, of Title,
 Author, Editor, Byline, Feature, Difficulty, Number, Date and Clue sets, that at least one edition has; a puzzle's
 `headers` has only the ones its edition has, as the file has them. `size` is the grid's width by its height, for
-telling one kind of puzzle from another; it is not a header and no finding is about it. `skipped` are the editions
+telling one kind of puzzle from another; it is not a header and no finding is about it. A value longer than 300
+characters is cut and ends in `…`, so a cut value says it was cut. `skipped` are the editions
 not read (in the sectioned form, or with no file). The table's `sha256` is what the reviewer's file answers to.
 
 ## The findings (`header-review-findings/1`)
@@ -50,7 +51,7 @@ not read (in the sectioned form, or with no file). The table's `sha256` is what 
 
 | Field | Holds |
 |---|---|
-| `table_sha256` | the table that was read. Findings about a table since made again are refused, and the review waits to be done again |
+| `table_sha256` | the table that was read. Findings about a table since made again are refused: the review is to be done again |
 | `by`, `at` | the model that read it, and when (UTC) |
 | `says` | one or two sentences, for a person: how many rows were read, and what was found |
 | `findings` | `{code, header, xdids, says}`, two hundred at most; an empty list says nothing was found. `header` is one of the table's `headers`; `xdids` are the puzzles the sentence is true of, sixty at most |
@@ -109,7 +110,7 @@ Rules:
                             "value": "Crossword Editor", "says": "a job title, not a name: every other Author here is a person", "with": []}]}]}
 ```
 
-`state` is `reviewed`; `waiting` when the table has no findings file yet; `refused`, with why in `refused`, when the
+In `codes`, `found` is how many puzzles a code was found in, not how many findings. `state` is `reviewed`; `waiting` when the table has no findings file yet; `refused`, with why in `refused`, when the
 file is there and does not hold up. Only `reviewed` has `reviewer`.
 
 Collecting trusts nothing in the findings file for its type, its size or its sense. The file is refused, whole, when:
@@ -119,7 +120,8 @@ Collecting trusts nothing in the findings file for its type, its size or its sen
 - it has more than two hundred findings (none is cut);
 - a finding has no known code or no sentence, names a header the table does not have, names no puzzle, one twice,
   more than sixty, or one the table does not have;
-- a finding other than `missing` is about a header none of its puzzles has a value for.
+- a finding other than `missing` is about a header none of its puzzles has a value for;
+- a `missing` finding names a puzzle that has the header.
 
 `puzzles` are only the ones a finding names: `level` is the gravest of its findings; each finding has the `value` the
 table has for that header in that puzzle (the reviewer never supplies it), `where` as `header:<Name>` (a place as in

@@ -60,6 +60,11 @@ def test_the_table_is_every_published_editions_headers(tmp_path):
     kept["puzzles"][0]["headers"]["Author"] = "Someone Else"   # a table edited by hand is not the table
     (repo / "pipeline" / "header-review" / "table.json").write_text(json.dumps(kept), encoding="utf-8")
     assert headers.read_table(repo) is None
+    kept = {**t, "skipped": 3}   # every part of a kept table is checked, the list of what it did not read too
+    (repo / "pipeline" / "header-review" / "table.json").write_text(json.dumps(kept), encoding="utf-8")
+    assert headers.read_table(repo) is None
+    long = "A" * 400   # a value too long to keep whole says it was cut
+    assert headers._value(long) == "A" * 299 + "\u2026" and headers._value(" Ann Bee ") == "Ann Bee"
     with pytest.raises(ValueError, match="is not there"):
         headers.table(tmp_path / "nowhere", "games")
 
@@ -79,6 +84,7 @@ def test_findings_are_taken_only_when_they_hold_up(tmp_path):
                       (_findings(t, {**finding, "xdids": []}), "names no puzzle"), (_findings(t, {**finding, "xdids": [ids[2], ids[2]]}), "twice"),
                       (_findings(t, {**finding, "xdids": [ids[4]]}), "a puzzle the table does not have"), (_findings(t, {**finding, "xdids": [{"x": 1}]}), "a puzzle the table does not have"),
                       (_findings(t, {**finding, "header": "Byline", "xdids": [ids[1]]}), "a value no puzzle it names has"),
+                      (_findings(t, {"code": "missing", "header": "Author", "xdids": [ids[1]], "says": "no Author"}), "and it has one"),
                       (_findings(t, *[finding] * 201), "more than 200"), ("not a dict", "not header-review-findings/1")):
         got, why = headers.read_findings(bad, t)
         assert got is None and said in why, (bad, why)
@@ -105,6 +111,13 @@ def test_collecting_and_what_ship_makes_of_it(tmp_path):
                                                          "value": "Crossword Editor", "says": "a job title", "with": []}
     assert z["findings"][1]["with"] == [ids[0]] and z["findings"][1]["value"] == "Puzzle 2"
     assert next(c for c in d["codes"] if c["code"] == "not-a-name")["found"] == 1
+    # every finding of a puzzle is carried: sixty about one puzzle are sixty in the record; a header the proof page
+    # has no row for has no row
+    many = headers.collect(repo, "games")
+    many["puzzles"][0]["findings"] = [{**z["findings"][0], "header": "Difficulty", "where": "header:Difficulty"}] * 60
+    headers.write(repo, many)
+    kept = ship.header_review(repo)["puzzles"][many["puzzles"][0]["xdid"]]["findings"]
+    assert len(kept) == 60 and kept[0]["row"] == ""
     headers.write(repo, d)
     got = ship.header_review(repo)
     assert got["state"] == "reviewed" and got["table"]["headers"] == t["headers"] and got["reviewer"]["by"] == "a model" and got["counts"]["named"] == 2
