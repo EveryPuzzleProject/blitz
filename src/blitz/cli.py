@@ -43,6 +43,7 @@ Shipping a batch (design/ship.md):
     blitz ship-export <pub> --dest DIR   the gxd export of what's shipped, as files (nothing is sent anywhere)
     blitz edition-check <pub>            mechanical checks over every published edition, as one pass
     blitz scan-audit <pub>               a model's look at the scan of a sample of them: plan, then collect
+    blitz header-review <pub>            a model's read of all their headers as one table: table, then collect
     blitz edition <pub>                  each shipped puzzle's edition (edition/) and the manifest of the editions
                                          (shipped.tsv): which are published; blitz ship runs it when it writes or
                                          records. Publishing an edition is the owner's button on the batch page,
@@ -651,6 +652,46 @@ def cmd_scan_audit(a) -> None:
         print("dry run: --write keeps it as pipeline/scan-audit.json")
 
 
+def cmd_header_review(a) -> None:
+    from . import headers
+
+    repo = Path(a.repo or f"../{a.pub}").resolve()
+    try:
+        if a.table:
+            d = headers.table(repo, a.pub)
+            if a.json:
+                print(json.dumps(d, ensure_ascii=False, indent=1))
+            else:
+                print(f"{a.pub}: the headers of {len(d['puzzles'])} published edition(s) ({', '.join(d['headers'])})"
+                      + (f"; {len(d['skipped'])} not read: {', '.join(d['skipped'])}" if d["skipped"] else ""))
+            if a.write:
+                print(f"wrote {headers.write_table(repo, d)}; the reviewer writes findings.json beside it (formats/header-review.md)")
+            return
+        d = headers.collect(repo, a.pub)
+    except (ValueError, OSError) as e:
+        raise SystemExit(f"blitz header-review: {e}")
+    if a.json:
+        print(json.dumps(d, ensure_ascii=False, indent=1))
+        return
+    c = d["counts"]
+    if d["state"] == "waiting":
+        print(f"{a.pub}: the table of {c['read']} edition(s) has no findings file yet")
+    elif d["state"] == "refused":
+        print(f"{a.pub}: the findings file is refused: it {d['refused']}")
+    else:
+        print(f"{a.pub}: {c['read']} edition(s) read, {c['findings']} finding(s) naming {c['named']} puzzle(s) "
+              f"({c['error']} with an error, {c['warning']} with a doubt only), {c['clean']} with none")
+    for k, word in (("remade", "remade since the table"), ("gone", "no longer published"), ("new", "published since the table and not read")):
+        if d[k]:
+            print(f"  {len(d[k])} {word}: {', '.join(d[k])}")
+    if d["remade"] or d["new"]:
+        print(f"  make the table again (blitz header-review {a.pub} --table --write) and have it read again")
+    if a.write:
+        print(f"wrote {headers.write(repo, d)}; blitz ship --record puts the review on the batch page")
+    else:
+        print("dry run: --write keeps it as pipeline/header-review.json")
+
+
 def cmd_edition_check(a) -> None:
     from . import check
 
@@ -976,6 +1017,15 @@ def main(argv=None) -> None:
     q.add_argument("--write", action="store_true", help="keep the plan (pipeline/scan-audit/plan.json) or the collected audit (pipeline/scan-audit.json)")
     q.add_argument("--json", action="store_true")
     q.set_defaults(fn=cmd_scan_audit)
+    q = sub.add_parser("header-review", help="the header review (formats/header-review.md): --table writes the headers of every published "
+                                             "edition as one table; a model reads it and writes its findings; without --table the "
+                                             "findings are collected into pipeline/header-review.json, which the batch page lists")
+    q.add_argument("pub")
+    q.add_argument("--repo", help="the publication's checkout (default ../<pub>)")
+    q.add_argument("--table", action="store_true", help="make the table of every published edition's headers")
+    q.add_argument("--write", action="store_true", help="keep the table (pipeline/header-review/table.json) or the collected review (pipeline/header-review.json)")
+    q.add_argument("--json", action="store_true")
+    q.set_defaults(fn=cmd_header_review)
     q = sub.add_parser("records", help="the public record page of each transcribed puzzle (everypuzzleproject.org/<pub>/<date>/)")
     q.add_argument("pub_repo", help="the publication's repo, e.g. ../judge")
     q.add_argument("--pub", help="the publication (default: the repo folder's name)")

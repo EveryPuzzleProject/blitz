@@ -205,6 +205,26 @@ The batch page shows a **Scan audit** chip beside the queues whenever `listed` i
 shows every audited puzzle, the ones that agree too, each finding as a link to its square on the proof page; an
 audited puzzle carries an `audit:` pill on every list.
 
+## The header review (`header_review`, and `hreview` on a puzzle)
+
+When the publication's repository has `pipeline/header-review.json` ([header-review.md](header-review.md): what a
+model said after reading the headers of every published edition as one table), the record carries it:
+
+- on the batch, `header_review`: `made`, `by`, `commit`, `state` (`reviewed`, `waiting`, `refused`, with `refused`
+  saying why), `table` (`made`, `commit`, `headers`, `puzzles`, `skipped`), `reviewer` (`by`, `at`, `says`), `codes`
+  and `counts` as the file has them (of the whole publication); `listed`, `elsewhere` and `stale` as for the edition
+  check. With a file that isn't in the format: `problem`. With no file: the field is absent, and the batch page says
+  the review is not recorded.
+- on a puzzle a finding names, `hreview`: `level` (`error` or `warning`: the gravest of its findings), `findings`,
+  each `{code, level, header, value, says, where, row, with}` (`value` is the edition's own, from the table; `with`
+  the other puzzles the same finding names; `row` is the header's row on the proof page for Title, Number, Date,
+  Byline, Author, Editor and Feature, and empty for a header the page has no row for, whose link opens the
+  puzzle's page), and `stale` when the edition has been remade since the table was made.
+
+The batch page shows a **Header review** chip beside the queues whenever `listed` is above 0. Its list (`?f=headers`)
+shows those puzzles with their thumbnails, each finding as the header, its value and the reviewer's sentence, a link
+to the header's row on the proof page; a puzzle with a finding carries a `headers:` pill on every list.
+
 The batch page shows an **Edition check** chip beside the queues whenever `listed` is above 0. Its list (`?f=edcheck`)
 shows those puzzles with their thumbnails, each finding in the check's words as a link to its row on the proof page;
 a puzzle with a finding carries a `check:` pill on every list.
