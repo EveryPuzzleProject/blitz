@@ -1,0 +1,23 @@
+GRID  candidate 25x25  key 25x25
+  cells that differ: 0
+
+CLUES  key 194  candidate 388  in both 194
+  exact 189   whitespace/punctuation/case/quotes only 4   differs in words 1
+  missing from candidate (0): 
+  extra in candidate (194): A1 ^easier A8 ^easier A15 ^easier A18 ^easier A23 ^easier A25 ^easier A26 ^easier A27 ^easier A28 ^easier A30 ^easier A31 ^easier A32 ^easier A33 ^easier A34 ^easier A35 ^easier A37 ^easier A38 ^easier A40 ^easier A41 ^easier A42 ^easier A43 ^easier A46 ^easier A48 ^easier A50 ^easier A51 ^easier A53 ^easier A54 ^easier A55 ^easier A57 ^easier A60 ^easier A62 ^easier A63 ^easier A64 ^easier A66 ^easier A67 ^easier A68 ^easier A71 ^easier A72 ^easier A73 ^easier A74 ^easier A75 ^easier A76 ^easier A77 ^easier A78 ^easier A79 ^easier A80 ^easier A82 ^easier A83 ^easier A84 ^easier A85 ^easier A86 ^easier A87 ^easier A88 ^easier A89 ^easier A90 ^easier A91 ^easier A92 ^easier A94 ^easier A95 ^easier A96 ^easier A97 ^easier A98 ^easier A99 ^easier A100 ^easier A101 ^easier A102 ^easier A103 ^easier A104 ^easier A105 ^easier A106 ^easier A109 ^easier A110 ^easier A111 ^easier A112 ^easier A114 ^easier A117 ^easier A120 ^easier A121 ^easier A122 ^easier A124 ^easier A125 ^easier A129 ^easier A130 ^easier A131 ^easier A132 ^easier A133 ^easier A135 ^easier A137 ^easier A138 ^easier A140 ^easier A143 ^easier A144 ^easier A145 ^easier A146 ^easier A147 ^easier A148 ^easier A149 ^easier D1 ^easier D2 ^easier D3 ^easier D4 ^easier D5 ^easier D6 ^easier D7 ^easier D8 ^easier D9 ^easier D10 ^easier D11 ^easier D12 ^easier D13 ^easier D14 ^easier D15 ^easier D16 ^easier D17 ^easier D18 ^easier D19 ^easier D20 ^easier D21 ^easier D22 ^easier D24 ^easier D29 ^easier D33 ^easier D36 ^easier D39 ^easier D40 ^easier D42 ^easier D43 ^easier D44 ^easier D45 ^easier D47 ^easier D49 ^easier D50 ^easier D51 ^easier D52 ^easier D54 ^easier D56 ^easier D57 ^easier D58 ^easier D59 ^easier D60 ^easier D61 ^easier D62 ^easier D65 ^easier D66 ^easier D68 ^easier D69 ^easier D70 ^easier D71 ^easier D73 ^easier D74 ^easier D75 ^easier D77 ^easier D78 ^easier D79 ^easier D81 ^easier D84 ^easier D90 ^easier D93 ^easier D94 ^easier D95 ^easier D96 ^easier D97 ^easier D98 ^easier D99 ^easier D100 ^easier D102 ^easier D103 ^easier D107 ^easier D108 ^easier D109 ^easier D110 ^easier D111 ^easier D113 ^easier D114 ^easier D115 ^easier D116 ^easier D117 ^easier D118 ^easier D119 ^easier D121 ^easier D123 ^easier D126 ^easier D127 ^easier D128 ^easier D129 ^easier D130 ^easier D132 ^easier D134 ^easier D135 ^easier D136 ^easier D139 ^easier D140 ^easier D141 ^easier D142 ^easier
+  differs in words:
+    D117
+      candidate: Pres. Husak's people
+      key:       Pres. Husak's
+
+HEADERS that differ: 3
+  date [missing]
+    candidate: None
+    key:       1981-07-01
+  difficulty [extra]
+    candidate: ★★★
+    key:       None
+  feature [words]
+    candidate: The World's Most Ornery Crossword
+    key:       The World's Most Ornery Crossword Word for Word by Henry Hook Hard Clues **★
+  (provenance headers not compared: assembly, clue-source, solution, solution-source, source, text-review; --all-headers to include)

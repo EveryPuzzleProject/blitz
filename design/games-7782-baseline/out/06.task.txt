@@ -1,0 +1,14 @@
+Files in this folder:
+  p053.jpg       page 53, 1514x2000 px
+  p053_full.jpg  page 53, the same page at full scan resolution, 4856x6416 px
+  p054.jpg       page 54, 1514x2000 px
+  p054_full.jpg  page 54, the same page at full scan resolution, 4856x6416 px
+  p055.jpg       page 55, 1514x2000 px
+  p055_full.jpg  page 55, the same page at full scan resolution, 4856x6416 px
+  p088.jpg       page 88, 1587x2000 px - the page with the answers to this issue's puzzles (this puzzle's printed answer key is among them)
+  p088_full.jpg  page 88, the same page at full scan resolution, 2217x2794 px
+
+Printed page number(s) of the puzzle: 53, 54, 55
+Printed page of the answer key: 88
+
+Which puzzle is meant: The two-player crossword on pages 54 and 55: its directions are in the bottom half of page 53 (the top half of page 53 is a different puzzle). The half printed right way up on page 55, with its own clue list, is the one meant; the other player's half is printed upside down on page 54, and the two halves together make one diagram.

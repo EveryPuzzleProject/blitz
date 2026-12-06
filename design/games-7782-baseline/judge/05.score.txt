@@ -1,0 +1,17 @@
+GRID  candidate 25x25  key 25x25
+  cells that differ: 0
+
+CLUES  key 376  candidate 376  in both 376
+  exact 368   whitespace/punctuation/case/quotes only 6   differs in words 0
+  key has no text ([missing]) for 2, not scored: A22: Adjective for SPCA'ers; A23: Macbeth or Macduff, e.g.
+  missing from candidate (0): 
+  extra in candidate (0): 
+
+HEADERS that differ: 2
+  date [missing]
+    candidate: None
+    key:       1982-07-01
+  difficulty [words]
+    candidate: ★★★
+    key:       Hard: ★★★; Easier: ★
+  (provenance headers not compared: assembly, clue-source, solution, solution-source, source, text-review; --all-headers to include)

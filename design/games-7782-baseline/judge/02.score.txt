@@ -1,0 +1,13 @@
+GRID  candidate 15x15  key 15x15
+  cells that differ: 0
+
+CLUES  key 74  candidate 74  in both 74
+  exact 74   whitespace/punctuation/case/quotes only 0   differs in words 0
+  missing from candidate (0): 
+  extra in candidate (0): 
+
+HEADERS that differ: 1
+  date [missing]
+    candidate: None
+    key:       1981-05-01
+  (provenance headers not compared: assembly, solution, solution-source, source, text-review; --all-headers to include)

@@ -1,0 +1,10 @@
+Files in this folder:
+  p037.jpg       page 37, 1558x2000 px
+  p037_full.jpg  page 37, the same page at full scan resolution, 2213x2841 px
+  p062.jpg       page 62, 1514x2000 px - the page with the answers to this issue's puzzles (this puzzle's printed answer key is among them)
+  p062_full.jpg  page 62, the same page at full scan resolution, 4856x6416 px
+
+Printed page number(s) of the puzzle: 37
+Printed page of the answer key: 62
+
+Which puzzle is meant: The 21x21 crossword that fills page 37. (The banner at its top right belongs to a different feature.)

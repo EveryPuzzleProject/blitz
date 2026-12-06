@@ -1,0 +1,14 @@
+Files in this folder:
+  p043.jpg       page 43, 1514x2000 px
+  p043_full.jpg  page 43, the same page at full scan resolution, 4856x6416 px
+  p044.jpg       page 44, 1514x2000 px
+  p044_full.jpg  page 44, the same page at full scan resolution, 4856x6416 px
+  p045.jpg       page 45, 1514x2000 px
+  p045_full.jpg  page 45, the same page at full scan resolution, 4856x6416 px
+  p072.jpg       page 72, 1514x2000 px - the page with the answers to this issue's puzzles (this puzzle's printed answer key is among them)
+  p072_full.jpg  page 72, the same page at full scan resolution, 4856x6416 px
+
+Printed page number(s) of the puzzle: 43, 44, 45
+Printed page of the answer key: 72
+
+Which puzzle is meant: The large 25x25 crossword whose grid is on page 45. Its clues are printed on page 43 (the right-hand column, under the FOLD THIS PAGE banner, and continuing under the grid on page 45) and on page 44. The left half of page 43 is a different puzzle (a word puzzle) and is not part of this one.

@@ -1,0 +1,40 @@
+GRID  candidate 15x15  key 15x15
+  cells that differ: 50
+  r1c9:M/B r1c14:I/Z r3c12:I/. r4c1:T/Z r4c5:T/Z r4c11:C/Z r5c4:T/Z r5c9:C/Z r6c1:A/Z r6c2:N/Z r6c6:#/I r6c7:#/. r6c8:#/. r6c9:#/T r6c10:#/I r6c11:G/Z r6c13:N/Z r6c14:T/O r7c6:#/. r7c7:#/. r7c8:#/I r7c9:#/. r7c10:#/. r8c6:#/. r8c7:#/. r8c8:#/. r8c9:#/Z r8c10:#/. r9c1:P/G r9c6:#/M r9c7:#/I r9c8:#/I r9c9:#/V r9c10:#/. r9c11:O/B r10c6:#/. r10c7:#/. r10c8:#/. r10c9:#/I r10c10:#/. r12c3:I/B r12c13:O/S r12c14:W/S r12c15:N/S r13c6:O/S r13c12:O/S r14c1:I/S r14c6:N/S r14c12:W/S r15c1:R/S
+
+CLUES  key 62  candidate 68  in both 54
+  exact 45   whitespace/punctuation/case/quotes only 4   differs in words 5
+  missing from candidate (8): A33 A42 A49 A50 A51 A52 D28 D32
+  extra in candidate (14): A28 A32 A38 A44 A46 A58 A59 A60 A61 D33 D49 D50 D51 D52
+  differs in words:
+    A53
+      candidate: See 47-Down
+      key:       See 48-Down
+    A54
+      candidate: Port of Rome
+      key:       See 51-Down
+    A55
+      candidate: See 50-Down
+      key:       See 13-Down
+    A56
+      candidate: See 48-Down
+      key:       Precious few
+    A57
+      candidate: The plural of faux pas?
+      key:       See 52-Down
+  answers (~) that differ (40): A5:DOGMA/DOGBA A10:THIR/THZR A19:IRIS/.RIS A20:THIRTYTWOACROSS/ZHIRZYTWOAZROSS A23:TEAS/ZEAS A24:CLOT/ZLOT A25:ANEYE/ZZEYEI..TIZYZO A31:SALON/SALON..I..STEAD A34:AMIN/...Z. A36:PETES/GETESMIIV.BRLON A39:SEAL/SEAL...I.VESTS A40:VESTS/COLA A41:COLA/ALEE A53:HERO/SONOS A54:OSTIA/SILT A55:OHIO/SOSS A56:IRIS/SCANT A57:NONOS/NOTE D1:SCAT/SCAZ D4:THIRTYONEACROSS/THIRZYONEACROSS D5:DARYA/DARYAI..M.LYSSS D6:OBITS/OBITS...I.ASSOC D8:MEDOC/BEDOZT.ZVIAVION D9:AREAL/AREALI....LEAST D10:THIRTYTHREEDOWN/TH.RTYTHREEDSSN D12:IRIS/ZRIS D21:TEEN/ZEEN D22:COGS/ZOZS D25:ASAP/ZSAG D26:NAMES/ZAMES D29:NEILS/ZEILS D30:TAROT/OAROT D38:OVEN/BVEN D42:LYONS/THSS D43:ASSOC/HERO D44:AVION/BRIS D45:LEAST/ETNA D46:THIR/SHIO D47:HERO/SILT D48:IRIS/SOTE
+
+HEADERS that differ: 4
+  byline [missing]
+    candidate: None
+    key:       Michael Donner
+  date [missing]
+    candidate: None
+    key:       1980-07-01
+  difficulty [extra]
+    candidate: ★☆
+    key:       None
+  feature [minor]
+    candidate: Editor's Message
+    key:       Editor's Message ★☆
+  (provenance headers not compared: assembly, solution, solution-source, source, text-review; --all-headers to include)

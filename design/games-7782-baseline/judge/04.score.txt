@@ -1,0 +1,21 @@
+GRID  candidate 25x25  key 25x25
+  cells that differ: 0
+
+CLUES  key 390  candidate 390  in both 390
+  exact 383   whitespace/punctuation/case/quotes only 4   differs in words 1
+  key has no text ([missing]) for 2, not scored: A63: Dessert, with 102-Down; D45 ^easier: "I ___ lineman for the county . . .": 2 wds.
+  missing from candidate (0): 
+  extra in candidate (0): 
+  differs in words:
+    A127 ^easier
+      candidate: 1971 Matthau film
+      key:       1971 Matthau
+
+HEADERS that differ: 2
+  date [missing]
+    candidate: None
+    key:       1981-03-01
+  difficulty [words]
+    candidate: ★★★
+    key:       Hard: ★★★; Easier: ★
+  (provenance headers not compared: assembly, clue-source, solution, solution-source, source, text-review; --all-headers to include)
