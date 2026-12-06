@@ -90,6 +90,8 @@ Rules:
 - A finding is about a value in the table. `missing` is the one code for a header a puzzle does not have, and only
   where the publication's other puzzles of its kind do.
 - What the whole publication does is not a finding: if every Author is initials, initials are its form.
+- A Title that is the row's own Feature is not a finding: a puzzle printed with no name of its own takes its
+  feature's name, by rule.
 - Judge the headers only. The `size` column is there to tell kinds of puzzle apart.
 - Name puzzles by their `xdid`, exactly as the table has it. Check each against the table before writing it.
 - When you are not sure a value is wrong, it is `outlier` or `other` with what you saw, not an error.

@@ -364,8 +364,9 @@ def featured(feature=FEAT, author="A. Maker"):
 def test_an_edition_with_no_title_takes_the_feature_heading_cut_before_its_byline():
     ed = make(featured())
     assert ed["title"]["text"] == "Illustrated Crossword" and ed["title"]["feature"] == FEAT
-    assert ed["difficulty"] == {"marks": "\u2605", "from": "feature", "printed": FEAT} and ed["text"].startswith("Title: Illustrated Crossword\n") and f"Feature: {FEAT}\n" in ed["text"]   # the Feature stays
-    assert edition.kinds(featured(), ed) == ["title", "difficulty"]
+    assert ed["difficulty"] == {"marks": "\u2605", "from": "feature", "printed": FEAT} and ed["text"].startswith("Title: Illustrated Crossword\n") and "Feature: Illustrated Crossword\n" in ed["text"]   # the Feature stays, cut before its byline too
+    assert ed["headers"] == [{"header": "Feature", "text": "Illustrated Crossword", "printed": FEAT, "why": "cut before its byline"}]
+    assert edition.kinds(featured(), ed) == ["title", "difficulty", "headers"]
     assert make(featured("Cryptic Warm-Up Puzzle ★★", author=""))["title"]["text"] == "Cryptic Warm-Up Puzzle"   # stars dropped
     assert make(featured("Crossword by Someone Else"))["title"]["text"] == "Crossword by Someone Else"            # not the xd's Author: kept whole
     assert make(featured("Stand by Me", author="Me"))["title"]["text"] == "Stand by Me"                           # not plainly a byline: whole
@@ -376,8 +377,10 @@ def test_an_edition_with_no_title_takes_the_feature_heading_cut_before_its_bylin
 
 
 def test_a_title_of_its_own_or_no_feature_leaves_the_edition_as_it_was():
-    own = "Title: Moving Day\n" + featured()
+    own = "Title: Moving Day\n" + featured("Illustrated Crossword")
     assert make(own)["title"] is None and make(own)["text"] == own
+    ran = make("Title: Moving Day\n" + featured())   # a Title of its own, and a Feature that runs on into the byline: the Feature alone is cut
+    assert ran["title"] is None and ran["text"].startswith("Title: Moving Day\n") and [h["header"] for h in ran["headers"]] == ["Feature"]
     assert make(NOTITLE)["title"] is None and make(NOTITLE)["text"] == NOTITLE
     assert make(featured(" * ★ ", author=""))["title"] is None                              # nothing left of the heading
     assert make(XD)["title"] is None and make(XD)["text"] == XD
@@ -388,7 +391,7 @@ def test_the_feature_title_is_recorded_with_the_edition_and_the_transcription_ke
     assert not xd_of(repo).startswith("Title: ")                                             # the transcription: as printed
     assert (repo / "edition" / f"{X}.xd").read_text(encoding="utf-8").startswith("Title: Illustrated Crossword\n")
     rec = json.loads((repo / "pipeline" / "edition.json").read_text(encoding="utf-8"))["puzzles"][X]
-    assert rec["title"]["from"] == "feature" and rec["kinds"] == ["title", "difficulty"] and rec["difficulty"]["from"] == "feature"
+    assert rec["title"]["from"] == "feature" and rec["kinds"] == ["title", "difficulty", "headers"] and rec["difficulty"]["from"] == "feature"
 
 
 # ---- a shipped puzzle a person then sets aside is taken out (ship.take_out) -------------------------------------------
@@ -471,6 +474,32 @@ def test_a_puzzle_gxd_already_took_keeps_its_export_row_when_it_is_taken_out(tmp
     write(repo, plan(repo, proofs, BOTH, "b"), "2026-12-02")
     assert not (repo / "xd" / f"{X}.xd").exists()
     assert f.read_text(encoding="utf-8") == head + "\n" + "\t".join(cells) + "\n"            # its credit and its link stay
+
+
+def _heads(**h):
+    return "\n".join(f"{k}: {v}" for k, v in h.items()) + "\n\n\n" + XD.partition("\n\n\n")[2]
+
+
+def test_a_header_that_runs_on_is_cut_by_what_the_other_headers_show():
+    orn = "The World's Most Ornery Crossword"
+    tidy = lambda **h: {x["header"]: x["text"] for x in edition.tidy_headers(_heads(**h))}
+    # before the puzzle's own Title; before its byline when the Title is the feature's name itself
+    assert tidy(Title="Bits & Pieces", Author="Henry Hook", Feature=f"{orn} Bits & Pieces By Henry Hook Hard Clues ***") == {"Feature": orn}
+    assert tidy(Title=orn, Author="Henry Hook", Feature=f"{orn} by Henry Hook Hard Clues **\u2605") == {"Feature": orn}
+    assert tidy(Title="Across and Down", Author="Henry Hook", Byline="by Henry Hook", Feature=f"{orn} Across and Down by Henry Hook") == {"Feature": orn}
+    # a Byline that carries the feature's name begins at "by"
+    assert tidy(Author="Jack Luzzatto", Byline="Illustrated Crossword * by Jack Luzzatto", Feature="Illustrated Crossword * by Jack Luzzatto") == {
+        "Feature": "Illustrated Crossword", "Byline": "by Jack Luzzatto"}
+    # an Author with a job title after the comma is the name alone; the Byline keeps it
+    assert tidy(Author="Eugene T. Maleska, Crossword Puzzle Editor, The New York Times", Byline="by Eugene T. Maleska, Crossword Puzzle Editor, The New York Times") == {
+        "Author": "Eugene T. Maleska"}
+    # left alone: nothing in the xd says where to cut
+    for h in (dict(Title="Bloomers", Author="Mel Rosen", Feature=f"FOLD THIS PAGE {orn} Puzzle"), dict(Title="Optical Allusions", Author="Mike Shenk", Feature=orn),
+              dict(Author="Ann Bee, Jr."), dict(Author="Ann Bee, Cy Dee"), dict(Title="Stand", Author="Me", Feature="Stand by Me"),
+              dict(Title="Play", Author="Ann Bee", Feature="Playtime Puzzle"), dict(Author="Ann Bee", Byline="Words by Ann Bee", Feature="Big Puzzle")):
+        assert edition.tidy_headers(_heads(**h)) == [], h
+    ed = make(_heads(Title="Bits & Pieces", Author="Henry Hook", Byline="By Henry Hook", Feature=f"{orn} Bits & Pieces By Henry Hook Hard Clues ***"))
+    assert f"Feature: {orn}\n" in ed["text"] and "Byline: By Henry Hook\n" in ed["text"] and ed["headers"][0]["why"] == "cut before the puzzle's own Title"
 
 
 def test_difficulty_marks_leave_the_title_for_their_own_header():

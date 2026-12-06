@@ -3678,7 +3678,9 @@ def _recorded_more(p: dict, r: dict) -> dict:
                             "corrections": sum(c["done"] in ("applied", "noted") for c in ed["corrections"]),
                             # its Title, when the edition took the printed feature heading for one (edition.feature_title)
                             **({"title": ed["title"]} if ed.get("title") else {}),
-                            **({"difficulty": ed["difficulty"]} if ed.get("difficulty") else {})}} if ed else {})}
+                            **({"difficulty": ed["difficulty"]} if ed.get("difficulty") else {}),
+                            # the headers that ran on into other printed text, as the edition cut them (edition.tidy_headers)
+                            **({"headers": ed["headers"]} if ed.get("headers") else {})}} if ed else {})}
 
 
 # ---- the xd as it will ship: one file per passing puzzle, beside the ship record ----------------
