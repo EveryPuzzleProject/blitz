@@ -719,6 +719,68 @@ def audit_of(p: dict, r: dict) -> dict | None:
     return {**{k: v for k, v in au.items() if k != "edition_sha256"}, **({"stale": was != now} if was and now else {})}
 
 
+HEADER_REVIEW = "pipeline/header-review.json"
+HEADER_REVIEW_FORMAT = "header-review/1"
+HEADER_STATES = ("reviewed", "waiting", "refused")
+HEADER_COUNTS = ("read", "findings", "named", "clean", "error", "warning", "remade", "gone", "new")
+
+
+def header_review(repo: Path) -> dict | None:
+    """The publication's header review (formats/header-review.md) as the ship record carries it: {made, by, commit,
+    state, refused, table, reviewer, codes, counts, puzzles: {xdid: {level, findings: [{code, level, header, value,
+    says, where, row, with}], edition_sha256}}, now}; None when the repo has no file; {"problem": ...} when it isn't
+    in the format. As with the edition check, nothing in the file is trusted for its type or its size."""
+    f = repo / HEADER_REVIEW
+    if not f.exists():
+        return None
+    try:
+        d = json.loads(f.read_text(encoding="utf-8-sig"))
+    except (ValueError, RecursionError) as e:
+        return {"problem": f"{HEADER_REVIEW} is not JSON ({str(e)[:120]})", "puzzles": {}}
+    if not isinstance(d, dict) or d.get("format") != HEADER_REVIEW_FORMAT or not isinstance(d.get("puzzles"), list) or d.get("state") not in HEADER_STATES:
+        return {"problem": f"{HEADER_REVIEW} is not {HEADER_REVIEW_FORMAT}", "puzzles": {}}
+    text = lambda v, n=GXD_MAX["says"]: v[:n] if isinstance(v, str) else ""
+    count = lambda v: v if isinstance(v, int) and not isinstance(v, bool) else None
+    strs = lambda v, n, m=80: [text(x, m) for x in (v if isinstance(v, list) else [])[:n] if isinstance(x, str)]
+    puzzles = {}
+    for z in d["puzzles"]:
+        if not isinstance(z, dict) or not isinstance(z.get("xdid"), str) or not z["xdid"]:
+            continue
+        fs = [{"code": text(x.get("code"), 40), "level": x.get("level") if x.get("level") in CHECK_LEVELS else "warning",
+               "header": text(x.get("header"), 40), "value": text(x.get("value"), 300), "says": text(x.get("says")),
+               "where": text(x.get("where"), 80), "row": gxd_row(text(x.get("where"), 80)), "with": strs(x.get("with"), 60)}
+              for x in (z.get("findings") if isinstance(z.get("findings"), list) else [])[:GXD_MAX["findings"]] if isinstance(x, dict)]
+        if fs:
+            puzzles[z["xdid"]] = {"level": next(l for l in CHECK_LEVELS if any(x["level"] == l for x in fs)), "findings": fs,
+                                  **({"edition_sha256": text(z["edition_sha256"], 64)} if text(z.get("edition_sha256"), 64) else {})}
+    counts = d.get("counts") if isinstance(d.get("counts"), dict) else {}
+    table = d.get("table") if isinstance(d.get("table"), dict) else {}
+    who = d.get("reviewer") if isinstance(d.get("reviewer"), dict) else {}
+    return {**{k: text(d.get(k), 80) for k in ("made", "by", "commit")}, "state": d["state"],
+            **({"refused": text(d.get("refused"), 200)} if d["state"] == "refused" else {}),
+            "table": {"made": text(table.get("made"), 30), "commit": text(table.get("commit"), 40), "headers": strs(table.get("headers"), 20, 40),
+                      "puzzles": count(table.get("puzzles")) or 0, "skipped": count(table.get("skipped")) or 0},
+            **({"reviewer": {"by": text(who.get("by"), 80), "at": text(who.get("at"), 30), "says": text(who.get("says"))}} if who else {}),
+            "codes": [{"code": text(x.get("code"), 40), "level": x.get("level") if x.get("level") in CHECK_LEVELS else "warning",
+                       "looks_for": text(x.get("looks_for"), 200), "found": count(x.get("found")) or 0}
+                      for x in (d.get("codes") if isinstance(d.get("codes"), list) else [])[:30] if isinstance(x, dict)],
+            "counts": {k: counts[k] for k in HEADER_COUNTS if count(counts.get(k)) is not None},
+            "puzzles": puzzles,
+            "now": {r["xdid"]: r.get("edition_sha256", "") for r in _tsv(repo / "shipped.tsv") if r.get("xdid")}}
+
+
+def headers_of(p: dict, r: dict) -> dict | None:
+    """What the header review says of one row's puzzle, for the record: its findings, with stale when the edition has
+    been remade since the table was made. As check_of: not for a row held because another import's file has its id."""
+    g = p.get("hreview") or {}
+    hr = (g.get("puzzles") or {}).get(r.get("xdid") or "")
+    if not hr or r.get("reason") == "xd-exists":
+        return None
+    ed = (p.get("editions") or {}).get(r["pid"]) or {}
+    now, was = ed.get("sha256") or (g.get("now") or {}).get(r["xdid"]) or "", hr.get("edition_sha256")
+    return {**{k: v for k, v in hr.items() if k != "edition_sha256"}, **({"stale": was != now} if was and now else {})}
+
+
 def queues(rows: list[dict]) -> list[dict]:
     """Every row's queue and its place in it, set on the rows: what the batch page asks of people.
 
@@ -2437,6 +2499,7 @@ def plan(repo: Path, proof_root: Path, rule: Rule, batch: str = "", site: dict |
             "means": means, "digest": digest(rows, batch or run, means), "scope": scope, "rows": rows, "passing": passing, "pins": [p for p in pins if p["xdid"] in {x["xdid"] for x in passing.values()}],
             "site": new_site, "packs": packs}
     out["gxd"] = gxd_import(repo)  # what gxd's import says of the publication's editions, when its dry run has been kept
+    out["hreview"] = header_review(repo)  # what a model said of the headers read as one table, when it has been collected and kept
     out["audit"] = scan_audit(repo)  # what the scan audit of a sample of them said, when it has been collected and kept
     out["check"] = edition_check(repo)  # what the edition check found in them, when it has been run and kept
     from . import edition  # the edition of each passing puzzle, and whether the batch's edition is published (design/ship.md, "The edition")
@@ -3556,6 +3619,13 @@ def record(p: dict, public: bool = True) -> dict:
                                "differs": sum(1 for r in p["rows"] if (audit_of(p, r) or {}).get("verdict") == "differs"),
                                "elsewhere": len(p["audit"]["puzzles"]) - sum(1 for r in p["rows"] if audit_of(p, r)),
                                "stale": sum(1 for r in p["rows"] if (audit_of(p, r) or {}).get("stale"))}} if p.get("audit") else {}),
+            # the header review (header_review): its state, the table it read, the reviewer and what they said, each
+            # code with how many puzzles it was found in, its counts over the publication, and of this batch's puzzles
+            # how many a finding names (listed), are in other batches (elsewhere), or are about an edition since remade
+            **({"header_review": {**{k: v for k, v in p["hreview"].items() if k not in ("puzzles", "now")},
+                                  "listed": sum(1 for r in p["rows"] if headers_of(p, r)),
+                                  "elsewhere": len(p["hreview"]["puzzles"]) - sum(1 for r in p["rows"] if headers_of(p, r)),
+                                  "stale": sum(1 for r in p["rows"] if (headers_of(p, r) or {}).get("stale"))}} if p.get("hreview") else {}),
             "editions_published": editions_published(p)}
 
 
@@ -3589,6 +3659,7 @@ def _recorded_more(p: dict, r: dict) -> dict:
     gx = gxd_of(p, r)
     ck = check_of(p, r)
     au = audit_of(p, r)
+    hr = headers_of(p, r)
     return {**({"printed": place} if place else {}), **({"as_shipped": fingerprint(x["text"])} if x else {}),
             # what gxd's import says of its edition (gxd_import): the downloader's outcome and each finding with its row
             **({"gxd": gx} if gx else {}),
@@ -3596,6 +3667,8 @@ def _recorded_more(p: dict, r: dict) -> dict:
             **({"edcheck": ck} if ck else {}),
             # what the scan audit said of its edition (scan_audit): the verdict, which images were looked at, each finding with its row
             **({"audit": au} if au else {}),
+            # what the header review said of its edition's headers (header_review): each finding with the value and its row
+            **({"hreview": hr} if hr else {}),
             # its edition (edition/<xdid>.xd): made, with its fingerprint, or held, with the codes that hold it
             **({"edition": {"status": ed["status"], "xd_fp": ed["xd_fp"], "held": [h["code"] for h in ed["held"]],
                             "corrections": sum(c["done"] in ("applied", "noted") for c in ed["corrections"]),
