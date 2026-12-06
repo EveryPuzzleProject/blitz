@@ -226,14 +226,16 @@ def tidy_headers(text: str) -> list[dict]:
     name, its byline and a clue set's heading on one line, and the transcription keeps what was read. The edition
     cuts by what the xd's own other headers show, and never by a guess at the page:
 
-    - Feature: cut before the puzzle's own Title, where the Title stands in it after other words ("The World's Most
-      Ornery Crossword Bits & Pieces By Henry Hook Hard Clues ***", Title "Bits & Pieces"); else before its byline
-      ("by <the xd's Author>", when it is plainly one: an Author of more than one word, or a star or separator before
-      "by"). Stars and separators left at its end are dropped.
+    - Feature: cut before the puzzle's own Title, where the Title stands in it after other words and the byline
+      ("by <the xd's Author>") follows it at once ("The World's Most Ornery Crossword Bits & Pieces By Henry Hook
+      Hard Clues ***", Title "Bits & Pieces"); else before its byline (when it is plainly one: an Author of more
+      than one word, or a star or separator before "by"). Stars and separators left at its end are dropped. A cut
+      that would take difficulty marks out of an xd with no Difficulty header is not made: the marks would be lost.
     - Byline: one that ends "by <Author>" after the feature's name or the puzzle's (the Feature as cut, or the Title)
       begins at "by" ("Illustrated Crossword * by Jack Luzzatto").
-    - Author: a name followed by a comma and a job title (", Crossword Puzzle Editor, The New York Times") is the
-      name alone. The Byline keeps the title: it is the line as printed.
+    - Author: a name followed by a comma and a job title (", Crossword Puzzle Editor, The New York Times") is cut
+      at the comma before the title, so what stands before it stays ("Sam Smith, Jr., Crossword Editor" is
+      "Sam Smith, Jr."). The Byline keeps the title: it is the line as printed.
 
     Words of the page before a feature's name ("FOLD THIS PAGE The World's ...") are not covered: nothing in the xd
     says where the name begins. A field-form xd is left alone. [] when nothing runs on."""
@@ -244,14 +246,17 @@ def tidy_headers(text: str) -> list[dict]:
     title, author, feature, byline = (_header(text, h) for h in ("Title", "Author", "Feature", "Byline"))
     name = feature
     if feature:
-        at = feature.lower().find(title.lower()) if title else -1
-        if at > 0 and feature[at - 1].isspace() and re.search(r"\w", feature[:at]):
-            name, why = feature[:at], "cut before the puzzle's own Title"
+        # the Title, whole, after other words, with the byline next: "<feature> <Title> by <Author> ..."
+        m = re.search(r"(?<=\s)" + re.escape(title) + r"\s+" + _by(author), feature, re.I) if title and author else None
+        if m and re.search(r"\w", feature[:m.start()]):
+            name, why = feature[:m.start()], "cut before the puzzle's own Title"
         elif author:
             m = re.search(_by(author), feature, re.I)
             if m and m.start() and (len(author.split()) > 1 or feature[:m.start()].rstrip()[-1:] in _TAIL.strip()):
                 name, why = feature[:m.start()], "cut before its byline"
         name = name.rstrip(_TAIL).strip() if name != feature else feature
+        if name != feature and re.search(r"[*★☆]", feature[len(name):]) and not _header(text, "Difficulty"):
+            name = feature  # the part cut has difficulty marks and the xd has no Difficulty header to hold them
         if name != feature and re.search(r"\w", name):
             out.append({"header": "Feature", "text": name, "printed": feature, "why": why})
         else:
@@ -262,16 +267,22 @@ def tidy_headers(text: str) -> list[dict]:
         if before and before in {name.lower(), title.lower()} - {""}:
             out.append({"header": "Byline", "text": byline[m.start():].strip(), "printed": byline,
                         "why": "begins at \"by\": the words before it are the feature's name or the puzzle's"})
-    head, comma, tail = author.partition(",")
-    if comma and len(head.split()) > 1 and _ROLE.search(tail):
-        out.append({"header": "Author", "text": head.strip(), "printed": author, "why": "the name alone: a job title follows the comma"})
+    parts = author.split(",")
+    at = next((i for i, p in enumerate(parts) if i and _ROLE.search(p)), 0)  # the first part after a comma that is a job title
+    head = ",".join(parts[:at]).strip()
+    if at and len(head.split()) > 1:
+        out.append({"header": "Author", "text": head, "printed": author, "why": "the name alone: a job title follows the comma"})
     return out
 
 
 def _with_header(text: str, header: str, value: str) -> str:
-    """An unsectioned xd with one header's value changed, in its place."""
+    """An unsectioned xd with one header's value changed, in its place (the first such line: the one _header reads)."""
     head, sep, rest = text.replace("\r\n", "\n").partition("\n\n\n")
-    return "\n".join(f"{header}: {value}" if h.startswith(header + ": ") else h for h in head.split("\n")) + sep + rest
+    lines = head.split("\n")
+    at = next((i for i, h in enumerate(lines) if h.startswith(header + ": ")), None)
+    if at is not None:
+        lines[at] = f"{header}: {value}"
+    return "\n".join(lines) + sep + rest
 
 
 def _with_title(text: str, title: str) -> str:
@@ -394,7 +405,7 @@ def code_version() -> str:
 
     from . import ship
     parts = [inspect.getsource(f) for f in (make, feature_title, difficulty, set_difficulty, tidy_headers, _by, _with_header, _with_title, _with_difficulty, corrected, evidenced, _norm, _one_block_line, ship.with_notes, ship._swap, ship._word,
-                                            ship._count, ship.apply_edits, ship.apply_linked)]
+                                            ship._count, ship.apply_edits, ship.apply_linked, ship._header, ship.sectioned)]
     return sha256("\n".join(parts + [NOTES_HEAD, FIXED_HEAD, repr(NOTED_NEEDS_EVIDENCE), _TAIL, _STARS.pattern, _SETS.pattern, _ROLE.pattern]))[:16]
 
 

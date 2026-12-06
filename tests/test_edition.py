@@ -379,8 +379,10 @@ def test_an_edition_with_no_title_takes_the_feature_heading_cut_before_its_bylin
 def test_a_title_of_its_own_or_no_feature_leaves_the_edition_as_it_was():
     own = "Title: Moving Day\n" + featured("Illustrated Crossword")
     assert make(own)["title"] is None and make(own)["text"] == own
-    ran = make("Title: Moving Day\n" + featured())   # a Title of its own, and a Feature that runs on into the byline: the Feature alone is cut
+    ran = make("Title: Moving Day\n" + featured("Illustrated Crossword by A. Maker"))   # a Title of its own, and a Feature that runs on into the byline: the Feature alone is cut
     assert ran["title"] is None and ran["text"].startswith("Title: Moving Day\n") and [h["header"] for h in ran["headers"]] == ["Feature"]
+    kept = "Title: Moving Day\n" + featured()   # its star would be lost (a Title of its own, no Difficulty header): left whole
+    assert make(kept)["headers"] == [] and make(kept)["text"] == kept
     assert make(NOTITLE)["title"] is None and make(NOTITLE)["text"] == NOTITLE
     assert make(featured(" * ★ ", author=""))["title"] is None                              # nothing left of the heading
     assert make(XD)["title"] is None and make(XD)["text"] == XD
@@ -484,11 +486,12 @@ def test_a_header_that_runs_on_is_cut_by_what_the_other_headers_show():
     orn = "The World's Most Ornery Crossword"
     tidy = lambda **h: {x["header"]: x["text"] for x in edition.tidy_headers(_heads(**h))}
     # before the puzzle's own Title; before its byline when the Title is the feature's name itself
-    assert tidy(Title="Bits & Pieces", Author="Henry Hook", Feature=f"{orn} Bits & Pieces By Henry Hook Hard Clues ***") == {"Feature": orn}
-    assert tidy(Title=orn, Author="Henry Hook", Feature=f"{orn} by Henry Hook Hard Clues **\u2605") == {"Feature": orn}
+    hard = "Hard: \u2605\u2605\u2605"
+    assert tidy(Title="Bits & Pieces", Difficulty=hard, Author="Henry Hook", Feature=f"{orn} Bits & Pieces By Henry Hook Hard Clues ***") == {"Feature": orn}
+    assert tidy(Title=orn, Difficulty=hard, Author="Henry Hook", Feature=f"{orn} by Henry Hook Hard Clues **\u2605") == {"Feature": orn}
     assert tidy(Title="Across and Down", Author="Henry Hook", Byline="by Henry Hook", Feature=f"{orn} Across and Down by Henry Hook") == {"Feature": orn}
     # a Byline that carries the feature's name begins at "by"
-    assert tidy(Author="Jack Luzzatto", Byline="Illustrated Crossword * by Jack Luzzatto", Feature="Illustrated Crossword * by Jack Luzzatto") == {
+    assert tidy(Difficulty="\u2605", Author="Jack Luzzatto", Byline="Illustrated Crossword * by Jack Luzzatto", Feature="Illustrated Crossword * by Jack Luzzatto") == {
         "Feature": "Illustrated Crossword", "Byline": "by Jack Luzzatto"}
     # an Author with a job title after the comma is the name alone; the Byline keeps it
     assert tidy(Author="Eugene T. Maleska, Crossword Puzzle Editor, The New York Times", Byline="by Eugene T. Maleska, Crossword Puzzle Editor, The New York Times") == {
@@ -496,9 +499,17 @@ def test_a_header_that_runs_on_is_cut_by_what_the_other_headers_show():
     # left alone: nothing in the xd says where to cut
     for h in (dict(Title="Bloomers", Author="Mel Rosen", Feature=f"FOLD THIS PAGE {orn} Puzzle"), dict(Title="Optical Allusions", Author="Mike Shenk", Feature=orn),
               dict(Author="Ann Bee, Jr."), dict(Author="Ann Bee, Cy Dee"), dict(Title="Stand", Author="Me", Feature="Stand by Me"),
-              dict(Title="Play", Author="Ann Bee", Feature="Playtime Puzzle"), dict(Author="Ann Bee", Byline="Words by Ann Bee", Feature="Big Puzzle")):
+              dict(Title="Play", Author="Ann Bee", Feature="Playtime Puzzle"), dict(Title="Play", Author="Ann Bee", Feature="Big Playtime Puzzle"),
+              dict(Title="Crossword", Author="Ann Bee", Feature="The Big Ornery Crossword"), dict(Title="Bloomers", Author="Mel Rosen", Feature="FOLD THIS PAGE Bloomers"),
+              dict(Title="The", Author="Ann Bee", Feature="Inside The Box"),
+              # the stars would be lost: no Difficulty header to hold them
+              dict(Title="Moving Day", Author="A. Maker", Feature="Illustrated Crossword * by A. Maker \u2605"), dict(Author="Ann Bee", Byline="Words by Ann Bee", Feature="Big Puzzle")):
         assert edition.tidy_headers(_heads(**h)) == [], h
-    ed = make(_heads(Title="Bits & Pieces", Author="Henry Hook", Byline="By Henry Hook", Feature=f"{orn} Bits & Pieces By Henry Hook Hard Clues ***"))
+    assert tidy(Title="Moving Day", Difficulty="\u2605", Author="A. Maker", Feature="Illustrated Crossword * by A. Maker \u2605") == {"Feature": "Illustrated Crossword"}
+    assert tidy(Author="Ann Bee, Cy Dee, Editors") == {"Author": "Ann Bee, Cy Dee"} and tidy(Author="Sam Smith, Jr., Crossword Editor") == {"Author": "Sam Smith, Jr."}
+    twice = edition._with_header("Feature: a\nFeature: b\n\n\nAB\n", "Feature", "c")
+    assert twice.startswith("Feature: c\nFeature: b\n")
+    ed = make(_heads(Title="Bits & Pieces", Difficulty=hard, Author="Henry Hook", Byline="By Henry Hook", Feature=f"{orn} Bits & Pieces By Henry Hook Hard Clues ***"))
     assert f"Feature: {orn}\n" in ed["text"] and "Byline: By Henry Hook\n" in ed["text"] and ed["headers"][0]["why"] == "cut before the puzzle's own Title"
 
 

@@ -554,10 +554,12 @@ What it does, in this order:
    **A header that runs on is cut** (2026-12-06, from the header review's findings). The box a heading is read from
    often holds the feature's name, the puzzle's name, its byline and a clue set's heading on one line, and the
    transcription keeps what was read. The edition cuts by what the xd's own other headers show, never by a guess at
-   the page: a `Feature` before the puzzle's own Title where the Title stands in it after other words, else before
-   its byline (plainly one, as above), with the stars and separators left at its end dropped; a `Byline` that ends
+   the page: a `Feature` before the puzzle's own Title where the Title stands in it after other words with the
+   byline next, else before its byline (plainly one, as above), with the stars and separators left at its end
+   dropped (a cut that would take difficulty marks out of an xd with no `Difficulty` header is not made); a `Byline` that ends
    "by <Author>" after the feature's name or the puzzle's begins at "by"; an `Author` followed by a comma and a job
-   title (`, Crossword Puzzle Editor, The New York Times`) is the name alone, and the Byline keeps the title. This
+   title (`, Crossword Puzzle Editor, The New York Times`) is cut at the comma before the title, and the Byline
+   keeps the title. This
    is done last, so the Title and the Difficulty are taken from the heading as it was read. Words of the page before
    a feature's name (`FOLD THIS PAGE The World's ...`) are not covered: that is a reading fix, made on the proof
    page. The record says so (`headers: [{header, text, printed, why}]`, and `headers` among `kinds`), and the batch
