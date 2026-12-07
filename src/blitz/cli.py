@@ -818,6 +818,29 @@ def cmd_puzzle(a) -> None:
 
     home = Path.home() / "Projects" / "xword-ocr" / ".cache"
     cache, store = Path(a.cache or home / "ia"), Path(a.store or home / "artifacts")
+    if a.step in ("serve", "site-files", "take-calls"):
+        from .run import calls as C, serve as S
+        dirs = S.puzzle_dirs([Path(x) for x in a.folders])
+        if a.step == "serve":
+            S.serve(dirs, cache, Path(a.calls_file or Path.home() / ".blitz-local" / "calls.jsonl"), a.port)
+        elif a.step == "site-files":
+            if not a.out:
+                raise SystemExit("site-files needs --out <folder>")
+            print(S.bundle(dirs, cache, Path(a.out)))
+        else:
+            rows = C.local_rows(Path(a.calls_file)) if a.calls_file else C.site_rows()
+            res = {"taken": {}, "already": 0, "refused": [], "no_folder": []}
+            for root in {d.parent for d in dirs.values()}:
+                r = C.take_in(root, [x for x in rows if x.get("pid") in dirs and dirs[x["pid"]].parent == root])
+                res["taken"].update(r["taken"])
+                res["already"] += r["already"]
+                res["refused"] += r["refused"]
+            print(f"{sum(res['taken'].values())} call(s) taken in, {res['already']} taken before, {len(res['refused'])} refused")
+            for pid, n in res["taken"].items():
+                print(f"  {pid}: {n}: remake it with  blitz puzzle decide {dirs[pid]}")
+            for pid, i, why in res["refused"]:
+                print(f"  refused: {pid} site row {i}: {why}")
+        return
     for d in map(Path, a.folders):
         records = Path(a.records) if a.records else d.resolve().parents[1] / "pipeline" / "ia"
         if a.step == "locate":
@@ -1095,8 +1118,11 @@ def main(argv=None) -> None:
     q = sub.add_parser("site-close", help="take puzzles off the public review site")
     q.add_argument("puzzles", nargs="+")
     q.set_defaults(fn=cmd_site_close)
-    q = sub.add_parser("puzzle", help="the run for one puzzle (formats/puzzle-folder.md): locate, read, collect, compare, trace, adjudicate, checks, decide")
-    q.add_argument("step", choices=["locate", "read", "collect", "compare", "trace", "adjudicate", "checks", "decide"])
+    q = sub.add_parser("puzzle", help="the run for one puzzle (formats/puzzle-folder.md): locate, read, collect, compare, trace, adjudicate, checks, decide; serve, site-files, take-calls")
+    q.add_argument("step", choices=["locate", "read", "collect", "compare", "trace", "adjudicate", "checks", "decide",
+                                    "serve", "site-files", "take-calls"],
+                   help="serve: the puzzle page and the call on a local server; site-files: the page's files for R2; "
+                        "take-calls: the site's calls into each puzzle's calls.jsonl (then decide remakes it)")
     q.add_argument("folders", nargs="+", help="puzzle folders (puzzles/<pid>/ in the publication repo)")
     q.add_argument("--packet", help="locate: the old run's proof packet of the puzzle")
     q.add_argument("--pid", help="locate: the puzzle's id (default: the folder's name)")
@@ -1114,6 +1140,10 @@ def main(argv=None) -> None:
     q.add_argument("--records", help="the publication's pipeline/ia stage records (default: <folder>/../../pipeline/ia)")
     q.add_argument("--store", help="xword-ocr's artifact store (default ~/Projects/xword-ocr/.cache/artifacts)")
     q.add_argument("--cache", help="the page images, <scan>/leafNNNN.jpg (default ~/Projects/xword-ocr/.cache/ia)")
+    q.add_argument("--port", type=int, default=8765, help="serve: the local port")
+    q.add_argument("--calls-file", help="serve: the local file standing in for the site's calls table (default "
+                                        "~/.blitz-local/calls.jsonl); take-calls: take from that file, not the site")
+    q.add_argument("--out", help="site-files: the folder to write")
     q.set_defaults(fn=cmd_puzzle)
     a = p.parse_args(argv)
     try:

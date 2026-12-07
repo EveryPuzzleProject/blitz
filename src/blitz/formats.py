@@ -1237,9 +1237,7 @@ def check_puzzle_folder(d: Path) -> list[tuple[str, str]]:
         if not isinstance(rec.get("inputs"), dict):
             out.append(("problem", f"{name}: records no inputs"))
             continue
-        for fn, h in rec["inputs"].items():
-            if not (d / fn).exists():
-                out.append(("problem", f"{name}: its input {fn} is gone"))
-            elif _text_sha(d / fn) != h:
-                out.append(("problem", f"{name}: its input {fn} changed since it was made (re-run the step)"))
+        from .run import folder as RF
+        for x in RF.changed_inputs(d, rec["inputs"]):
+            out.append(("problem", f"{name}: its input {x} (re-run the step)"))
     return out

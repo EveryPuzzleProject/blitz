@@ -14,16 +14,19 @@ file here and adds a line to `puzzle.json`'s log. Written by `blitz puzzle <step
 | `compare.json` | every value where the two readings differ, where each was sent, how each was settled | compare, adjudicate |
 | `trace.json` | a box on the page for every clue and header, and for every square on the grid and solution | trace |
 | `checks.json` | each mechanical check, pass, fail or skipped | checks |
-| `calls.jsonl` | every call on a value: by a model adjudicator now, by a person from slice 2 | adjudicate; the call page |
+| `calls.jsonl` | every call on a value: by a model adjudicator, or by a person on the call page | adjudicate; take-calls |
 | `transcription.xd` | the puzzle as printed, made from the readings and calls by rule | decide |
 
 Text files are written with LF line ends, and a recorded hash of a text file (`xd`, `transcription`) is
 taken over its LF form, so it holds on Windows and after a git checkout. A step never overwrites a
 reading: a re-read is the next number. compare, trace, checks and decide rewrite their own file from what
 is on disk, and record its `inputs` (`{file: sha256 over LF}`): compare the readings, trace the voting pair's
-xds, checks those and `compare.json`, decide those, their doubts and the three step files. decide refuses
+xds and `puzzle.json#pages` (the hash of puzzle.json's `pages`, as canonical JSON), checks those, `compare.json`
+and `calls.jsonl`, decide those, their doubts, the three step files and `calls.jsonl`. `calls.jsonl` is recorded
+as null while it does not exist, and is stale once it appears. decide refuses
 to run when an input changed (adjudicate rewrites `compare.json`, so checks runs after it), and
-check-format reports it. `calls.jsonl` is only appended to. `locate` refuses an existing `puzzle.json`
+check-format reports it; the one exception is a call taken in: when only `calls.jsonl` changed since checks,
+decide re-runs checks first and logs it. `calls.jsonl` is only appended to. `locate` refuses an existing `puzzle.json`
 unless `--force`, which keeps its log and adds what it replaced.
 
 ## puzzle.json
@@ -90,13 +93,32 @@ each voting reading (the merge's answers are its grid's letters, so there it cou
 
 ## calls.jsonl
 
-One JSON object a line: `at`, `value` (a value id), `readings`, `choice`, `picked_reading`, `chosen`, `seen`,
-`who` (`kind`: `model` or `person`, and the model and rules version, or the person), `how` (`sight` or
-`context`), `crop` (`tightness`, `sha256` of the crop shown), `why`, `settles` (true when the call settles
-the value without a person) and `waits` (why not).
+One JSON object a line, only appended to: `at`, `value` (a value id), `readings` (the voting pair's values),
+`choice`, `picked_reading`, `chosen`, `seen`, `who`, `how` (`sight` or `context`), `crop` (`tightness` of what
+was shown, and the crop's `sha256` for a model), `why`, `settles` (true when the call settles the value) and
+`waits` (why not).
+
+- **A model's call** (adjudicate): `who` `{"kind": "model", "model", "rules"}`; `choice` `1`, `2`, `cannot tell`
+  or `neither`. Its settle in `compare.json` counts only with this line (same value, same chosen value).
+- **A person's call** (the call page, `/review/puzzle/?p=<pid>&v=<value id>`; taken in by `blitz puzzle
+  take-calls`): `who` `{"kind": "person", "name", "account"}`; `choice` one of `reading` (`picked_reading`),
+  `typed` (`"typed": true`), `cannot tell` (a clue or header becomes `[unreadable]`, a square `?`), `misprint`
+  (the value as printed, from a reading or typed, and `correction`, the proposed correction for the edition step)
+  or `wrong` (settles nothing: the puzzle waits on the value until a later call); `site`: `{"table": "calls",
+  "id"}`, the row it came from (a row is taken once); `taken_in`: when; `shown.transcription`: the transcription
+  the page showed. The latest person's call on a value stands, over both readings and any model's settle.
 
 ## transcription.xd
 
 The reader form, made by decide from the agreed values, the settled values, and reading 1's value where a
 difference waits; answers are the grid's. After the clues, notes lines `Solved, not read: <ids>` (values a
-reader decided by context and rated likely) and `Settled by a model, from sight: <ids>`.
+reader decided by context and rated likely), `Settled by a model, from sight: <ids>`, and for people's calls
+`Called by a person: <id> (<name>, <choice>)`, `Typed by hand: <ids>`, `Left unreadable by a person: <ids>` and
+`Misprint, as printed: <id> (proposed correction: <text>)`.
+
+## puzzle.json `decision` (decide/3)
+
+`decision` (`ship`, `wait`, `hold`), `grade`, `held`, `waits` (each reason, naming its value id first where
+there is one), `solved_not_read`, `settled_by_model`, `called_by_person`, `typed`, `misprints`, `marked_wrong`,
+`unsettled` (differences no call settles), `doubts` (each reader's doubt with the value id it names: what the
+puzzle page badges), `transcription` (its sha256) and `inputs`. The puzzle page draws these as recorded.
