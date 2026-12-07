@@ -21,7 +21,8 @@ step, proof packets and triage are not part of the new run.
 **Where the evidence is thin.**
 
 - The readers were tested on 24 puzzles whose pages, and the part of each page, were pointed
-  out by hand (B§4, B§4b). Count, locate, adjudication and the no-solution path are **untested**.
+  out by hand (B§4, B§4b). Harvest's new issue map (section 2b), adjudication and the
+  no-solution path are **untested**.
 - Every check of the readers was made by a model, not a person. Two readings by one model may
   share mistakes; the agreement samples (120 and 276 values, none wrong) are small.
 - On poor scans the OCR cannot check the text (B§4c: 71% on the World); there the second reader
@@ -69,8 +70,8 @@ batch; "Publish the edition" stays a per-batch mark, a grouping act.
 
 | Step | By | Writes | Guard against invented or silently changed text |
 |---|---|---|---|
-| **Count** (per issue) | a model looking at every page of the issue at low resolution, beside the grid finder's grids | `issues/<issue>.json`: every puzzle printed, its page, kind | the model's crosswords are compared with the grid finder's puzzle grids on the same pages (answer grids and grids in other puzzles excluded); a disagreement, and every `out`, is listed on the results page for a person to confirm in bulk (six of eleven withdrawals were scope errors, B§1) |
-| **Locate** | harvest's page ranking and download, the grid finder, the key finder (answer grid by block pattern, same and later issues), a model confirming from thumbnails; per-publication code where the general tools miss | `puzzle.json` pages and areas (the readers in B§4 were told by hand which part of a shared page was meant) | the solution is matched by block pattern, not by eye; a reader who finds it does not fit records a doubt |
+| **Count** (per issue) | harvest's issue map (section 2b) | `issues/<issue>.json`: every puzzle printed, its pages, kind | a puzzle exists only where the grid finder found a grid; every `out` is confirmed in bulk on the results page (six of eleven withdrawals were scope errors, B§1) |
+| **Locate** | harvest's issue map and key match (section 2b) | `puzzle.json` pages and areas (the readers in B§4 were told by hand which part of a shared page was meant) | a solution is paired only if its black-square pattern fits; each link names the page and the printed pointer it came from |
 | **Read** | two model readers, blind to each other, given only the pages and the shared rules (B§4's TRANSCRIBE and B§4b's RULES and CONVENTIONS, owned in blitz, versioned) | `readings/1`, `readings/2` | read, don't solve: letters from the printed solution only; `?` and `[unreadable]` where nothing can be seen; every value decided by context is listed as a doubt with `how: context` |
 | **Compare** | code | `compare.json` | only values the two readers wrote independently and identically are accepted unseen |
 | **Adjudicate** (untested) | a third model per differing value, given both readings and the traced crop | `calls.jsonl` (who: model, how: sight or context, crop tightness) | it may pick a reading or answer "cannot tell"; a pick by context, from a loose or page-only crop, or a third reading of its own sends the value to a person |
@@ -105,6 +106,57 @@ corrections for the existing edition step (`design/ship.md`).
 - **A page nobody found.** The count says the puzzle exists; it stays `counted` or `held:
   pages` with what is missing (clues, continuation, solution), is listed on the results page
   and in the manifest as a stub asking for help, and blocks nothing else.
+
+## 2b. Harvest: finding every puzzle and its solution
+
+Most of the old effort went here, so it gets its own design. What the record shows (from the
+Collegian and GAMES notes, not from the baseline):
+
+| Task | What happened | Verdict |
+|---|---|---|
+| Finding grids on a page | Collegian: the grid finder boxed 873 of 874 puzzle pages. GAMES: no shipped grid came out wrong in shape (B§2) | works |
+| Finding which pages carry a puzzle | Collegian: ranking pages by OCR text missed the puzzle on many days; the owner settled all 920 issues by hand on a contact sheet. GAMES: one 25x25 on the other scan never found; one puzzle never got a packet | weak |
+| Pairing a solution by black-square pattern | Collegian: 555 of 875 by the matcher, 234 by the owner, 86 none printed; the key moved three times by era (same issue, same day's classifieds, next issue); 190 of 860 grids reuse a pattern. GAMES: six 5x5s took a wrong key on shape alone; one key printed outside the batch | good where the pattern is unique and the window is right |
+| Linking clue lists to grids across pages | GAMES: 15 of 17 holds in 1980-82 were structure (B§1); about 180 Down clues lost on fold pages; Easier sets mixed or missing; "(cont'd)" not recognised; five non-crosswords made into puzzles by borrowed lists | the main failure |
+
+**Judgement.** The owner's instinct holds for the geometry: classical tools find grids, tell a
+puzzle grid from a filled one, and fingerprint patterns very well. They fail at what needs
+reading: which text on which page belongs to which grid, what "continued on page 47" or
+"Answers in tomorrow's classifieds" says, whether a grid is a crossword at all. That is the
+part a model reading the pages does well: every B§4 reader found its puzzle's key among
+several on a crowded answer page by title and page number. So harvest splits the work:
+geometry by tools, links by a model, every link checked mechanically.
+
+**The harvest for one issue** (untested as a whole):
+
+1. **Fetch every page** of the issue, not only pages ranked by OCR text (Collegian showed the
+   ranking misses). Sources stay xword-ocr's (archive.org, a folder with `pages.tsv`); a new
+   source (LoC, ProQuest) is per-publication code that writes a page folder.
+2. **Find every grid** on every page with the grid finder: box, block pattern, puzzle or filled.
+   Recorded per page by the existing page-stage cache. Seconds a page on the GPU.
+3. **The issue map**: one model pass over the issue's pages at low resolution, the grid
+   finder's boxes drawn and numbered on them. For each grid it writes kind (crossword, cryptic,
+   variety, advertisement, answer grid), title, the pages and areas of its clues and
+   continuations, and where its solution is said to be, quoting the printed pointer. This is the
+   count. It may not add a grid the finder did not find; a puzzle it sees with no grid is a
+   doubt ("grid missed") for a person, not a puzzle.
+4. **Pair the solution**: the pattern match against answer grids within the window the
+   publication's rules give (Collegian's by era; GAMES's answer pages). Pattern plus the map's
+   pointer: paired. Pattern with several candidates: the readers choose by printed title or page
+   and record it. No candidate: `held: pages (solution)`; when a later issue is harvested, a new
+   pairing is a recorded decision, not a back-fill.
+5. **Publication rules** in the publication repo: where keys run by era, page conventions,
+   scope. Code only where a source needs it.
+
+**Measured against what we already know.** Collegian's 875 puzzle pages and 789 key pairings
+were settled by the owner, and GAMES 1980-82's ship records name each shipped puzzle's pages
+and key page. Slice 3 runs the new harvest on all 20 GAMES 1980-82 issues and 100 Collegian
+dates and reports, against those: puzzles found, clue pages linked, solutions paired, wrong
+links. Cost of the map pass is unmeasured; my guess is $1 to $5 an issue.
+
+**Stop for harvest** if it finds fewer than 95% of the known puzzles, links a wrong clue page
+on more than 2%, or pairs fewer Collegian keys correctly than the old matcher's 555; then the
+old harvest and assembly stay for finding, and only reading moves to the new run.
 
 ## 3. Auditable artifacts
 
@@ -148,7 +200,7 @@ page. The watch page stays a developer's view of harvest.
 
 ## 5. xword-ocr and blitz
 
-**xword-ocr 1.0, a versioned toolset.** Kept: sources, the fetch-and-rank part of
+**xword-ocr 1.0, a versioned toolset.** Kept: sources, the fetch part of
 `harvest.py`, page OCR and its stage cache, the grid finder, numbering, the key finder and
 letter reader, scan quality; added: `trace` (from B§4c's `boxes/align.py`). About 6 to 8
 thousand of today's 33 thousand lines. Everything else (regions, parts, assembly, clue layout,
@@ -197,12 +249,12 @@ loop, deliberately above the baseline's 0.3 active hours per PR.
 |---|---|---|---|---|
 | 1 | Two readings, compare, checks, trace, decide, for 6 already-located GAMES 1980-82 puzzles (4 shipped, 2 held) not in the baseline's samples | their `puzzles/` folders on a games branch; a one-line results table: agreement, checks, boxes, tokens, minutes | 40-80M | 4-6 |
 | 2 | The puzzle page and the call, on the review site from those folders | a call recorded from the site into `calls.jsonl` | 40-80M | 4-6 |
-| 3 | Count and locate for three issues, proving page OCR covers clue, continuation and solution pages | counted against located on the results page; count cost per issue | 40-80M | 4-6 |
+| 3 | Harvest (section 2b) on all 20 GAMES 1980-82 issues and 100 Collegian dates, against the known pages and pairings | found, linked and paired against known, on the results page; map cost per issue | 60-120M | 6-10 |
 | 4 | xword-ocr 1.0: `trace` moved in, tag, pin, regression set | release tag; regression numbers in its notes | 30-60M | 3-5 |
 | 5 | Ship and edition from the folder; results page with the cost line | the six through ship; results page live | 40-80M | 4-6 |
 | 6 | **First real run: GAMES 1983**, counted first | results page for the year; an audit by a person | 30-60M operating | 3-6 |
 
-Building: about 200 to 400 million tokens and 20 to 30 session hours, against 3.7 to 4.1
+Building: about 220 to 440 million tokens and 22 to 34 session hours, against 3.7 to 4.1
 billion for GAMES 1977-82.
 
 **Per puzzle** (run, not build): two readings at $1 to $4 and one to six minutes each (B§4),
