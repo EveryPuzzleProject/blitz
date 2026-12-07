@@ -62,14 +62,14 @@ def run(puzzle: Path) -> dict:
     if by_model:
         notes.append("Settled by a model, from sight: " + ", ".join(x.split(":", 1)[-1] for x in by_model))
     text = F.write_xd(m["headers"], m["grid"], m["clues"], m["order"], notes)
-    (puzzle / "transcription.xd").write_text(text, encoding="utf-8")
+    (puzzle / "transcription.xd").write_text(text, encoding="utf-8", newline="\n")
     cells = "".join(m["grid"])
     grade = ("unsolved" if cells and not any(ch.isalpha() for ch in cells) else
              "incomplete" if any("[unreadable]" in c["text"] for c in m["clues"].values()) else "clean")
     state, decision = ("held", "hold") if held else ("waiting", "wait") if waits else ("settled", "ship")
     out = {"version": VERSION, "decision": decision, "grade": grade if decision == "ship" else None,
            "held": held, "waits": waits, "solved_not_read": solved, "settled_by_model": by_model,
-           "transcription": F.sha(puzzle / "transcription.xd")}
+           "transcription": F.text_sha(puzzle / "transcription.xd")}
     p = F.load(puzzle, "puzzle.json")
     p["decision"] = out
     F.save(puzzle, "puzzle.json", p)

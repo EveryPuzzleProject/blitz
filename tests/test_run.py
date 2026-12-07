@@ -23,7 +23,7 @@ def make(tmp: Path, xd1: str, xd2: str, doubts2: str = "") -> Path:
         (d / "readings" / f"{n}.xd").write_text(xd, encoding="utf-8")
         (d / "readings" / f"{n}.doubts.tsv").write_text("\t".join(F.DOUBT_COLUMNS) + "\n" + dbt, encoding="utf-8")
         F.save(d, f"readings/{n}.json", {"reading": n, "role": "reader", "model": "m", "rules": "read/1", "pages": {},
-                                        "made": F.now(), "tool": F.TOOL, "xd": F.sha(d / "readings" / f"{n}.xd")})
+                                        "made": F.now(), "tool": F.TOOL, "xd": F.text_sha(d / "readings" / f"{n}.xd")})
     return d
 
 

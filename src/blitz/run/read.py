@@ -102,14 +102,14 @@ def collect(puzzle: Path, task: Path, n: int, model: str, tokens: int | None, se
     if not (task / "out.xd").exists():
         raise FileNotFoundError(f"{task / 'out.xd'}: the reader wrote no transcription")
     info = json.loads((task / ".task.json").read_text(encoding="utf-8"))
-    shutil.copyfile(task / "out.xd", rd / f"{n}.xd")
+    (rd / f"{n}.xd").write_text((task / "out.xd").read_text(encoding="utf-8"), encoding="utf-8", newline="\n")
     doubts = task / "doubts.tsv"
     (rd / f"{n}.doubts.tsv").write_text(doubts.read_text(encoding="utf-8") if doubts.exists() else "\t".join(F.DOUBT_COLUMNS) + "\n",
                                         encoding="utf-8")
     notes = (task / "notes.md").read_text(encoding="utf-8") if (task / "notes.md").exists() else ""
     meta = {"reading": n, "role": role, "model": model, "rules": info["rules"], "pages": info["pages"],
             "tokens": tokens, "seconds": seconds, "made": F.now(), "tool": F.TOOL,
-            "xd": F.sha(rd / f"{n}.xd"), "notes": notes, **({"note": note} if note else {})}
+            "xd": F.text_sha(rd / f"{n}.xd"), "notes": notes, **({"note": note} if note else {})}
     F.save(puzzle, f"readings/{n}.json", meta)
     p = F.load(puzzle, "puzzle.json")
     voting = [k for k in F.readings(puzzle) if (F.load(puzzle, f"readings/{k}.json") or {}).get("role") == "reader"]

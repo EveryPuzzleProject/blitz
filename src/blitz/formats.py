@@ -1117,6 +1117,11 @@ VALUE_ID = re.compile(r"(header:[A-Za-z][\w-]*|grid|cell:r\d+c\d+|clue:[AD]\d+(\
 TIGHTNESS = ("tight", "loose", "page")
 
 
+def _text_sha(f: Path) -> str:
+    """sha256 of a text file with LF line ends (how the puzzle folder's writers hash them)."""
+    return "sha256:" + hashlib.sha256(f.read_bytes().replace(b"\r\n", b"\n")).hexdigest()
+
+
 def is_puzzle_folder(path: Path) -> bool:
     return (path / "puzzle.json").is_file()
 
@@ -1166,7 +1171,7 @@ def check_puzzle_folder(d: Path) -> list[tuple[str, str]]:
             _fields(m, READING_JSON, f"readings/{n}.json", out)
             if m.get("role") not in ("reader", "extra"):
                 out.append(("problem", f"readings/{n}.json: role {m.get('role')!r} is not reader or extra"))
-            if m.get("xd") and m["xd"] != "sha256:" + hashlib.sha256((rd / f"{n}.xd").read_bytes()).hexdigest():
+            if m.get("xd") and m["xd"] != _text_sha(rd / f"{n}.xd"):
                 out.append(("problem", f"readings/{n}.xd: changed since it was collected (its hash is not readings/{n}.json's)"))
         dt = rd / f"{n}.doubts.tsv"
         if dt.exists():

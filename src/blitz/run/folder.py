@@ -31,6 +31,11 @@ def sha(path_or_bytes) -> str:
     return "sha256:" + hashlib.sha256(b).hexdigest()
 
 
+def text_sha(path: Path) -> str:
+    """sha256 of a text file with its line ends made LF: the same on Windows and in git."""
+    return sha(Path(path).read_bytes().replace(b"\r\n", b"\n"))
+
+
 def rules_version(path: Path) -> str:
     """'reader-rules/1 sha256:…': the version line of a rules file and the hash of its text."""
     text = path.read_text(encoding="utf-8")

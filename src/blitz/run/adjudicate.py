@@ -135,7 +135,7 @@ def collect(puzzle: Path, task: Path, model: str, tokens: int | None, seconds: f
         calls.append(call)
         d["settled"] = {"by": "adjudicator", "value": call["chosen"], "reading": pick} if ok else {"waits": why_wait}
         counts["settled" if ok else "waits"] += 1
-    with (puzzle / "calls.jsonl").open("a", encoding="utf-8") as f:
+    with (puzzle / "calls.jsonl").open("a", encoding="utf-8", newline="\n") as f:
         for c in calls:
             f.write(json.dumps(c, ensure_ascii=False) + "\n")
     cmp_["adjudication"] = {"model": model, "tokens": tokens, "seconds": seconds, "rules": info["rules"], **counts}

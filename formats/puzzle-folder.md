@@ -17,7 +17,8 @@ file here and adds a line to `puzzle.json`'s log. Written by `blitz puzzle <step
 | `calls.jsonl` | every call on a value: by a model adjudicator now, by a person from slice 2 | adjudicate; the call page |
 | `transcription.xd` | the puzzle as printed, made from the readings and calls by rule | decide |
 
-A step never overwrites a reading: a re-read is the next number. compare, trace, checks and decide rewrite
+Text files are written with LF line ends, and a recorded hash of a text file (`xd`, `transcription`) is
+taken over its LF form, so it holds on Windows and after a git checkout. A step never overwrites a reading: a re-read is the next number. compare, trace, checks and decide rewrite
 their own file from what is on disk; `calls.jsonl` is only appended to.
 
 ## puzzle.json
