@@ -34,6 +34,11 @@ ul.items { margin: .2rem 0; padding-left: 1.2rem; font-size: .9rem }
 ul.items li { margin: 2px 0 }
 .note { max-width: 900px }
 details summary { cursor: pointer; color: var(--blue) }
+.ev { margin: 6px 0 12px; padding: 8px 10px; background: var(--sheet); border: 1px solid var(--rule); border-radius: 4px; max-width: 1060px }
+.ev .q { font-weight: 600; margin-bottom: 4px }
+.ev .imgs { display: flex; gap: 12px; align-items: flex-start; flex-wrap: wrap; margin: 6px 0 }
+.ev canvas { display: block; border: 1px solid var(--rule); background: #fff; max-width: 100% }
+.ev table { font-size: .85rem }
 </style>
 </head>
 <body>
@@ -69,6 +74,64 @@ document.addEventListener("click", async ev => {
   if (!r.ok) { alert((await r.json()).error); return; }
   main();
 });
+// What a truth correction that adds a clue page rests on, drawn from the puzzle's own records (puzzle.json,
+// trace.json, transcription.xd): the clues on that page paired by number with the main set, and crops of the
+// boxes the trace recorded for them, or of the area the harvest recorded for the page. Nothing is located here:
+// a box nobody recorded is "not traced".
+const ALT = /^([AD])(\d+)\s*\^\s*([A-Za-z][\w-]*):\s*(.*?)\s*$/, CLUE = /^([AD])(\d+)\.\s+(.*?)(?:\s+~\s+(\S*))?\s*$/;
+const getj = u => fetch(u, {cache: "no-store"}).then(r => r.ok ? r.json() : null).catch(() => null);
+const gett = u => fetch(u, {cache: "no-store"}).then(r => r.ok ? r.text() : null).catch(() => null);
+async function leafImage(scan, leaf) {
+  const n = `/files/scans/${encodeURIComponent(scan)}/leaf${String(leaf).padStart(4, "0")}`;
+  const [info, im] = await Promise.all([getj(n + ".json"), new Promise((ok, no) => { const i = new Image(); i.onload = () => ok(i); i.onerror = no; i.src = n + ".jpg"; })]);
+  return {im, k: im.naturalWidth / ((info && info.width) || im.naturalWidth), W: (info && info.width) || im.naturalWidth, H: (info && info.height) || im.naturalHeight};
+}
+// region r (full-scan pixels) drawn at width w, the recorded boxes outlined in red
+function draw(pg, r, boxes, w) {
+  const s = w / (r[2] - r[0]), c = document.createElement("canvas");
+  c.width = Math.round(w); c.height = Math.round((r[3] - r[1]) * s);
+  const g = c.getContext("2d"); g.fillStyle = "#fff"; g.fillRect(0, 0, c.width, c.height);
+  g.drawImage(pg.im, r[0] * pg.k, r[1] * pg.k, (r[2] - r[0]) * pg.k, (r[3] - r[1]) * pg.k, 0, 0, c.width, c.height);
+  g.strokeStyle = "#dc2828"; g.lineWidth = 2;
+  for (const b of boxes) g.strokeRect((b[0] - r[0]) * s, (b[1] - r[1]) * s, (b[2] - b[0]) * s, (b[3] - b[1]) * s);
+  return c;
+}
+async function evidence(el, c) {
+  const [scan, leaf] = c.value, pid = c.pid, base = `/files/${encodeURIComponent(pid)}`;
+  const [pj, tr, tx] = await Promise.all([getj(`${base}/puzzle.json`), getj(`${base}/trace.json`), gett(`${base}/transcription.xd`)]);
+  const page = ((pj && pj.pages) || []).find(g => g.scan === scan && +g.leaf === +leaf);
+  const main = {}, alt = [];
+  for (const ln of (tx || "").split(/\r?\n/)) {
+    const s = ln.trim(), m = s.match(CLUE), a = s.match(ALT);
+    if (m) main[m[1] + m[2]] = {text: m[3], answer: m[4] || ""};
+    else if (a) alt.push({key: a[1] + a[2], set: a[3], text: a[4], id: `clue:${a[1]}${a[2]}^${a[3]}`});
+  }
+  const on = v => ((v && v.boxes) || []).filter(b => b.box && b.scan === scan && +b.leaf === +leaf);
+  const here = alt.filter(a => on((tr && tr.values || {})[a.id]).length);
+  const first = here.slice(0, 4), setName = (page && page.set) || (here[0] ? here[0].set + " Clues" : `clues on leaf ${leaf}`);
+  const link = `/review/puzzle/?p=${encodeURIComponent(pid)}&check=1${first[0] ? "&v=" + encodeURIComponent(first[0].id) : ""}`;
+  let html = `<div class="q">Are these the ${esc(setName)} for this puzzle? <span class="muted small">(${esc(scan)} leaf ${esc(leaf)})</span></div>`;
+  if (first.length) {
+    html += `<div class="small">How the transcription pairs them: each ${esc(first[0].set)} clue carries the number of a clue and its answer. The first ${first.length} of ${here.length} on this leaf:</div>
+      <table><tr><th>clue</th><th>Hard clue ~ answer</th><th>${esc(first[0].set)} clue</th></tr>${first.map(a => `<tr><td class="mono">${esc(a.key)}</td><td>${main[a.key] ? `${esc(main[a.key].text)} ~ <span class="mono">${esc(main[a.key].answer)}</span>` : `<span class="muted">no ${esc(a.key)} in the transcription</span>`}</td><td>${esc(a.text)}</td></tr>`).join("")}</table>
+      <div class="small muted">Left: the whole leaf with the trace's boxes for these clues. Right: those boxes. The set's heading is not traced (the trace records clues, not headings); it shows on the leaf.</div>`;
+  } else if (page) {
+    html += `<div class="small">Not read yet: the puzzle has ${tx ? "a transcription with no clues traced to this leaf" : "no transcription"}, so no clue on this page is paired by number with the Hard clues. What the harvest recorded for the page: ${esc(page.set || "a clues page")}, ${esc(page.area_from || "no area recorded")}.</div>
+      <div class="small muted">Left: the whole leaf with that area outlined. Right: the area${page.area ? "" : " (not recorded)"}.</div>`;
+  } else html += `<div class="small muted">Neither the trace nor the puzzle's pages record this leaf: not traced.</div>`;
+  html += `<div class="imgs"></div><div class="small"><a href="${esc(link)}">Open the puzzle page${first[0] ? ` at ${esc(first[0].key)} ^${esc(first[0].set)}` : ""}</a></div>`;
+  el.innerHTML = html;
+  const boxes = first.length ? first.flatMap(a => on(tr.values[a.id]).map(b => b.box)) : (page && page.area ? [page.area] : []);
+  try {
+    const pg = await leafImage(scan, leaf), imgs = el.querySelector(".imgs");
+    imgs.appendChild(draw(pg, [0, 0, pg.W, pg.H], boxes, 240));
+    if (boxes.length) {
+      const u = [Math.min(...boxes.map(b => b[0])), Math.min(...boxes.map(b => b[1])), Math.max(...boxes.map(b => b[2])), Math.max(...boxes.map(b => b[3]))];
+      const m = 12, r = [Math.max(0, u[0] - m), Math.max(0, u[1] - m), Math.min(pg.W, u[2] + m), Math.min(pg.H, u[3] + m)];
+      imgs.appendChild(draw(pg, r, boxes, Math.min(560, (r[2] - r[0]) * 1.2)));
+    }
+  } catch (e) { el.querySelector(".imgs").innerHTML = `<span class="muted small">the page image is not here</span>`; }
+}
 async function main() {
   document.getElementById("who").value ||= localStorage.getItem("blitz-count-who") || "";
   const r = await (await fetch("/api/results")).json();
@@ -84,8 +147,9 @@ async function main() {
       <table><tr>${t.columns.map(c => `<th>${esc(c)}</th>`).join("")}</tr>${t.rows.map(row => `<tr>${row.map(cell).join("")}</tr>`).join("")}</table>`).join("")}
     ${(res.lists || []).map(l => `<h3>${esc(l.title)} <span class="muted small">(${l.items.length})</span></h3>
       ${l.note ? `<div class="muted small note">${esc(l.note)}</div>` : ""}
-      <details ${l.items.length <= 12 ? "open" : ""}><summary>show</summary><ul class="items">${l.items.map(i => `<li>${i.link ? `<a href="${esc(i.link)}">${esc(i.text)}</a>` : esc(i.text)}${i.note ? ` <span class="muted">${esc(i.note)}</span>` : ""}${i.confirm ? confirmed(res, i.confirm) : ""}</li>`).join("")}</ul></details>`).join("")}
+      <details ${l.items.length <= 12 ? "open" : ""}><summary>show</summary><ul class="items">${l.items.map(i => `<li>${i.link ? `<a href="${esc(i.link)}">${esc(i.text)}</a>` : esc(i.text)}${i.note ? ` <span class="muted">${esc(i.note)}</span>` : ""}${i.confirm ? confirmed(res, i.confirm) : ""}${i.confirm && i.confirm.field === "clue_pages+" ? `<div class="ev" data-ev="${esc(JSON.stringify(i.confirm))}"><span class="muted small">…</span></div>` : ""}</li>`).join("")}</ul></details>`).join("")}
   `).join("");
+  document.querySelectorAll("[data-ev]").forEach(el => evidence(el, JSON.parse(el.dataset.ev)));
 }
 main();
 </script>
