@@ -20,6 +20,7 @@ from pathlib import Path
 
 from ..run import folder as F
 from . import pages as P
+from . import pair as PR
 from . import rules as R
 
 FORMAT = "issue-map/1"
@@ -203,6 +204,10 @@ def quote_on_page(quote: str, page: dict, ocr_lines: list[list]) -> tuple[bool, 
     return best >= 0.8, round(best, 3)
 
 
+NUMBERS_FOUND = 0.4  # of the grid's clue numbers, the share read in the areas named (OCR drops some)
+NUMBERS_VALID = 0.9  # of the numbers read there, the share that are start squares of this grid
+
+
 def check_links(entry: dict, grid: dict | None, pages: dict[str, dict], lines_of) -> list[dict]:
     """Each link of a map entry, checked against tier one's records."""
     out = []
@@ -232,14 +237,15 @@ def check_links(entry: dict, grid: dict | None, pages: dict[str, dict], lines_of
     if want is not None and (entry.get("clues") or entry.get("continuation")):
         allnums = want["A"] | want["D"]
         top = max(allnums) if allnums else 0
-        got = {n for n in seen_nums if n <= top}
+        got = seen_nums & allnums
         share = len(got) / len(allnums) if allnums else 0
-        over = sorted(n for n in seen_nums if n > top + 2)
+        valid = len(got) / len(seen_nums) if seen_nums else 0
         sets = len({(a.get("set") or "") for a in entry.get("clues") or []})
-        ok = share >= 0.4 and len(over) <= max(2, 0.1 * len(seen_nums))
-        out.append({"check": "numbers-fit", "ok": ok,
+        ok = share >= NUMBERS_FOUND and valid >= NUMBERS_VALID
+        out.append({"check": "numbers-fit", "ok": ok, "share_found": round(share, 3), "share_valid": round(valid, 3),
                     "says": f"{len(got)} of the grid's {len(allnums)} clue numbers start OCR lines in the areas named"
-                            f" ({share:.0%})" + (f"; {len(over)} numbers above its last, {top}" if over else "")
+                            f" ({share:.0%}, at least {NUMBERS_FOUND:.0%}); {len(got)} of the {len(seen_nums)} numbers read"
+                            f" are start squares of the grid ({valid:.0%}, at least {NUMBERS_VALID:.0%})"
                             + (f"; {sets} clue sets" if sets > 1 else "")})
     sol = entry.get("solution") or {}
     if sol.get("quote"):
@@ -260,6 +266,34 @@ def check_links(entry: dict, grid: dict | None, pages: dict[str, dict], lines_of
     if sol.get("page"):
         out.append({"check": "solution-page", "ok": sol["page"] in pages,
                     "says": f"{sol['page']} is a page of the issue" if sol["page"] in pages else f"{sol['page']!r} is not a page of the issue"})
+    return out
+
+
+def repeat_limit(rows: int, cols: int) -> int:
+    """The most squares a repeat may disagree on: a card laid over part of the page covers a few."""
+    return max(4, rows * cols // 12)
+
+
+def check_repeat(g: dict, t: dict, p: dict, q: dict, lines_of) -> list[dict]:
+    """A `same_as` link checked against tier one's records: the smaller grid's black squares on a window of the
+    larger (a fragment, or the part a card leaves showing, inside the whole), and the same folio where both pages
+    print one, a single number in the page bands (read there, not the folio offset, which differs leaf to leaf in one scan)."""
+    sm, lg = (g, t) if g["rows"] * g["cols"] <= t["rows"] * t["cols"] else (t, g)
+    fit = PR.fit_grid(PR.blacks(sm["cells"]), PR.blacks(lg["cells"]))
+    lim = repeat_limit(sm["rows"], sm["cols"])
+    out = [{"check": "repeat-pattern", "ok": fit is not None and fit[0] <= lim,
+            "says": (f"the {sm['rows']}x{sm['cols']} grid does not fit inside the {lg['rows']}x{lg['cols']}" if fit is None else
+                     f"the {sm['rows']}x{sm['cols']} grid's black squares on the {lg['rows']}x{lg['cols']}'s: {fit[0]} differ"
+                     f" (at most {lim})")}]
+    fa = P.folio_votes({"lines": lines_of(p), "size": p["size"]})
+    fb = P.folio_votes({"lines": lines_of(q), "size": q["size"]})
+    if p["id"] == q["id"]:
+        out.append({"check": "repeat-folio", "ok": True, "says": "the same page"})
+    elif len(fa) == 1 and len(fb) == 1:  # one number alone in the bands of each: a folio read
+        out.append({"check": "repeat-folio", "ok": fa == fb, "says": f"folios printed {min(fa)} and {min(fb)}"})
+    else:  # none, or several (an answer page's key numbers sit in the bands too)
+        out.append({"check": "repeat-folio", "ok": None,
+                    "says": f"a folio not read on both pages (numbers in the bands: {sorted(fa)}, {sorted(fb)}): not checked"})
     return out
 
 
@@ -312,7 +346,12 @@ def collect(rules: dict, issue: str, repo: Path, task_dir: Path, scans_dir: Path
     for e in entries:
         p, g = grids[e["grid"]]
         e = {**e, "_page": p["id"]}
-        e["checks"] = [] if e.get("same_as") else check_links(e, g, pages, lines_of)
+        if e.get("same_as"):
+            q, t = grids[e["same_as"]]
+            e["checks"] = check_repeat(g, t, p, q, lines_of)
+            e["repeat_ok"] = all(c["ok"] is not False for c in e["checks"])
+        else:
+            e["checks"] = check_links(e, g, pages, lines_of)
         e.pop("_page")
         e["page"] = p["id"]
         out_entries.append(e)
@@ -326,17 +365,23 @@ def collect(rules: dict, issue: str, repo: Path, task_dir: Path, scans_dir: Path
         else:  # any other puzzle without a grid: the finder missed it, a person looks
             doubts.append({"page": x.get("page", ""), "what": "grid missed",
                            "why": f"the model listed a {x.get('kind')} with no grid: {x.get('title', '')} {x.get('notes', '')}".strip()})
+    for e in out_entries:  # a repeat whose check fails is counted as its own grid, and a person looks
+        if e.get("same_as") and not e["repeat_ok"]:
+            doubts.append({"page": e["page"], "what": "repeat unchecked",
+                           "why": f"{e['grid']} same_as {e['same_as']}: "
+                                  + "; ".join(c["says"] for c in e["checks"] if c["ok"] is False)})
     for d in doubts:
-        if d.get("what") not in ("grid missed", "page not given"):
+        if d.get("what") not in ("grid missed", "page not given", "repeat unchecked"):
             d["what"] = d.get("what") or "other"
-    failed = sum(1 for e in out_entries + gridless for c in e["checks"] if not c["ok"])
+    failed = sum(1 for e in out_entries + gridless for c in e["checks"] if c["ok"] is False)
     rec = {"format": FORMAT, "issue": issue, "publication": rules["publication"], "made": F.now(), "tool": F.TOOL,
            "rules": meta["rules"], "model": model, "tokens": tokens, "seconds": seconds,
            "inputs": {"pages.json": meta["pages_json"]}, "shown": meta["shown"],
            "grids": out_entries, "gridless": gridless, "doubts": doubts, "notes": got.get("notes", ""),
            "counts": {"grids": len(out_entries), "gridless": len(gridless), "doubts": len(doubts),
                       "links": sum(len(e["checks"]) for e in out_entries + gridless), "links_failed": failed,
-                      "repeats": sum(1 for e in out_entries if e.get("same_as")),
+                      "repeats": sum(1 for e in out_entries if e.get("same_as") and e["repeat_ok"]),
+                      "repeats_refused": sum(1 for e in out_entries if e.get("same_as") and not e["repeat_ok"]),
                       "by_kind": {k: sum(1 for e in out_entries if e["kind"] == k) for k in R.KINDS if
                                   any(e["kind"] == k for e in out_entries)}}}
     F.save(idir, "map.json", rec)

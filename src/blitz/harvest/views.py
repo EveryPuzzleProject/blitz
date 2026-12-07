@@ -18,6 +18,14 @@ from pathlib import Path
 from ..run import folder as F
 
 MARKS = "marks.jsonl"
+DECISIONS = "decisions.jsonl"  # confirmations: issues/<issue>/ (outs and not-puzzles), harvest/ (truth corrections)
+
+
+def all_issues(repo: Path) -> list[str]:
+    """Every issue the harvest has counted (count.json), and the issues to count."""
+    d = Path(repo) / "issues"
+    have = sorted(p.parent.name for p in d.glob("*/count.json")) if d.exists() else []
+    return sorted(set(have) | set(count_issues(repo)))
 
 
 def count_issues(repo: Path) -> list[str]:
@@ -66,6 +74,78 @@ def add_mark(repo: Path, issue: str, row: dict) -> dict:
     return {"added": len(out)}
 
 
+def _now() -> str:
+    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def decisions(repo: Path, issue: str | None = None) -> list[dict]:
+    f = Path(repo) / ("issues/" + issue if issue else "harvest") / DECISIONS
+    if not f.exists():
+        return []
+    return [json.loads(l) for l in f.read_text(encoding="utf-8").splitlines() if l.strip()]
+
+
+def exclusions(repo: Path, issue: str) -> list[dict]:
+    """What count.json leaves out of the count: puzzles out of scope (by the publication's scope rule) and grids
+    the map called no puzzle. Each with its page, its grid's box, the map's kind and the reason, and whether a
+    person has confirmed it (a decision naming this item with this kind). Until confirmed, each is a doubt."""
+    idir = Path(repo) / "issues" / issue
+    pg, ct = F.load(idir, "pages.json"), F.load(idir, "count.json")
+    if pg is None or ct is None:
+        return []
+    pages = {p["id"]: p for p in pg["pages"]}
+    boxes = {g["id"]: g["box"] for p in pg["pages"] for g in p["grids"]}
+    done = {(i["id"], i["kind"]) for d in decisions(repo, issue) if d.get("what") == "exclusions confirmed" for i in d["items"]}
+    out = []
+    for z in ct.get("puzzles", []):
+        if z["state"] == "out":
+            out.append({"id": z["pid"], "kind": z["kind"], "why": z.get("scope_why") or "out of scope", "title": z.get("title", ""),
+                        "notes": z.get("notes", ""), "page": z["page"], "box": boxes.get(z["grid"]), "as": "out of scope"})
+    for z in ct.get("not_puzzles", []):
+        out.append({"id": z["id"], "kind": z["kind"], "why": "the map called this grid no puzzle", "title": "",
+                    "notes": z.get("notes", ""), "page": z["page"], "box": z.get("box"), "as": "not a puzzle"})
+    for x in out:
+        p = pages.get(x["page"]) or {}
+        x.update(scan=p.get("scan"), leaf=p.get("leaf"), folio=p.get("folio"), confirmed=(x["id"], x["kind"]) in done)
+    return out
+
+
+def confirm_exclusions(repo: Path, issue: str, row: dict) -> dict:
+    """Record that a person looked at an issue's outs and not-puzzles and agrees: one decision naming each item
+    and the kind it was left out as (a later map that changes the kind needs confirming again)."""
+    if not (row.get("by") or "").strip():
+        raise ValueError("a confirmation needs a name (by)")
+    have = {(x["id"], x["kind"]) for x in exclusions(repo, issue)}
+    items = [{"id": i.get("id"), "kind": i.get("kind")} for i in row.get("items") or []]
+    if not items or any((i["id"], i["kind"]) not in have for i in items):
+        raise ValueError("confirm only items count.json leaves out, with the kind it gives them")
+    rec = {"at": _now(), "issue": issue, "what": "exclusions confirmed", "items": items, "by": row["by"].strip(),
+           "source": "the count page (blitz puzzle serve --harvest), outs and not-puzzles",
+           "count_json": F.text_sha(Path(repo) / "issues" / issue / "count.json")}
+    _append(Path(repo) / "issues" / issue / DECISIONS, rec)
+    return {"added": len(items)}
+
+
+def confirm_correction(repo: Path, row: dict) -> dict:
+    """Record that a person checked a truth correction on the puzzle's proof page (harvest/decisions.jsonl)."""
+    if not (row.get("by") or "").strip():
+        raise ValueError("a confirmation needs a name (by)")
+    if not row.get("pid") or not row.get("field"):
+        raise ValueError("a correction is named by pid and field")
+    rec = {"at": _now(), "what": "truth correction confirmed", "pid": row["pid"], "field": row["field"],
+           "value": row.get("value"), "by": row["by"].strip(), "agree": bool(row.get("agree", True)),
+           "source": "the results page (blitz puzzle serve --harvest), after the puzzle's proof page",
+           **({"note": row["note"]} if row.get("note") else {})}
+    _append(Path(repo) / "harvest" / DECISIONS, rec)
+    return {"added": 1}
+
+
+def _append(f: Path, rec: dict) -> None:
+    f.parent.mkdir(parents=True, exist_ok=True)
+    with f.open("a", encoding="utf-8", newline="\n") as fh:
+        fh.write(json.dumps(rec, ensure_ascii=False) + "\n")
+
+
 def count_data(repo: Path, issue: str) -> dict:
     idir = Path(repo) / "issues" / issue
     pg, ct = F.load(idir, "pages.json"), F.load(idir, "count.json")
@@ -85,7 +165,10 @@ def count_data(repo: Path, issue: str) -> dict:
                                 for g in p["grids"]],
                       "harvest": found.get(p["id"], []),
                       "census": [c for c in old.get("candidates", []) if c.get("leaf") == p["leaf"] and c.get("scan") == p["scan"]]})
-    return {"issue": issue, "scan": pg["scans"][0]["scan"], "pages": pages, "marks": latest_marks(marks(repo, issue)),
+    mk = latest_marks(marks(repo, issue))
+    return {"issue": issue, "scan": pg["scans"][0]["scan"], "pages": pages, "marks": mk,
+            "to_count": issue in count_issues(repo), "fully_marked": bool(pages) and all(p["id"] in mk for p in pages),
+            "exclusions": exclusions(repo, issue),
             "census_from": old.get("from"), "count_made": (ct or {}).get("made")}
 
 
@@ -102,10 +185,30 @@ def thumb(cache: Path, scan: str, leaf: int, width: int = 360) -> bytes | None:
     return b.getvalue()
 
 
+def crop(cache: Path, scan: str, leaf: int, box: list[int], width: int = 260) -> bytes | None:
+    """A grid's box on its page (the box the grid finder recorded in pages.json), with a little margin."""
+    from PIL import Image
+    f = Path(cache) / scan / f"leaf{leaf:04d}.jpg"
+    if not f.exists():
+        return None
+    im = Image.open(f).convert("RGB")
+    x0, y0, x1, y1 = box
+    m = max(8, (x1 - x0) // 20)
+    im = im.crop((max(0, x0 - m), max(0, y0 - m), min(im.width, x1 + m), min(im.height, y1 + m)))
+    if im.width > width:
+        im = im.resize((width, max(1, round(im.height * width / im.width))), Image.LANCZOS)
+    b = io.BytesIO()
+    im.save(b, "JPEG", quality=82)
+    return b.getvalue()
+
+
 def results(repos: list[Path]) -> dict:
+    """Each repo's results.json, and the confirmations recorded since (drawn beside the items they name)."""
     out = []
     for r in repos:
         f = Path(r) / "harvest" / "results.json"
         if f.exists():
-            out.append(json.loads(f.read_text(encoding="utf-8")))
+            res = json.loads(f.read_text(encoding="utf-8"))
+            res["decisions"] = decisions(Path(r))
+            out.append(res)
     return {"results": out}

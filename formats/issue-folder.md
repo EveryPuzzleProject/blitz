@@ -21,7 +21,10 @@ the repo's `pipeline/` (xword-ocr `stages.py`), so nothing here is recomputed to
 Each step reruns only when its inputs changed: `scan` skips a scan whose page scan exists (and the stages under
 it reuse their records); `pages` stands while the page scans' hashes are the same; `map-task` while pages.json
 and the map rules are; `map-collect` refuses a map made from another pages.json; `count` leaves a folder alone
-when it was written from the same pages.json and map.json, and never touches a folder a later step has worked on.
+when it was written from the same pages.json and map.json, and never touches a folder a later step has worked on;
+`pair` writes nothing when every window issue's count.json and pages.json, the rules and the pins hash the same as
+the pairing.json it made before (`inputs`), and leaves a puzzle.json alone (no write, no log line) when its
+pairing comes out the same.
 
 ## Rules: `rules/harvest.json` (harvest-rules/1)
 
@@ -47,6 +50,9 @@ What holds for the publication as a rule (`src/blitz/harvest/rules.py`):
 - `count_issues`: the issues a person counts on the count page.
 - `rules/pins.tsv` (optional): pairings a person settled (`issue, leaf, key_issue, key_source, key_scan, key_leaf,
   key_box, by, note`; `key_leaf` -1: no key was printed). `pair` keeps them unless `--no-pins` (a blind measure).
+  design/rethink.md §2b names a pages.tsv `answers` column for these; they live here instead, because a pin is a
+  person's decision (who, why) about a puzzle and its key, which may be in another issue, while pages.tsv describes
+  one source's pages, and not every publication has one (archive.org scans).
 
 ## pages.json (issue-pages/2): tier one, by code
 
@@ -73,7 +79,8 @@ empty grid's neighbours make relevant), kept as written, with: `model`, `tokens`
 (pages.json's hash), `shown` (each page image's scale and source hash). `grids`: one entry per grid listed (the
 other scan's duplicates are not listed); collect **refuses** a map that leaves a listed grid out, lists one twice,
 or names a grid that is not listed (the model may not add a grid). Each entry: `grid`, `page`, `kind` (`crossword`,
-`cryptic`, `variety`, `answer grid`, `advertisement`, `other`), `title`, `clues` and `continuation`
+`cryptic`, `variety`, `answer grid`, `advertisement`, `other`), `same_as` (map rules v2: this grid is a repeat of
+another listed grid, the same printed page photographed twice or a fragment of it), `title`, `clues` and `continuation`
 (`[{page, blocks, set}]`), `solution` (`{quote, page, where}`), `answers` (an answer grid's printed heading), `notes`,
 and `checks`, each `{check, ok, says}`:
 
@@ -81,24 +88,36 @@ and `checks`, each `{check, ok, says}`:
 - `clues-text`, `continuation-text`: at least two of the blocks' OCR lines start with a clue number, and a
   quarter of them do or one is an ACROSS/DOWN heading;
 - `numbers-fit`: at least 40% of the grid's clue numbers (standard numbering of its black squares) start OCR lines
-  in the blocks named, and few numbers above its last;
+  in the blocks named (`share_found`), and at least 90% of the numbers read there are start squares of this grid
+  (`share_valid`): a lower share is a failed check, so a doubt;
 - `solution-quote`: the quote is in the OCR of the grid's page or a clue page (normalised, or 0.8 similar);
 - `solution-page`: the page named is a page of the issue.
 
+A `same_as` entry gets these checks instead, and `repeat_ok` (no check false):
+- `repeat-pattern`: the smaller grid's black squares fit a window of the larger one's (a fragment inside the whole)
+  with at most `max(4, squares/12)` differing (a card laid over part of the page covers a few);
+- `repeat-folio`: the folios printed on both pages are the same, where each page has one number alone in its top or
+  bottom band (otherwise not read, `ok` null, not checked; pages.json's folio is not used, since it comes from an
+  offset and differs leaf to leaf in one scan).
+A repeat that fails is counted as its own grid (count ignores its `same_as`), with a `repeat unchecked` doubt.
+
 `gridless`: puzzles printed with no grid; only `diagramless` is kept (counted, `held: shape`); any other gridless
-puzzle becomes a `doubts` entry. `doubts`: `{page, what, why}`, `what` `grid missed` or `page not given`: each goes
+puzzle becomes a `doubts` entry. `doubts`: `{page, what, why}`, `what` `grid missed`, `page not given` or `repeat unchecked`: each goes
 to a person. `counts`.
 
 ## count.json (issue-count/1)
 
 `puzzles`: every puzzle the issue printed, once: `pid`, `kind`, `in_scope`, `scope_why`, `title`, `grid`, `page`,
 `twins` (the same grid in the other scan), `size`, `state`, `held`, `doubts` (failed checks), `solution_pointer`,
-`notes`, `kept` (when a folder already existed). `answer_grids` (with their printed heading; a map repeat of a key stays one, with `same_as`, since the finder may find one copy whole and the other in pieces, and pair takes the best fitting copy of each key), `not_puzzles`
+`notes`, `kept` (when a folder already existed; a puzzle the map repeats but whose repeat failed its check
+has the doubt `repeat unchecked`). `answer_grids` (with their printed heading; a map repeat of a key stays one, with `same_as`, since the finder may find one copy whole and the other in pieces, and pair takes the best fitting copy of each key), `not_puzzles`
 (advertisements and other), `doubts` (from the map), `counts` (`printed`, `by_kind`, `in_scope`, `by_state`).
 
 ## pairing.json (issue-pairing/1)
 
-Written once every issue in each puzzle's window is counted. Per puzzle: `rule` (the era's `where`), `window`,
+Written once every issue in each puzzle's window is counted. `pins`: the hash of rules/pins.tsv, `none` when there
+is none, or `not used (--no-pins)`. `inputs`: the hashes of every window issue's count.json and pages.json, the
+rules and the pins (run once: an unchanged set is not paired again). Per puzzle: `rule` (the era's `where`), `window`,
 `candidates` (each: `issue`, `page`, `scan`, `leaf`, `box`, `by` `grid finder` or `key finder pattern fit`,
 `key`, `mismatches`, `relation`, `pointer` (the page the issue's own pointer names, or a key headed with the
 puzzle's folio), `title_match`, `rank` = [era, issue distance, pointer, title, mismatches]), `decision`:
@@ -112,7 +131,18 @@ white squares lettered); the puzzle's own empty grid is never one.
 One line per mark, only appended to: `at`, `issue`, `page` (a main-scan page id), `crosswords` (0-20, or null:
 not sure), `by`, `source` (the count page; "for every page not yet marked" for the bulk mark), `note`. The latest
 mark on a page stands. A crossword counts on the page its grid is printed on (a diagramless on its clues' page);
-one spanning two pages counts on the left.
+one spanning two pages counts on the left. On an issue to count, the count page hides what the harvest found
+(its tags and boxes) until every page is marked, so the count is the person's own; the census tags show.
+
+## decisions.jsonl (confirmations)
+
+Only appended to, each line with `at`, `what`, `by`, `source`:
+- `issues/<issue>/decisions.jsonl`, `what` `exclusions confirmed`: a person looked at the issue's outs (puzzles
+  the scope rule leaves out) and not-puzzles on the count page, with their crops, kinds and reasons, and agrees;
+  `items` `[{id, kind}]`, `count_json` (its hash). An item counts as confirmed only with the kind it has now;
+  until then it is a doubt.
+- `harvest/decisions.jsonl`, `what` `truth correction confirmed`: a person checked a scoring truth correction
+  (`pid`, `field`, `value`) on the puzzle's proof page and agrees (`agree` true) or not, on the results page.
 
 ## In the puzzle folder
 

@@ -9,13 +9,22 @@ published, nothing was written to the live database, and gxd was not touched.**
 
 | Stop condition | GAMES 1980-82 (20 issues) | Collegian (100 dates) | Met? |
 |---|---|---|---|
-| Under 95% of puzzles found | 118 of 119 old puzzles (99.2%) | 95 of 98 crossword pages (96.9%); old finder 47 | no |
-| Wrong clue page on more than 2% | 0 of 74 (0.0%), after 2 corrections to the old links | not measured (clues beside the grid) | no |
+| Under 95% of puzzles found (recall of what was printed) | **not measured**: waits for the owner's marks on the four count issues (1980-01, 1980-11, 1982-01, 1982-09) | 95 of 98 crossword pages (96.9%); old finder 47 | GAMES: not measured; Collegian: no |
+| Wrong clue page on more than 2% | 1 of 78 (1.3%) with the 2 truth corrections; **3 of 78 (3.8%) without them** | not measured (clues beside the grid) | **waits**: not met only if a person confirms the 2 corrections |
 | Fewer Collegian keys right than the old matcher | n/a | **58 vs 61** (+2 where the readers choose and the right key is offered) | **yes** |
+
+Not a stop condition, kept apart: **agreement with the old run**, 118 of the old run's 119 GAMES puzzles found
+(99.2%). The old run is not a count of what was printed, so this is not recall.
 
 **The Collegian stop condition is met: the harvest pairs 58 keys right; the old matcher paired 61.** It also makes 3
 pairings on dates the owner's truth says printed no key, where the old matcher made none (but see "disputed" below).
 Per the brief, nothing was tuned after this score. The diagnosis follows, so the next slice knows what to fix.
+
+The Collegian truth includes keys the old matcher found and the owner accepted, so it favours the old matcher: 58
+against 61 is a conservative comparison. Collegian pairing was not re-run or re-scored after the review. Its maps
+were also not re-collected under the new repeat check, so its few `same_as` links (such as the 1980-04-16 spread)
+are still the map's word: count.py takes a `same_as` whose check never ran as the map gives it, and only refuses
+one whose check failed.
 
 ### Why the Collegian keys fall short (diagnosis, not fixed)
 
@@ -56,23 +65,50 @@ The other misses:
 
 ## GAMES 1980-82
 
-Scored against the state after xword-ocr #88, with known wrong links corrected first
-(`design/rethink-slice3/games-truth-corrections.tsv`). Both corrections are Easier Clues sets the old run never
-linked: 1981-01 L048 and 1981-07 L044, the second confirmed from the OCR heading on folio 42.
+Scored against the old run's links after xword-ocr #88, before and after two truth corrections
+(`design/rethink-slice3/games-truth-corrections.tsv`): Easier Clues sets the old run never linked, 1981-01 L048 and
+1981-07 L044. Neither is confirmed by a person yet. The results page lists each with a link to its proof page and
+Confirm / Wrong buttons; a decision goes to the games repo's `harvest/decisions.jsonl` with who and when. Until both
+are confirmed the clue-page verdict waits.
 
-- **Found:** 118 of 119. The one miss, 1982-11 L114, is a 4x4 the old run held; the map calls it an advertisement.
-- **Clue pages:** 0 of 74 differ.
-- **Solutions:** 65 of 71 in-scope puzzles have the same page, plus 4 left for the readers to choose (the right key
-  among the offers), 0 wrong and 2 none:
-  - 1982-09 Gridlock: no fit on the named page.
-  - 1982-10 Kiddie Lit: the finder found its key in three pieces, 15x14, 7x15 and 9x15.
-  - Six old solutions belong to puzzles out of scope (warm-up cryptics, Cross Sets, Triple Cross); pairing does
-    not pair those.
-- **11 puzzles in scope that the old run did not have**: Picturegram, Secret Message, World's Most Ornery 1980-09,
-  Complementary Copies, Mirror Mirror, Amazement and others. They are listed on the results page.
+Re-scored after the review fixes (same-as checks, numbers-fit at 90%, run-once pairing):
+
+- **Recall:** not measured. The count page hides the harvest's finds on the four count issues until every page is
+  marked, so the marks are the owner's own; recall is computed from them once all four are marked.
+- **Agreement with the old run:** 118 of 119 found. The one miss, 1982-11 L114, is a 4x4 the old run held; the map
+  calls it an advertisement.
+- **Clue pages:** 1 of 78 differ with the corrections, 3 of 78 without. The one left is 1982-11 L040 "On the
+  Rise": the old run linked a continuation on folio 65; the map links only folio 31.
+- **Solutions: 59 of 65 the same page, in-sample**, plus 4 for the readers to choose, 0 wrong, 2 none (1982-09
+  Gridlock: no fit on the named page; 1982-10 L030b Kiddie Lit: its key found in three pieces). This is in-sample:
+  `pattern_fit: "named"` was chosen after the first, blind run, which had **48 of 71** (on the earlier basis that
+  included the six folders below). There are no held-out issues, so nothing is scored as held out.
+- **The six slice 1-2 folders** (1980-11 L045, 1981-01 L030 and L048, 1981-11 L020, 1982-05 L044, 1982-11 L040):
+  count leaves folders a later step has worked on as they are, so the first scoring read their old pages. Now their
+  clue pages are scored on the map's own links (count's output for them, not written), and their solutions are left
+  out (pairing does not pair a folder already worked on). That is why the totals are 78 and 65, not 74 and 71.
+- **12 puzzles in scope that the old run did not have**: Picturegram, Secret Message, World's Most Ornery 1980-09
+  and 1982-10, both Complementary Copies grids, Mirror Mirror, Amazement and others. Listed on the results page.
+- **344 outs and not-puzzles** (variety puzzles out of scope, advertisements, other grids) are listed per issue on
+  the count page, each with a crop of its grid, the map's kind and the reason, and one Confirm button that records
+  who and when in `issues/<issue>/decisions.jsonl`. **All 344 are doubts until confirmed.**
 
 Changes the run needed:
 
+- **Every `same_as` is checked by code** (map-collect, since the review). The smaller grid's black squares must fit
+  a window of the larger one with at most `max(4, squares/12)` differing, and where each page prints one folio,
+  the folios must agree. Of 151 GAMES repeats, **137 pass and 14 fail**; a failing one is counted as its own grid
+  with a `repeat unchecked` doubt. Among the 14: the two Complementary Copies grids in 1980-11 (59 squares differ:
+  two puzzles, now both counted); a 14x37 variety in 1982-01 (429 differ); the three pieces of the 1982-10 Kiddie
+  Lit key, which don't fit inside the 15x14 piece; and nine small out-of-scope grids. Earlier the map's word was
+  taken.
+- **numbers-fit tightened:** at least 90% of the clue numbers read in the linked blocks must be start squares of the
+  grid (both shares recorded). It now fails on two in-scope crosswords, 1982-01 L002 (31 of 71) and 1982-09 L034
+  "A Puzzler's Crossword" (48 of 96), which stay `counted` with the doubt.
+- **Pairing runs once:** pairing.json records the hashes of every window issue's count.json and pages.json, the
+  rules and the pins (`pins: none` when there is no pins file), and is not written again when they are the same; a
+  puzzle.json whose pairing comes out the same is not rewritten and gets no log line. A second run over GAMES wrote
+  nothing.
 - **Map rules v2 (`same_as`).**
   - GAMES scans photograph some pages twice, once with a subscription card laid over them, and the second scan
     repeats the whole issue.
@@ -90,7 +126,7 @@ Changes the run needed:
     after 20 minutes, so it was stopped.
   - GAMES keys are ruled grids the finder sees, so the fit now runs only on the page the puzzle points to (the
     "Answer Drawer, page N" quote). That still catches 25x25 keys the finder splits into pieces. GAMES solutions went
-    from 48 to 65 right.
+    from 48 to 65 of 71 right (in-sample: the setting was chosen after seeing the 48).
 
 ## Cost per tier
 
@@ -152,7 +188,7 @@ repo's `harvest/results.json` and on the results page.
 ## What works, and what doesn't
 
 **Works:**
-- Finding pages, on both publications, including 11 GAMES puzzles the old run lacked.
+- Finding pages, on both publications, including 12 GAMES puzzles the old run lacked.
 - GAMES clue links.
 - GAMES pairing, once repeats are expressed.
 - The two-tier split, with code checks on every link the model makes.
@@ -161,7 +197,8 @@ repo's `harvest/results.json` and on the results page.
 
 **Doesn't, yet:**
 - Collegian 1980-81 keys (above).
-- Recall of what was printed: "not counted yet" until someone marks pages on the count page.
+- Recall of what was printed: not measured until the four count issues are marked on the count page.
+- Confirming the 344 outs and not-puzzles, and the 2 truth corrections.
 - Collegian clue blocks.
 - Folios on scans with inserts.
 
@@ -175,7 +212,9 @@ uv run blitz puzzle serve ~/Projects/games-rethink-slice3/puzzles --harvest ~/Pr
 
 - `http://127.0.0.1:8765/review/count/?pub=games&issue=1980-01-01` is the contact sheet for an issue, census
   candidates first (1980-01, 1980-11, 1982-01 and 1982-09 have them). Each mark is a decision with who made it and
-  when, appended to `issues/<issue>/marks.jsonl`.
+  when, appended to `issues/<issue>/marks.jsonl`. On these four the harvest's tags and boxes stay hidden until every
+  page is marked. Every issue (not only the four) has "Left out of the count" below the sheet: the outs and
+  not-puzzles with their crops, and the Confirm button.
 - `/review/results/?pub=games` (or `collegian`) is the scores, stop conditions, cost table, and every miss, each
   linked to its puzzle page or count sheet.
 

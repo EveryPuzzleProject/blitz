@@ -193,8 +193,11 @@ def pair(rules: dict, repo: Path, issues: list[str], xword_ocr: Path, cache: Pat
                                                                                       for row in blacks(g["cells"])],
                          "min_pitch": lo, "max_pitch": hi})
     fits = run_fits(jobs, rules, xword_ocr, cache, folder) if not dry else {}
+    pins_file = Path(rules["_repo"]) / "rules" / "pins.tsv"
+    pins_rec = (F.text_sha(pins_file) if pins_file.exists() else "none") if use_pins else "not used (--no-pins)"
+    rules_file = Path(rules["_repo"]) / "rules" / "harvest.json"
     out: dict[str, dict] = {i: {"format": FORMAT, "version": VERSION, "issue": i, "made": F.now(), "tool": F.TOOL,
-                                "pins_used": use_pins, "puzzles": []} for i in issues}
+                                "pins": pins_rec, "puzzles": []} for i in issues}
     claims: dict[str, list] = {}
     for w in work:
         z, g, i, rule = w["z"], w["grid"], w["issue"], w["rule"]
@@ -286,7 +289,15 @@ def pair(rules: dict, repo: Path, issues: list[str], xword_ocr: Path, cache: Pat
     for i in issues:
         out[i]["counts"] = {d: sum(1 for r in out[i]["puzzles"] if r.get("decision") == d)
                             for d in ("paired", "pinned", "choose", "none")}
-        out[i]["inputs"] = {w: F.text_sha(repo / "issues" / w / "count.json") for w in sorted({x for r in out[i]["puzzles"] for x in r["window"]})}
+        win = sorted({x for r in out[i]["puzzles"] for x in r["window"]} | {i})
+        # what this pairing was made from: every window issue's count and pages, the rules, the pins
+        out[i]["inputs"] = {**{f"{w}/count.json": F.text_sha(repo / "issues" / w / "count.json") for w in win},
+                            **{f"{w}/pages.json": F.text_sha(repo / "issues" / w / "pages.json") for w in win},
+                            "rules/harvest.json": F.text_sha(rules_file), "rules/pins.tsv": pins_rec}
+        old = F.load(repo / "issues" / i, "pairing.json")
+        if old is not None and old.get("version") == VERSION and old.get("inputs") == out[i]["inputs"]:
+            out[i]["kept"] = "made before from the same inputs: not written again"
+            continue  # run once: nothing it was made from changed
         if not dry:
             F.save(repo / "issues" / i, "pairing.json", out[i])
             apply(repo, out[i])
@@ -346,6 +357,11 @@ def apply(repo: Path, pairing: dict) -> None:
             lb.pop("held")
         p["pages"] = pages
         lb["pairing"] = {"version": VERSION, "decision": dec, "pairing_json": "issues/" + pairing["issue"] + "/pairing.json"}
+        if not held:
+            lb.pop("held", None)
+        before = F.load(d, "puzzle.json")
+        if before is not None and before.get("pages") == pages and before.get("state") == state and before.get("located_by") == lb:
+            continue  # the same pairing as before: no write, no log line
         p.setdefault("log", []).append({"at": F.now(), "step": "pair", "tool": F.TOOL, "says": says,
                                         **({"state": state} if state != was else {})})
         p["state"] = state

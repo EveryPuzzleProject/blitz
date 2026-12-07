@@ -129,3 +129,49 @@ def test_marks(tmp_path: Path):
     with pytest.raises(ValueError):
         V.add_mark(repo, "1999-01-01", {"page": "s0-L001", "crosswords": 1, "by": "x"})
 
+
+
+def test_same_as_is_checked():
+    """A repeat must be the same printed grid: two different crosswords joined by `same_as` fail the check."""
+    a = {"id": "s0-L010-g1", "rows": 5, "cols": 5, "cells": ["..#..", ".....", "#...#", ".....", "..#.."]}
+    frag = {"id": "s1-L010-g1", "rows": 3, "cols": 5, "cells": ["..#..", ".....", "#...#"]}
+    other = {"id": "s0-L030-g1", "rows": 5, "cols": 5, "cells": ["#...#", "..#..", ".#.#.", "..#..", "#...#"]}
+    pa = {"id": "s0-L010", "size": [1000, 1000]}
+    pb = {"id": "s1-L010", "size": [1000, 1000]}
+    pc = {"id": "s0-L030", "size": [1000, 1000]}
+    lines = {"s0-L010": [line("12", 500, 980)], "s1-L010": [line("12", 500, 980)], "s0-L030": [line("31", 500, 980)]}
+    ok = M.check_repeat(frag, a, pb, pa, lambda p: lines[p["id"]])
+    assert all(c["ok"] for c in ok)  # a fragment inside the whole, the same folio
+    bad = M.check_repeat(other, a, pc, pa, lambda p: lines[p["id"]])
+    by = {c["check"]: c for c in bad}
+    assert by["repeat-pattern"]["ok"] is False and by["repeat-folio"]["ok"] is False
+    unread = M.check_repeat(frag, a, pb, pa, lambda p: [])
+    assert {c["check"]: c["ok"] for c in unread}["repeat-folio"] is None  # not read: not checked, not failed
+
+
+def test_exclusions_are_doubts_until_confirmed(tmp_path: Path):
+    """Outs and not-puzzles are listed with kind and reason; a confirmation names each with its kind."""
+    (tmp_path / "rules").mkdir()
+    (tmp_path / "rules" / "harvest.json").write_text(json.dumps(RULES), encoding="utf-8")
+    idir = tmp_path / "issues" / "1980-03-01"
+    idir.mkdir(parents=True)
+    g = {"id": "s0-L010-g1", "box": [10, 10, 100, 100]}
+    (idir / "pages.json").write_text(json.dumps({"pages": [{"id": "s0-L010", "s": 0, "scan": "x", "leaf": 10, "folio": 9,
+                                                             "grids": [g]}]}), encoding="utf-8")
+    (idir / "count.json").write_text(json.dumps({
+        "puzzles": [{"pid": "games1980-03-01-L010", "kind": "variety", "state": "out", "scope_why": "not a crossword",
+                     "page": "s0-L010", "grid": "s0-L010-g1", "title": "Maze"}],
+        "not_puzzles": [{"id": "s0-L010-g2", "page": "s0-L010", "kind": "advertisement", "box": [0, 0, 5, 5]}]}), encoding="utf-8")
+    ex = V.exclusions(tmp_path, "1980-03-01")
+    assert [(x["id"], x["kind"], x["confirmed"]) for x in ex] == [("games1980-03-01-L010", "variety", False),
+                                                                  ("s0-L010-g2", "advertisement", False)]
+    with pytest.raises(ValueError):  # a kind the count does not give
+        V.confirm_exclusions(tmp_path, "1980-03-01", {"by": "a", "items": [{"id": "s0-L010-g2", "kind": "other"}]})
+    with pytest.raises(ValueError):  # no name
+        V.confirm_exclusions(tmp_path, "1980-03-01", {"items": [{"id": "s0-L010-g2", "kind": "advertisement"}]})
+    V.confirm_exclusions(tmp_path, "1980-03-01", {"by": "a", "items": [{"id": "s0-L010-g2", "kind": "advertisement"}]})
+    assert [x["confirmed"] for x in V.exclusions(tmp_path, "1980-03-01")] == [False, True]
+    d = V.decisions(tmp_path, "1980-03-01")[0]
+    assert d["by"] == "a" and d["at"] and d["source"] and d["what"] == "exclusions confirmed"
+    V.confirm_correction(tmp_path, {"by": "b", "pid": "p1", "field": "clue_pages+", "value": ["s", 1]})
+    assert V.decisions(tmp_path)[0]["agree"] is True

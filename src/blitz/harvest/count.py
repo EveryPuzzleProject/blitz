@@ -56,24 +56,29 @@ def build(rules: dict, issue: str, repo: Path) -> tuple[dict, list[dict]]:
     twins: dict[str, list[str]] = {}
     for a, b in pg.get("duplicates", []):
         twins.setdefault(b, []).append(a)
+    def repeat(e: dict) -> str | None:
+        """The grid this one repeats, when map-collect's check passed (a map collected before the check: as the map
+        says). A repeat that fails its check is counted as its own grid, with a doubt."""
+        return e.get("same_as") if e.get("same_as") and e.get("repeat_ok") is not False else None
+
     for e in mp["grids"]:  # the map's repeats: the same printed page photographed twice in one scan
-        if e.get("same_as"):
+        if repeat(e):
             twins.setdefault(e["same_as"], []).append(e["grid"])
     blocks_how = pg["version"]
     puzzles, answer_grids, not_puzzles = [], [], []
     by_grid = {e["grid"]: e for e in mp["grids"]}
     for e in mp["grids"]:
         p, g = grids[e["grid"]]
-        if e["kind"] == "answer grid" or (e.get("same_as") and by_grid[e["same_as"]]["kind"] == "answer grid"):
+        if e["kind"] == "answer grid" or (repeat(e) and by_grid[e["same_as"]]["kind"] == "answer grid"):
             # a repeat of a key stays a key: the finder may have found one copy whole and the other in pieces
             # (pair takes the best fitting copy of each key)
-            t = by_grid[e["same_as"]] if e.get("same_as") else e
+            t = by_grid[e["same_as"]] if repeat(e) else e
             answer_grids.append({"id": g["id"], "page": p["id"], "scan": p["scan"], "leaf": p["leaf"], "folio": p["folio"],
                                  "box": g["box"], "rows": g["rows"], "cols": g["cols"], "filled": g["filled"],
                                  "title": e.get("title") or t.get("title", ""), "answers": e.get("answers") or t.get("answers") or {},
-                                 "twins": twins.get(g["id"], []), **({"same_as": e["same_as"]} if e.get("same_as") else {})})
+                                 "twins": twins.get(g["id"], []), **({"same_as": e["same_as"]} if repeat(e) else {})})
             continue
-        if e.get("same_as"):
+        if repeat(e):
             continue
         if e["kind"] not in PUZZLE_KINDS:
             not_puzzles.append({"id": g["id"], "page": p["id"], "kind": e["kind"], "notes": e.get("notes", ""),
@@ -101,8 +106,8 @@ def build(rules: dict, issue: str, repo: Path) -> tuple[dict, list[dict]]:
         pid = R.pid(rules, issue, p["leaf"], n) + ("" if p["s"] == 0 else f"-s{p['s']}")
         inscope, why = R.scope(rules, z["kind"])
         checks = e.get("checks") or []
-        failed = [c for c in checks if not c["ok"]]
-        clue_failed = [c for c in failed if not c["check"].startswith("solution")]
+        failed = [c for c in checks if c["ok"] is False]
+        clue_failed = [c for c in failed if not c["check"].startswith(("solution", "repeat"))]
         has_clues = bool(e.get("clues"))
         if z["kind"] == "diagramless":
             state, held = "held", ["shape: printed with no grid (diagramless); counted, xd form decided later"]
@@ -112,7 +117,7 @@ def build(rules: dict, issue: str, repo: Path) -> tuple[dict, list[dict]]:
             state, held = "counted", []
         else:
             state, held = "located", []
-        doubts = [f"{c['check']}: {c['says']}" for c in failed] + ([] if has_clues or z["kind"] == "diagramless" or not inscope
+        doubts = ([f"repeat unchecked: the map says it repeats {e['same_as']}; counted on its own"] if e.get("same_as") else [])             + [f"{c['check']}: {c['says']}" for c in failed] + ([] if has_clues or z["kind"] == "diagramless" or not inscope
                                                                      else ["clues: the map names no clue blocks"])
         pz_pages = []
         if g:

@@ -202,7 +202,8 @@ def collegian(repo: Path, run: Path, dates_tsv: Path) -> dict:
         "summary": (f"Pages found {pct(n['found_new'], n['found_truth'])} (old finder {pct(n['found_old'], n['found_truth'])}); "
                     f"keys paired right {pct(n['key_new'], n['key_truth'])}, plus {n['key_new_choose']} where readers choose and the right key is among the choices "
                     f"(old matcher {pct(n['key_old'], n['key_truth'])}); false pairings on no-key dates "
-                    f"{n['nokey_new_false']} of {n['nokey']} (old matcher {n['nokey_old_false']})."),
+                    f"{n['nokey_new_false']} of {n['nokey']} (old matcher {n['nokey_old_false']}). The truth includes keys the old "
+                    f"matcher found and the owner accepted, so it favours the old matcher: the comparison is conservative."),
         "stop_conditions": [
             stop("puzzles found below 95%", pct(n["found_new"], n["found_truth"]), "< 95%",
                  None if found_rate is None else found_rate < 0.95, "the owner's settled pages"),
@@ -260,13 +261,22 @@ def games(repo: Path, run: Path, issues: list[str]) -> dict:
                 folio[kb] = folio[ka]
         if not f["count"]:
             continue
+        own = None
         for z in f["count"]["puzzles"]:
-            pj = jload(repo / "puzzles" / z["pid"] / "puzzle.json") or {}
+            kept = (z.get("kept") or "").startswith("a folder already")
+            if kept:  # a slice 1-2 folder the harvest left as it was: score the map's own links, not the folder's
+                if own is None:
+                    from blitz.harvest import count as C
+                    from blitz.harvest import rules as HR
+                    own = {pz["id"]: pz for pz in C.build(HR.load(repo), i, repo)[1]}
+                pj = own[z["pid"]]
+            else:
+                pj = jload(repo / "puzzles" / z["pid"] / "puzzle.json") or {}
             grids = {(sc[leaf_of(z["page"])[0]], leaf_of(z["page"])[1])}
             for tw in z.get("twins") or []:
                 s, l = leaf_of(tw.rsplit("-g", 1)[0])
                 grids.add((sc[s], l))
-            new.append({"z": z, "pj": pj, "issue": i, "grids": grids})
+            new.append({"z": z, "pj": pj, "issue": i, "grids": grids, "kept": kept})
 
     def norm(scan, leaf):
         fo = folio.get((scan, leaf))
@@ -288,7 +298,7 @@ def games(repo: Path, run: Path, issues: list[str]) -> dict:
             s_, l_ = leaf_of(e["grid"].rsplit("-g", 1)[0])
             kinds.setdefault((sc.get(s_), l_), []).append(f"{e['kind']}" + (f" {e['title']!r}" if e.get("title") else ""))
     rows, missed, clue_wrong, sol_wrong = [], [], [], []
-    n = {"truth": len(T), "found": 0, "clue_compared": 0, "clue_wrong": 0, "sol_truth": 0, "sol_right": 0, "sol_choose": 0,
+    n = {"truth": len(T), "found": 0, "clue_compared": 0, "clue_wrong": 0, "clue_wrong_raw": 0, "sol_truth": 0, "sol_right": 0, "sol_choose": 0, "sol_kept": 0,
          "sol_wrong": 0, "sol_none": 0, "new_in_scope": sum(1 for x in new if x["z"]["in_scope"]), "new_not_in_old": 0}
     used = set()
     for t in sorted(T, key=lambda t: t["pid"]):
@@ -311,6 +321,8 @@ def games(repo: Path, run: Path, issues: list[str]) -> dict:
         clue = ""
         if hit["z"]["in_scope"] and nc:
             n["clue_compared"] += 1
+            if nc != {norm(*c) for c in t["clue_pages_raw"]}:
+                n["clue_wrong_raw"] += 1  # against the old links as they were, before the corrections
             if nc != tc:
                 n["clue_wrong"] += 1
                 clue = "differs"
@@ -322,6 +334,9 @@ def games(repo: Path, run: Path, issues: list[str]) -> dict:
         sol = ""
         if t["solution"] and not hit["z"]["in_scope"]:
             sol = "out of scope (not paired)"
+        elif t["solution"] and hit["kept"]:
+            n["sol_kept"] += 1
+            sol = "left out: a slice 1-2 folder, not paired by the harvest"
         elif t["solution"]:
             n["sol_truth"] += 1
             ts = norm(*t["solution"])
@@ -346,37 +361,98 @@ def games(repo: Path, run: Path, issues: list[str]) -> dict:
     n["new_not_in_old"] = len(extra)
     pct = lambda a, b: f"{a} of {b} ({100 * a / b:.1f}%)" if b else "n/a"
     rows_c, tot = cost_rows(repo, run, issues)
-    counted = sorted({p.parent.name for p in (repo / "issues").glob("*/marks.jsonl")})
+    # recall of what was printed: the owner's marks on the count issues (count page), once every page is marked
+    from blitz.harvest import views as V
+    to_count = V.count_issues(repo)
+    rec = {"marked": 0, "found": 0, "issues_done": [], "issues_open": []}
+    for ci in to_count:
+        cd = V.count_data(repo, ci) if (repo / "issues" / ci / "pages.json").exists() else {"pages": [], "fully_marked": False}
+        if not cd.get("fully_marked"):
+            rec["issues_open"].append(ci)
+            continue
+        rec["issues_done"].append(ci)
+        ct = jload(repo / "issues" / ci / "count.json") or {}
+        main_of = {}  # a puzzle found on the other scan is on its twin's main-scan page
+        for z in ct.get("puzzles", []):
+            pg_ = z["page"] if z["page"].startswith("s0-") else next((t.rsplit("-g", 1)[0] for t in z.get("twins") or []
+                                                                       if t.startswith("s0-")), z["page"])
+            if z["kind"] in ("crossword", "cryptic", "diagramless"):
+                main_of[pg_] = main_of.get(pg_, 0) + 1
+        for pid_, m in cd["marks"].items():
+            if m.get("crosswords"):
+                rec["marked"] += m["crosswords"]
+                rec["found"] += min(m["crosswords"], main_of.get(pid_, 0))
+    recall_done = to_count and not rec["issues_open"]
+    recall = rec["found"] / rec["marked"] if recall_done and rec["marked"] else None
+    # outs and not-puzzles: doubts until a person confirms them on the count page
+    ex = [{**x, "issue": i} for i in sorted(mapped) for x in V.exclusions(repo, i)]
+    ex_open = [x for x in ex if not x["confirmed"]]
+    # truth corrections: each confirmed (or disputed) by a person after the puzzle's proof page
+    dec = [d for d in V.decisions(repo) if d.get("what") == "truth correction confirmed"]
+    corr = []
+    for t in sorted(T, key=lambda t: t["pid"]):
+        for c in t["corrections"]:
+            val = json.loads(c["value"]) if c["value"] else None
+            d = [x for x in dec if x["pid"] == t["pid"] and x["field"] == c["field"] and x.get("value") == val]
+            corr.append({**link(t["pid"]), "text": f"{t['pid']} {c['field']} {c['value']}: {c['why']}",
+                         "confirm": {"pid": t["pid"], "field": c["field"], "value": val},
+                         "state": ("confirmed" if d[-1]["agree"] else "disputed") if d else "not confirmed"})
     cw = n["clue_wrong"] / n["clue_compared"] if n["clue_compared"] else None
     fr = n["found"] / n["truth"] if n["truth"] else None
+    n_conf = sum(1 for c in corr if c["state"] == "confirmed")
     return {
         "format": "harvest-results/1", "publication": "games", "title": "GAMES 1980-82: links against the old run",
         "made": dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
-        "scope": f"{len(mapped)} issues mapped; truth: the old run's links after xword-ocr #88 with "
-                 f"design/rethink-slice3/games-truth-corrections.tsv applied ({sum(len(t['corrections']) for t in T)} corrections)",
-        "summary": (f"Old puzzles found {pct(n['found'], n['truth'])}; clue pages differ on {pct(n['clue_wrong'], n['clue_compared'])}; "
-                    f"solution page same on {pct(n['sol_right'], n['sol_truth'])} (+{n['sol_choose']} for readers to choose). "
+        "scope": f"{len(mapped)} issues mapped; truth: the old run's links after xword-ocr #88, scored before and after "
+                 f"design/rethink-slice3/games-truth-corrections.tsv ({len(corr)} corrections, {n_conf} confirmed by a person)",
+        "summary": (f"Agreement with the old run: {pct(n['found'], n['truth'])} of its puzzles found. "
+                    f"Clue pages differ on {pct(n['clue_wrong_raw'], n['clue_compared'])} against the old links as they were, "
+                    f"{pct(n['clue_wrong'], n['clue_compared'])} after the {len(corr)} corrections ({n_conf} confirmed). "
+                    f"Solution page the same on {pct(n['sol_right'], n['sol_truth'])} (+{n['sol_choose']} for readers to choose), "
+                    f"in-sample: pattern_fit \"named\" was chosen after the first, blind run, which had 48 of 71. "
                     f"{n['new_not_in_old']} puzzles in scope the old run did not have. Recall of what was printed: "
-                    + ("counted on " + ", ".join(counted) if counted else "not counted yet (the count page)") + "."),
+                    + (f"{pct(rec['found'], rec['marked'])} on the counted issues" if recall is not None
+                       else f"not measured until {', '.join(rec['issues_open'])} are marked on the count page")
+                    + f". Left out of the count: {len(ex)} outs and not-puzzles, {len(ex_open)} still doubts (unconfirmed)."),
         "stop_conditions": [
-            stop("puzzles found below 95%", pct(n["found"], n["truth"]), "< 95%", None if fr is None else fr < 0.95,
-                 "against the old run's puzzles; recall of the printed count: " + ("see the count" if counted else "not counted yet")),
-            stop("wrong clue page linked over 2%", pct(n["clue_wrong"], n["clue_compared"]), "> 2%",
-                 None if cw is None else cw > 0.02, "a difference from the corrected old links; each is in the list below"),
+            stop("puzzles found below 95%", pct(rec["found"], rec["marked"]) if recall is not None else "not measured",
+                 "< 95%", None if recall is None else recall < 0.95,
+                 "recall of what was printed, from the owner's marks on " + ", ".join(to_count)
+                 + ("" if recall is not None else f"; waiting for every page of {', '.join(rec['issues_open'])} to be marked")),
+            {**stop("wrong clue page linked over 2%", f"{pct(n['clue_wrong'], n['clue_compared'])} after the corrections; "
+                    f"{pct(n['clue_wrong_raw'], n['clue_compared'])} before", "> 2%",
+                    # the verdict stands on the corrections only once a person has confirmed every one
+                    (None if cw is None else cw > 0.02) if n_conf == len(corr) else
+                    (True if n["clue_wrong_raw"] / n["clue_compared"] > 0.02 and cw > 0.02 else None),
+                    f"against the old links with {len(corr)} corrections, {n_conf} confirmed by a person (the list below)"),
+             **({} if n_conf == len(corr) else
+                {"state": f"waits: {'not met' if cw <= 0.02 else 'met'} with the corrections, "
+                          f"{'met' if n['clue_wrong_raw'] / n['clue_compared'] > 0.02 else 'not met'} without; confirm them"})},
             stop("fewer Collegian keys right than the old matcher", "see the Collegian", "", None, ""),
         ],
         "tables": [
             {"title": "Scores", "columns": ["measure", "value"],
-             "rows": [["old puzzles found", pct(n["found"], n["truth"])],
-                      ["clue pages the same", pct(n["clue_compared"] - n["clue_wrong"], n["clue_compared"])],
-                      ["solution page the same", pct(n["sol_right"], n["sol_truth"])],
+             "rows": [["recall of what was printed (count page marks)", pct(rec["found"], rec["marked"]) if recall is not None else "not measured"],
+                      ["agreement with the old run: its puzzles found", pct(n["found"], n["truth"])],
+                      ["clue pages differ, against the old links as they were", pct(n["clue_wrong_raw"], n["clue_compared"])],
+                      ["clue pages differ, after the corrections", pct(n["clue_wrong"], n["clue_compared"])],
+                      ["solution page the same (in-sample; the first, blind run: 48 of 71)", pct(n["sol_right"], n["sol_truth"])],
+                      ["solutions left out: slice 1-2 folders the harvest does not pair", n["sol_kept"]],
+                      ["left out of the count (outs, not-puzzles)", len(ex)],
+                      ["  of them, doubts until confirmed", len(ex_open)],
                       ["solution for readers to choose (old one among them)", n["sol_choose"]],
                       ["solution differs", n["sol_wrong"]], ["no solution paired", n["sol_none"]],
                       ["harvest puzzles in scope", n["new_in_scope"]], ["in scope, not in the old run", n["new_not_in_old"]]]},
             cost_table(rows_c, tot),
             {"title": "Per puzzle (old run)", "columns": ["old pid", "title", "old grade", "harvest", "clue pages", "solution"], "rows": rows},
         ],
-        "lists": [{"title": "Old puzzles not found", "items": missed},
+        "lists": [{"title": "Truth corrections (confirm each after its proof page)", "items": corr,
+                   "note": "Each changes the old links the harvest is scored against. Open the puzzle's proof page, then confirm or say it is wrong; "
+                           "the decision is recorded in harvest/decisions.jsonl with your name."},
+                  {"title": "Issues with outs and not-puzzles to confirm (the count page)",
+                   "items": [{"text": f"{i}: {sum(1 for x in ex_open if x['issue'] == i)} of {sum(1 for x in ex if x['issue'] == i)} to confirm",
+                              "link": f"/review/count/?pub=games&issue={i}"} for i in sorted({x["issue"] for x in ex_open})]},
+                  {"title": "Old puzzles not found", "items": missed},
                   {"title": "The old run's not-a-crossword items (not counted as puzzles to find)",
                    "items": [{"text": f"{t['pid']} {t['size']}: the map called the grids on its page "
                                       + "; ".join(kinds.get(tuple(t["grid"]), ["nothing"]))} for t in nac]},
@@ -406,7 +482,7 @@ def main():
     Path(a.out).write_text(json.dumps(r, indent=1, ensure_ascii=False), encoding="utf-8")
     print(r["summary"])
     for s in r["stop_conditions"]:
-        print(f"  {s['rule']}: {s['value']} -> {'STOP' if s['met'] else ('ok' if s['met'] is False else 'not measured')}")
+        print(f"  {s['rule']}: {s['value']} -> {'STOP' if s['met'] else ('ok' if s['met'] is False else s.get('state', 'not measured'))}")
 
 
 if __name__ == "__main__":

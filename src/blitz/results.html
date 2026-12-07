@@ -40,6 +40,7 @@ details summary { cursor: pointer; color: var(--blue) }
 <div class="wrap">
   <h1>Harvest results</h1>
   <div class="muted small">Each publication's <span class="mono">harvest/results.json</span>, as the scoring recorded it. <a href="/review/count/">The count page</a> · <a href="/review/puzzle/">the puzzles</a></div>
+  <div class="muted small" style="margin-top:6px">Your name <input id="who" size="14" placeholder="your name"> (recorded with a confirmation)</div>
   <div id="out"></div>
 </div>
 <script>
@@ -49,7 +50,27 @@ function verdict(s) {
   if (s.met === null || s.met === undefined) return `<span class="pill notyet">${esc(s.state || "not measured yet")}</span>`;
   return s.met ? `<span class="pill met">STOP: met</span>` : `<span class="pill pass">not met</span>`;
 }
+// A truth correction is confirmed by a person who looked at the puzzle's proof page: the latest decision
+// naming the correction (harvest/decisions.jsonl, drawn as recorded) stands.
+function confirmed(res, c) {
+  const d = (res.decisions || []).filter(x => x.what === "truth correction confirmed" && x.pid === c.pid && x.field === c.field && JSON.stringify(x.value) === JSON.stringify(c.value)).pop();
+  const arg = esc(JSON.stringify({pub: res.publication, ...c}));
+  return d ? ` <span class="pill ${d.agree ? "pass" : "met"}">${d.agree ? "confirmed" : "disputed"} by ${esc(d.by)} ${esc(d.at.slice(0, 10))}</span>`
+    : ` <span class="pill notyet">not confirmed</span> <button data-c="${arg}" data-agree="1">Confirm</button> <button data-c="${arg}" data-agree="0">Wrong</button>`;
+}
+document.addEventListener("click", async ev => {
+  const b = ev.target.closest("button[data-c]");
+  if (!b) return;
+  const by = document.getElementById("who").value.trim();
+  if (!by) { alert("Type your name first (it is recorded with the confirmation)."); return; }
+  localStorage.setItem("blitz-count-who", by);
+  const r = await fetch("/api/results/confirm", {method: "POST", headers: {"Content-Type": "application/json"},
+    body: JSON.stringify({...JSON.parse(b.dataset.c), by, agree: b.dataset.agree === "1"})});
+  if (!r.ok) { alert((await r.json()).error); return; }
+  main();
+});
 async function main() {
+  document.getElementById("who").value ||= localStorage.getItem("blitz-count-who") || "";
   const r = await (await fetch("/api/results")).json();
   if (!r.results.length) { document.getElementById("out").innerHTML = `<p class="muted">No results recorded yet (blitz harvest results).</p>`; return; }
   document.getElementById("out").innerHTML = r.results.map(res => `
@@ -63,7 +84,7 @@ async function main() {
       <table><tr>${t.columns.map(c => `<th>${esc(c)}</th>`).join("")}</tr>${t.rows.map(row => `<tr>${row.map(cell).join("")}</tr>`).join("")}</table>`).join("")}
     ${(res.lists || []).map(l => `<h3>${esc(l.title)} <span class="muted small">(${l.items.length})</span></h3>
       ${l.note ? `<div class="muted small note">${esc(l.note)}</div>` : ""}
-      <details ${l.items.length <= 12 ? "open" : ""}><summary>show</summary><ul class="items">${l.items.map(i => `<li>${i.link ? `<a href="${esc(i.link)}">${esc(i.text)}</a>` : esc(i.text)}${i.note ? ` <span class="muted">${esc(i.note)}</span>` : ""}</li>`).join("")}</ul></details>`).join("")}
+      <details ${l.items.length <= 12 ? "open" : ""}><summary>show</summary><ul class="items">${l.items.map(i => `<li>${i.link ? `<a href="${esc(i.link)}">${esc(i.text)}</a>` : esc(i.text)}${i.note ? ` <span class="muted">${esc(i.note)}</span>` : ""}${i.confirm ? confirmed(res, i.confirm) : ""}</li>`).join("")}</ul></details>`).join("")}
   `).join("");
 }
 main();

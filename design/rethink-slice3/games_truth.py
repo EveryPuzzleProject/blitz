@@ -39,7 +39,7 @@ def truth() -> dict[str, dict]:
         g = o.get("grid") or []
         out[d.name] = {"pid": d.name, "issue": o.get("issue_date"), "title": o.get("title", ""),
                        "size": f"{len(g)}x{len(g[0])}" if g else None, "grid": list(grid) if grid else None,
-                       "clue_pages": sorted(map(list, clue_pages)),
+                       "clue_pages": sorted(map(list, clue_pages)), "clue_pages_raw": sorted(map(list, clue_pages)),
                        "solution": [ans["scan"], int(ans["leaf"])] if ans.get("scan") else None,
                        "status": s.get("status"), "grade": s.get("grade"), "corrections": []}
     if CORR.exists():
