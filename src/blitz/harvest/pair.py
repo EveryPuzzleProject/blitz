@@ -1,0 +1,352 @@
+"""Pairing each puzzle with its printed solution: `issues/<issue>/pairing.json` and the puzzle's `solution` page
+(formats/issue-folder.md). Runs only once every issue in each puzzle's key window has its count.
+
+Candidates are answer keys whose black squares fit the puzzle's: answer grids the grid finder found (whole, or
+a window of a bigger one: two keys printed touching), and the key finder's pattern fit on whole pages where a key
+may be printed with no lattice the finder sees (pages a pointer names, pages headed as answers, pages holding
+answer grids). They are ordered by the publication's era rule (where its keys ran: rules.json `keys`), then by
+issue distance, then by the issue's own pointer (the page the puzzle says its answers are on, or a key headed
+with the puzzle's page), then by printed title, then by fewest squares that disagree. One candidate ahead of
+the rest is paired; several level ones are listed for the readers to choose (and their choice recorded); none
+holds the puzzle on `pages (solution)`. A pairing a person pinned (rules/pins.tsv) is kept as it is.
+"""
+from __future__ import annotations
+
+import csv
+import json
+import os
+import re
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+from ..run import folder as F
+from . import rules as R
+
+FORMAT = "issue-pairing/1"
+VERSION = "pair/1"
+DEFAULT_PITCH = (10, 60)
+
+
+def near_limit(rows: int, cols: int) -> int:
+    """As xword-ocr's keyfind.near_limit: the most disagreeing squares a candidate may have."""
+    return max(8, rows * cols // 8)
+
+
+def blacks(cells: list[str]) -> list[list[bool]]:
+    return [[ch in "#_" for ch in row] for row in cells]
+
+
+def mismatch(a: list[list[bool]], b: list[list[bool]], r0: int = 0, c0: int = 0) -> int:
+    return sum(1 for r, row in enumerate(a) for c, x in enumerate(row) if x != b[r0 + r][c0 + c])
+
+
+def fit_grid(puz: list[list[bool]], key: list[list[bool]]) -> tuple[int, int, int] | None:
+    """(mismatches, r0, c0) of the puzzle's black squares on a key grid of the same size or bigger (a window)."""
+    R_, C = len(puz), len(puz[0])
+    KR, KC = len(key), len(key[0]) if key else 0
+    if KR < R_ or KC < C:
+        return None
+    best = None
+    for r0 in range(KR - R_ + 1):
+        for c0 in range(KC - C + 1):
+            m = mismatch(puz, key, r0, c0)
+            if best is None or m < best[0]:
+                best = (m, r0, c0)
+    return best
+
+
+def _norm(s: str) -> str:
+    return re.sub(r"[^a-z0-9]+", " ", (s or "").lower()).strip()
+
+
+def issue_order(rules: dict) -> list[str]:
+    """Every issue of the publication, in order (rules `issue_list`: sources.tsv, or a TSV with a date column)."""
+    repo = Path(rules["_repo"])
+    src = rules.get("issue_list", "sources.tsv")
+    with open(repo / src, encoding="utf-8") as f:
+        return sorted({r["date"] for r in csv.DictReader(f, delimiter="\t")})
+
+
+def window(rules: dict, issue: str, order: list[str]) -> list[str]:
+    k = R.key_rule(rules, issue)
+    i = order.index(issue)
+    lo = i - int(k.get("before", 0))
+    return order[max(0, lo):i + 1 + int(k.get("window", 1))]
+
+
+def relation(issue: str, cand: str, order: list[str]) -> str:
+    i, j = order.index(issue), order.index(cand)
+    return "same issue" if i == j else "next issue" if j == i + 1 else "later issue" if j > i else "earlier issue"
+
+
+def era_rank(rule: dict, rel: str) -> int:
+    where = rule["where"]
+    if rel in where:
+        return where.index(rel)
+    if rel == "next issue" and "later issue" in where:
+        return where.index("later issue")
+    return len(where)
+
+
+def pins(rules: dict) -> dict[tuple[str, int], dict]:
+    """{(puzzle issue, grid leaf): pin} from rules/pins.tsv (issue, leaf, key_issue, key_scan, key_leaf, key_box,
+    by, note)."""
+    f = Path(rules["_repo"]) / "rules" / "pins.tsv"
+    if not f.exists():
+        return {}
+    out = {}
+    with open(f, encoding="utf-8") as fh:
+        for r in csv.DictReader(fh, delimiter="\t"):
+            out[(r["issue"], int(r["leaf"]))] = {**r, "key_leaf": int(r["key_leaf"]),
+                                                 "key_box": json.loads(r["key_box"]) if r.get("key_box") else None}
+    return out
+
+
+def run_fits(jobs: list[dict], rules: dict, xword_ocr: Path, cache: Path, folder: Path | None) -> dict[str, dict]:
+    """xword-ocr fit-keys over jobs: {job id: fit}."""
+    if not jobs:
+        return {}
+    with tempfile.TemporaryDirectory() as td:
+        jf, of = Path(td) / "jobs.json", Path(td) / "fits.json"
+        jf.write_text(json.dumps(jobs), encoding="utf-8")
+        args = ["uv", "run", "--project", str(xword_ocr), "xword-ocr", "--records", str(Path(rules["_repo"]) / "pipeline"),
+                "fit-keys", str(jf), "--out", str(of), "--cache", str(cache), "--pub", rules["publication"]]
+        if folder:
+            args += ["--folder", str(folder)]
+        p = subprocess.run(args, capture_output=True, text=True, encoding="utf-8", errors="replace",
+                           env={**os.environ, "PYTHONIOENCODING": "utf-8"})
+        if p.returncode != 0 or not of.exists():
+            raise RuntimeError(f"xword-ocr fit-keys failed: {p.stderr[-2000:]}")
+        data = json.loads(of.read_text(encoding="utf-8"))
+    return {f["id"]: f for f in data["fits"]}
+
+
+def pair(rules: dict, repo: Path, issues: list[str], xword_ocr: Path, cache: Path, folder: Path | None = None,
+         use_pins: bool = True, dry: bool = False) -> dict:
+    """Pair every puzzle of the issues (see the module doc). Returns {issue: pairing}."""
+    repo = Path(repo)
+    order = issue_order(rules)
+    counts, pagess = {}, {}
+
+    def load(i):
+        if i not in counts:
+            counts[i] = F.load(repo / "issues" / i, "count.json")
+            pagess[i] = F.load(repo / "issues" / i, "pages.json")
+        return counts[i]
+
+    # an issue is paired only once every issue in its key window is counted; the rest wait (nothing written)
+    waiting = {i: [w for w in window(rules, i, order) if load(w) is None] for i in issues}
+    waiting = {i: m for i, m in waiting.items() if m}
+    for i, m in waiting.items():
+        print(f"{i}: waits: not every issue in its key window is mapped and counted ({', '.join(m)})", file=sys.stderr)
+    issues = [i for i in issues if i not in waiting]
+    if not issues:
+        raise FileNotFoundError("no issue has its whole key window counted")
+    pinned = pins(rules) if use_pins else {}
+    lo, hi = rules.get("key_pitch", DEFAULT_PITCH)
+    # true: fit on every answer page in the window; "named": only on pages the puzzle points to (ruled keys the
+    # finder may split into pieces); false: keys only from the grid finder's answer grids
+    pattern_fit = rules.get("pattern_fit", True)
+    # the keys each window offers: answer grids, and pages to fit on
+    work = []
+    for i in issues:
+        rule = R.key_rule(rules, i)
+        win = window(rules, i, order)
+        for z in counts[i]["puzzles"]:
+            if z["kind"] in ("diagramless",) or not z["in_scope"] or not z["grid"] or z.get("kept", "").startswith("a folder already"):
+                continue
+            pg = pagess[i]
+            pz_page = next(p for p in pg["pages"] if p["id"] == z["page"])
+            g = next(x for x in pz_page["grids"] if x["id"] == z["grid"])
+            work.append({"issue": i, "z": z, "grid": g, "page": pz_page, "rule": rule, "win": win})
+    jobs, fit_of = [], {}
+    for w in work:
+        z, g, i = w["z"], w["grid"], w["issue"]
+        if (i, w["page"]["leaf"]) in pinned:
+            continue
+        sp = z.get("solution_pointer") or {}
+        named = set()
+        if sp.get("page"):
+            named.add((i, sp["page"]))
+        for ptr in w["page"]["pointers"]:
+            if ptr["kind"] == "answers-at":
+                named |= {(i, f"s{w['page']['s']}-L{lf:03d}") for lf in ptr["leaves"]}
+        w["named"] = named
+        fit_pages = set(named) if pattern_fit else set()
+        for wi in (w["win"] if pattern_fit is True else []):
+            for p in pagess[wi]["pages"]:
+                if p["s"] != 0:
+                    continue
+                if any(a["page"] == p["id"] for a in counts[wi]["answer_grids"]) or \
+                        any(ptr["kind"] == "answer-heading" for ptr in p["pointers"]):
+                    fit_pages.add((wi, p["id"]))
+        w["fit_pages"] = sorted(fit_pages)
+        for wi, pid_ in w["fit_pages"]:
+            p = next((x for x in pagess[wi]["pages"] if x["id"] == pid_), None)
+            if p is None:
+                continue
+            jid = f"{z['pid']}@{wi}/{pid_}"
+            fit_of.setdefault(z["pid"], []).append((jid, wi, p))
+            jobs.append({"id": jid, "item": p["scan"], "leaf": p["leaf"], "cells": ["".join("#" if b else "." for b in row)
+                                                                                      for row in blacks(g["cells"])],
+                         "min_pitch": lo, "max_pitch": hi})
+    fits = run_fits(jobs, rules, xword_ocr, cache, folder) if not dry else {}
+    out: dict[str, dict] = {i: {"format": FORMAT, "version": VERSION, "issue": i, "made": F.now(), "tool": F.TOOL,
+                                "pins_used": use_pins, "puzzles": []} for i in issues}
+    claims: dict[str, list] = {}
+    for w in work:
+        z, g, i, rule = w["z"], w["grid"], w["issue"], w["rule"]
+        rec = {"pid": z["pid"], "title": z["title"], "size": z["size"], "rule": rule.get("where"), "window": w["win"]}
+        out[i]["puzzles"].append(rec)
+        pin = pinned.get((i, w["page"]["leaf"]))
+        if pin and pin["key_leaf"] < 0:
+            rec["decision"] = "none"
+            rec["pinned_none"] = f"a person said no key was printed ({pin.get('by', '')}): {pin.get('note', '')}".strip()
+            continue
+        if pin:
+            rec["paired"] = {"issue": pin["key_issue"], "source": pin.get("key_source", "ia"), "scan": pin["key_scan"], "leaf": pin["key_leaf"], "box": pin["key_box"],
+                             "how": f"pinned by a person ({pin.get('by', '')}): {pin.get('note', '')}".strip(), "pinned": True}
+            rec["decision"] = "pinned"
+            continue
+        pb = blacks(g["cells"])
+        lim = near_limit(g["rows"], g["cols"])
+        cands = []
+        for wi in w["win"]:
+            for a in counts[wi]["answer_grids"]:
+                ap = next(p for p in pagess[wi]["pages"] if p["id"] == a["page"])
+                ag = next(x for x in ap["grids"] if x["id"] == a["id"])
+                f = fit_grid(pb, blacks(ag["cells"]))
+                if f is None or f[0] > lim:
+                    continue
+                cands.append({"issue": wi, "page": ap["id"], "scan": ap["scan"], "source": _src(pagess[wi], ap), "leaf": ap["leaf"], "folio": ap["folio"],
+                              "box": ag["box"], "by": "grid finder", "key": a["id"], "copy_of": a.get("same_as") or a["id"], "window_at": [f[1], f[2]] if f[1] or f[2] else None,
+                              "mismatches": f[0], "title": a.get("title", ""), "answers": a.get("answers") or {}})
+        for jid, wi, p in fit_of.get(z["pid"], []):
+            f = fits.get(jid)
+            if not f or not f.get("found") or f["mismatches"] > lim // 2 or f.get("lettered", 0) < 0.5:
+                continue
+            if wi == i and p["id"] == w["page"]["id"] and _overlap(f["box"], g["box"]) > 0.3:
+                continue  # the puzzle's own grid
+            same = next((c for c in cands if c["page"] == p["id"] and c["issue"] == wi and _overlap(c["box"], f["box"]) > 0.5), None)
+            if same:
+                same["fit"] = {"mismatches": f["mismatches"], "record": f["record"]}
+                continue
+            cands.append({"issue": wi, "page": p["id"], "scan": p["scan"], "source": _src(pagess[wi], p), "leaf": p["leaf"],
+                          "folio": p["folio"], "box": f["box"],
+                          "by": "key finder pattern fit", "key": f"fit:{f['record'][:19]}", "mismatches": f["mismatches"],
+                          "lettered": f["lettered"], "title": "", "answers": {}})
+        # copies of one key (the map's same_as): the best fitting copy only
+        best_copy: dict = {}
+        for c in cands:
+            k = (c["issue"], c.get("copy_of") or c["key"])
+            if k not in best_copy or c["mismatches"] < best_copy[k]["mismatches"]:
+                best_copy[k] = c
+        cands = list(best_copy.values())
+        for c in cands:
+            rel = relation(i, c["issue"], order)
+            c["relation"] = rel
+            c["era"] = era_rank(rule, rel)
+            c["distance"] = abs(order.index(c["issue"]) - order.index(i))
+            c["pointer"] = (c["issue"], c["page"]) in w.get("named", set()) or \
+                (c["answers"].get("folio") is not None and c["answers"].get("folio") == w["page"]["folio"])
+            t = _norm(z["title"])
+            c["title_match"] = bool(t) and (t == _norm(c["title"]) or t == _norm(c["answers"].get("title", "")))
+            c["rank"] = [c["era"], c["distance"], 0 if c["pointer"] else 1, 0 if c["title_match"] else 1, c["mismatches"]]
+        cands.sort(key=lambda c: c["rank"])
+        rec["candidates"] = cands
+        if not cands:
+            rec["decision"] = "none"
+            continue
+        top = [c for c in cands if c["rank"][:4] == cands[0]["rank"][:4]]
+        # the same key in the issue's other scan (headed with the same title): one key, the main scan's copy
+        main = {(c["issue"], _norm(c["title"])) for c in top if c["page"].startswith("s0-") and _norm(c["title"])}
+        top = [c for c in top if c["page"].startswith("s0-") or (c["issue"], _norm(c["title"])) not in main]
+        if len(top) == 1 or (top[0]["mismatches"] == 0 and all(c["mismatches"] > 0 for c in top[1:])):
+            rec["decision"] = "paired"
+            rec["paired"] = {k: top[0][k] for k in ("issue", "source", "scan", "leaf", "page", "box", "by", "key", "mismatches",
+                                                    "relation", "pointer", "title_match")}
+            claims.setdefault(f"{top[0]['issue']}/{top[0]['key']}", []).append(rec)
+        else:
+            rec["decision"] = "choose"
+            rec["level"] = len(top)
+    # one key, two puzzles: the one with the issue's own pointer or title keeps it; otherwise both go to the readers
+    for key, recs in claims.items():
+        if len(recs) < 2:
+            continue
+        strong = [r for r in recs if r["paired"]["title_match"]] or             [r for r in recs if r["paired"]["pointer"]]  # a key headed with the puzzle's title outranks a page pointer
+        for r in recs:
+            if len(strong) == 1 and r is strong[0]:
+                continue
+            r["decision"] = "choose"
+            r["level"] = len(recs)
+            r["conflict"] = f"the key {key} fits {len(recs)} puzzles equally: " + ", ".join(x["pid"] for x in recs)
+            r.pop("paired", None)
+    for i in issues:
+        out[i]["counts"] = {d: sum(1 for r in out[i]["puzzles"] if r.get("decision") == d)
+                            for d in ("paired", "pinned", "choose", "none")}
+        out[i]["inputs"] = {w: F.text_sha(repo / "issues" / w / "count.json") for w in sorted({x for r in out[i]["puzzles"] for x in r["window"]})}
+        if not dry:
+            F.save(repo / "issues" / i, "pairing.json", out[i])
+            apply(repo, out[i])
+    return out
+
+
+def _src(pg: dict, p: dict) -> str:
+    return next((s.get("source") or "ia" for s in pg["scans"] if s["n"] == p["s"]), "ia")
+
+
+def _overlap(a, b) -> float:
+    w = max(0, min(a[2], b[2]) - max(a[0], b[0]))
+    h = max(0, min(a[3], b[3]) - max(a[1], b[1]))
+    inter = w * h
+    small = min((a[2] - a[0]) * (a[3] - a[1]), (b[2] - b[0]) * (b[3] - b[1])) or 1
+    return inter / small
+
+
+def apply(repo: Path, pairing: dict) -> None:
+    """The pairing into each puzzle's folder: its solution page, or `held: pages (solution)`, or the candidates
+    for the readers. A folder past `located` is not touched."""
+    for r in pairing["puzzles"]:
+        d = Path(repo) / "puzzles" / r["pid"]
+        p = F.load(d, "puzzle.json")
+        if p is None or p.get("state") not in ("located", "counted", "held"):
+            continue
+        pages = [pg for pg in p["pages"] if pg["role"] != "solution"]
+        lb = p.setdefault("located_by", {})
+        lb.pop("solution_candidates", None)
+        held = [h for h in lb.get("held", []) if not h.startswith("pages (solution)")]
+        state = was = p["state"]
+        dec = r.get("decision")
+        if dec in ("paired", "pinned"):
+            s = r["paired"]
+            pages.append({"source": f"{s.get('source', 'ia')}:{s['scan']}",
+                          "scan": s["scan"], "leaf": s["leaf"], "role": "solution", "area": s.get("box"),
+                          "area_from": ("pinned by a person" if dec == "pinned" else
+                                        f"the {s['by']} ({s['key']}): {s['mismatches']} squares disagree with the puzzle's"),
+                          "how": s.get("how") or (f"paired (pair/1): {s['relation']}"
+                                                  + (", the page the issue points to" if s.get("pointer") else "")
+                                                  + (", same printed title" if s.get("title_match") else "")
+                                                  + f"; {len(r.get('candidates', []))} candidate(s) in the window")})
+            says = f"solution paired: {s['scan']} leaf {s['leaf']}"
+            if state == "held" and not held:
+                state = "located"
+        elif dec == "choose":
+            lb["solution_candidates"] = [{k: c[k] for k in ("issue", "scan", "leaf", "box", "by", "mismatches", "relation",
+                                                            "pointer", "title_match")} for c in r["candidates"][:r.get("level", 2)]]
+            says = f"solution: {r.get('level')} level candidates; the readers choose (and record it)"
+        else:
+            if state == "located":
+                state = "held"
+                held.append("pages (solution): " + (r.get("pinned_none") or "no printed key in the window fits the puzzle's black squares"))
+            says = "solution: none found in the window"
+        lb["held"] = held
+        if not held:
+            lb.pop("held")
+        p["pages"] = pages
+        lb["pairing"] = {"version": VERSION, "decision": dec, "pairing_json": "issues/" + pairing["issue"] + "/pairing.json"}
+        p.setdefault("log", []).append({"at": F.now(), "step": "pair", "tool": F.TOOL, "says": says,
+                                        **({"state": state} if state != was else {})})
+        p["state"] = state
+        F.save(d, "puzzle.json", p)

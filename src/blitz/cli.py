@@ -811,6 +811,12 @@ def cmd_records(a) -> None:
     print(f"{len(pages)} record pages in {a.out}")
 
 
+def cmd_harvest(a) -> None:
+    from .harvest import cli as H
+
+    H.main(a)
+
+
 def cmd_puzzle(a) -> None:
     """The run for one puzzle: each step on each folder named (a batch is a loop)."""
     from .run import adjudicate, checks, compare, decide, locate, read, trace
@@ -822,7 +828,8 @@ def cmd_puzzle(a) -> None:
         from .run import calls as C, serve as S
         dirs = S.puzzle_dirs([Path(x) for x in a.folders])
         if a.step == "serve":
-            S.serve(dirs, cache, Path(a.calls_file or Path.home() / ".blitz-local" / "calls.jsonl"), a.port)
+            S.serve(dirs, cache, Path(a.calls_file or Path.home() / ".blitz-local" / "calls.jsonl"), a.port,
+                    [Path(h) for h in (a.harvest or [])])
         elif a.step == "site-files":
             if not a.out:
                 raise SystemExit("site-files needs --out <folder>")
@@ -1152,7 +1159,29 @@ def main(argv=None) -> None:
     q.add_argument("--local-ok", action="store_true", help="take-calls: take rows from the local stand-in, recorded as "
                                                           "a local test's (or --agent's): they settle nothing")
     q.add_argument("--agent", help="take-calls --local-ok: the agent that made the local rows (recorded as kind agent)")
+    q.add_argument("--harvest", action="append", help="serve: a publication repo whose count page and harvest results "
+                                                      "to serve too (/review/count/, /review/results/); repeatable")
     q.set_defaults(fn=cmd_puzzle)
+    q = sub.add_parser("harvest", help="the harvest (design/rethink.md 2b; formats/issue-folder.md): scan, pages, map-task, "
+                                       "map-collect, count, pair, results")
+    q.add_argument("step", choices=["scan", "pages", "map-task", "map-collect", "count", "pair", "results"])
+    q.add_argument("repo", help="the publication repo (its rules/harvest.json)")
+    q.add_argument("--issues", nargs="*", default=[], help="issue dates (default: --issues-file, else every issue with a page scan)")
+    q.add_argument("--issues-file", help="a TSV whose first column is the issue date")
+    q.add_argument("--run", help="the run folder outside the repos: page scans in <run>/pages, map tasks in <run>/map "
+                                 "(default $EPP_RUNS/harvest/<publication>, else ~/Projects/blitz-work/runs/harvest/<publication>)")
+    q.add_argument("--xword-ocr", default=str(Path.home() / "Projects" / "xword-ocr"), help="xword-ocr's checkout (its toolset)")
+    q.add_argument("--cache", default=str(Path.home() / "Projects" / "xword-ocr" / ".cache" / "ia"), help="the page-image cache")
+    q.add_argument("--folder", help="a page folder (pages.tsv) the scans come from (publications with a folder source)")
+    q.add_argument("--workers", type=int, default=3)
+    q.add_argument("--task", help="map-collect: the task folder (default <run>/map/<issue>)")
+    q.add_argument("--model", default="claude-opus-5-5", help="map-collect: the model that mapped the issue")
+    q.add_argument("--tokens", type=int, help="map-collect: tokens the agent used")
+    q.add_argument("--seconds", type=float, help="map-collect: the agent's wall-clock seconds")
+    q.add_argument("--no-pins", action="store_true", help="pair: ignore pairings a person pinned (a blind measurement)")
+    q.add_argument("--force", action="store_true", help="scan: scan again even when a page scan exists")
+    q.add_argument("--truth", help="results: the scoring script's output (JSON) to record as harvest/results.json")
+    q.set_defaults(fn=cmd_harvest)
     a = p.parse_args(argv)
     try:
         a.fn(a)

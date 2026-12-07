@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Harvest results</title>
+<style>
+/* The harvest results page, smallest form (blitz design/rethink.md section 4, slice 3). Draws each publication's
+   harvest/results.json as recorded by `blitz harvest results` (the scoring's output): stop conditions, scores,
+   cost per tier, and lists of what waits for a person, each line linking to the page that shows it. It
+   computes nothing. */
+:root { --paper:#f3f4f1; --sheet:#fff; --ink:#1d2124; --muted:#5d6468; --rule:#d9dcd6; --red:#b8322a; --red-soft:#f6dcd8;
+  --green:#2f6b4f; --green-soft:#dcebe2; --amber:#8a5a00; --amber-soft:#fbecc5; --blue:#2f5aa8;
+  --f-body:"Source Sans 3","Segoe UI",system-ui,sans-serif; --f-display:"Source Serif 4",Georgia,serif; --f-mono:"IBM Plex Mono",ui-monospace,Consolas,monospace }
+@media (prefers-color-scheme: dark) { :root { --paper:#16191b; --sheet:#1f2326; --ink:#e6e8e4; --muted:#9aa2a6; --rule:#343a3e;
+  --red:#ef7a6e; --red-soft:#3b2220; --green:#7cc3a0; --green-soft:#1d3329; --amber:#e8b75a; --amber-soft:#3a2e14; --blue:#8fb0f0; color-scheme:dark } }
+* { box-sizing: border-box }
+body { background: var(--paper); color: var(--ink); font: 15px/1.45 var(--f-body); margin: 0 }
+.wrap { max-width: 1180px; margin: 0 auto; padding: 22px 16px 80px }
+h1 { font: 600 1.7rem/1.2 var(--f-display); margin: 0 0 .3rem }
+h2 { font: 600 1.25rem/1.3 var(--f-display); margin: 1.6rem 0 .4rem; border-bottom: 1px solid var(--rule); padding-bottom: 4px }
+h3 { font: 600 1.02rem/1.3 var(--f-body); margin: 1.1rem 0 .3rem }
+a { color: var(--blue) }
+.muted { color: var(--muted) } .small { font-size: .86rem } .mono { font-family: var(--f-mono) }
+table { border-collapse: collapse; background: var(--sheet); border: 1px solid var(--rule); font-size: .9rem; margin: .3rem 0 }
+th, td { padding: 5px 9px; border-bottom: 1px solid var(--rule); text-align: left; vertical-align: top }
+th { font-weight: 600; background: var(--paper) }
+td.n { text-align: right; font-variant-numeric: tabular-nums }
+.met { background: var(--red-soft); color: var(--red); font-weight: 700 }
+.pass { background: var(--green-soft); color: var(--green); font-weight: 700 }
+.notyet { background: var(--amber-soft); color: var(--amber); font-weight: 700 }
+.pill { display: inline-block; padding: 2px 7px; border-radius: 99px; font-size: .78rem }
+ul.items { margin: .2rem 0; padding-left: 1.2rem; font-size: .9rem }
+ul.items li { margin: 2px 0 }
+.note { max-width: 900px }
+details summary { cursor: pointer; color: var(--blue) }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>Harvest results</h1>
+  <div class="muted small">Each publication's <span class="mono">harvest/results.json</span>, as the scoring recorded it. <a href="/review/count/">The count page</a> · <a href="/review/puzzle/">the puzzles</a></div>
+  <div id="out"></div>
+</div>
+<script>
+const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const cell = v => (typeof v === "number") ? `<td class="n">${v}</td>` : `<td>${v && typeof v === "object" && v.link ? `<a href="${esc(v.link)}">${esc(v.text)}</a>` : esc(v)}</td>`;
+function verdict(s) {
+  if (s.met === null || s.met === undefined) return `<span class="pill notyet">${esc(s.state || "not measured yet")}</span>`;
+  return s.met ? `<span class="pill met">STOP: met</span>` : `<span class="pill pass">not met</span>`;
+}
+async function main() {
+  const r = await (await fetch("/api/results")).json();
+  if (!r.results.length) { document.getElementById("out").innerHTML = `<p class="muted">No results recorded yet (blitz harvest results).</p>`; return; }
+  document.getElementById("out").innerHTML = r.results.map(res => `
+    <h2>${esc(res.title || res.publication)}</h2>
+    <div class="muted small">scored ${esc((res.made || "").slice(0, 16).replace("T", " "))} · recorded ${esc((res.recorded || "").slice(0, 16).replace("T", " "))} · ${esc(res.scope || "")}</div>
+    ${res.summary ? `<p class="note">${esc(res.summary)}</p>` : ""}
+    ${(res.stop_conditions || []).length ? `<h3>Stop conditions (design/rethink.md 2b)</h3>
+      <table><tr><th>condition</th><th>measured</th><th>threshold</th><th></th><th>on</th></tr>
+      ${res.stop_conditions.map(s => `<tr><td>${esc(s.rule)}</td><td>${esc(s.value)}</td><td>${esc(s.threshold)}</td><td>${verdict(s)}</td><td class="small">${esc(s.on || "")}</td></tr>`).join("")}</table>` : ""}
+    ${(res.tables || []).map(t => `<h3>${esc(t.title)}</h3>${t.note ? `<div class="muted small note">${esc(t.note)}</div>` : ""}
+      <table><tr>${t.columns.map(c => `<th>${esc(c)}</th>`).join("")}</tr>${t.rows.map(row => `<tr>${row.map(cell).join("")}</tr>`).join("")}</table>`).join("")}
+    ${(res.lists || []).map(l => `<h3>${esc(l.title)} <span class="muted small">(${l.items.length})</span></h3>
+      ${l.note ? `<div class="muted small note">${esc(l.note)}</div>` : ""}
+      <details ${l.items.length <= 12 ? "open" : ""}><summary>show</summary><ul class="items">${l.items.map(i => `<li>${i.link ? `<a href="${esc(i.link)}">${esc(i.text)}</a>` : esc(i.text)}${i.note ? ` <span class="muted">${esc(i.note)}</span>` : ""}</li>`).join("")}</ul></details>`).join("")}
+  `).join("");
+}
+main();
+</script>
+</body>
+</html>
