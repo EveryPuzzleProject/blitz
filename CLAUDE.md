@@ -16,8 +16,11 @@ proxy for the xd file: everything in the xd must be visible there, with its proo
 - **Decisions are notes**, shown on the page and kept in the xd (e.g. "two grids stacked
   here to keep the printed numbering").
 
-Publishing reviewed puzzles to the site: build their packets with xword-ocr's
-`task-packets --current-review`, then `blitz site-publish`.
+Publishing reviewed puzzles to the site: build their packets with xword-ocr 0.x's
+`task-packets --current-review`, then `blitz site-publish`. The old pipeline's commands (task-packets,
+watch, relink, import-reviews, ...) are on xword-ocr's branch `0.x` since 1.0: run them from
+`~/Projects/xword-ocr` with `uv run --project ../xword-ocr-0.x xword-ocr ...` (MAINTAINING.md). The new
+run and harvest use the pinned 1.0 toolset (src/blitz/toolset.py).
 
 ## The pipeline: runs quietly in the background
 
@@ -73,7 +76,7 @@ their time on judgement, not on reading puzzles. Every session, and every brief 
 another session or agent, keeps to these rules:
 
 - **The person's interface is our web tools**: the review site (blitz.xwordapp.com/review/:
-  the proof page, Browse, the batch page) and the watch page (`xword-ocr watch`). Whatever a
+  the proof page, Browse, the batch page) and the watch page (xword-ocr 0.x's `watch`). Whatever a
   person should look at shows there, with what they need to judge it at a glance: a thumbnail
   or a crop of the scan, the reason, and a link into the proof page at the right row
   (`?p=<id>&k=<row>`).

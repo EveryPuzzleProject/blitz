@@ -21,6 +21,7 @@ import sys
 import time
 from pathlib import Path
 
+from .. import toolset
 from ..run import folder as F
 from . import count as C
 from . import map as M
@@ -63,8 +64,9 @@ def main(a) -> None:
         todo = [s for s in dict.fromkeys(scans) if a.force or not (run / "pages" / f"{s}.json").exists()]
         print(f"{len(scans)} scan(s), {len(todo)} to scan", flush=True)
         if todo:
-            args = ["uv", "run", "--project", a.xword_ocr, "xword-ocr", "--records", str(repo / "pipeline"), "pages", *todo,
-                    "--out", str(run / "pages"), "--cache", a.cache, "--pub", rules["publication"], "--workers", str(a.workers)]
+            args = toolset.command(toolset.pinned(a.xword_ocr), "--records", str(repo / "pipeline"), "pages", *todo,
+                                   "--out", str(run / "pages"), "--cache", a.cache, "--pub", rules["publication"],
+                                   "--workers", str(a.workers))
             if folder:
                 args += ["--folder", str(folder)]
             subprocess.run(args, check=True)
@@ -101,7 +103,7 @@ def main(a) -> None:
             c = C.write(rules, i, repo)
             print(f"{i}: {c['counts']}")
     elif a.step == "pair":
-        out = PR.pair(rules, repo, issues, Path(a.xword_ocr), Path(a.cache), folder, use_pins=not a.no_pins,
+        out = PR.pair(rules, repo, issues, toolset.pinned(a.xword_ocr), Path(a.cache), folder, use_pins=not a.no_pins,
                        device=getattr(a, "device", "auto"))
         tot = {}
         for i, r in out.items():

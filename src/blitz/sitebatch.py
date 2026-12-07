@@ -54,7 +54,7 @@ def _get(watch: str, path: str) -> bytes:
     except urllib.error.HTTPError as e:
         raise Stop(f"The watch answered {e.code} for {path}: {e.read()[:300].decode('utf-8', 'replace')}")
     except urllib.error.URLError as e:
-        raise Stop(f"No watch at {watch} ({e.reason}): start it (xword-ocr watch --out <harvest> ...) and try again.")
+        raise Stop(f"No watch at {watch} ({e.reason}): start it (xword-ocr 0.x: watch --out <harvest> ...) and try again.")
 
 
 def _slug(s: str) -> str:

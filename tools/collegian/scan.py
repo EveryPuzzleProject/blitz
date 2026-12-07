@@ -23,7 +23,7 @@ Data lives outside the repo (COLLEGIAN_DIR, default ~/Projects/collegian-scans):
 `pages` takes the page a person settled (decisions.jsonl) plus extra_pages.jsonl (pages beyond one per
 date: the 1978-01-20 p1 reprint stub), and the box from box_fixes.jsonl, else crops.tsv, else the extra
 page's own. Files already on disk are never fetched again. Then:
-    cd ../xword-ocr && uv run xword-ocr harvest --folder ~/Projects/collegian-scans --pubid collegian --out harvests/collegian
+    cd ../xword-ocr && uv run --project ../xword-ocr-0.x xword-ocr harvest --folder ~/Projects/collegian-scans --pubid collegian --out harvests/collegian
 
 Archive: https://panewsarchive.psu.edu/lccn/sn85054904/ (open, IIIF, per-page OCR).
 Pages are scanned from the LAST page backwards, because the puzzle is usually near the

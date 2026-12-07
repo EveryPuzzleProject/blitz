@@ -19,7 +19,7 @@ The public review site (helpers check agents' reviews in the browser; see site/R
     blitz site-publish-batch <name> [--watch URL] [--dry-run]
                                          the batch page's records for /review/batch/: a snapshot of a
                                          running watch's batch (its current run), then to the site
-    blitz site-import [-o FILE] [--agreed]  what helpers decided, for xword-ocr import-reviews --decisions
+    blitz site-import [-o FILE] [--agreed]  what helpers decided, for xword-ocr (0.x) import-reviews --decisions
     blitz sync <pub> <folder> [--go] [--commit]  the site's work into the record: import, relink, sign off,
                                          sync; stops on surprises (dry run without --go)
     blitz checkup [folder] [--all]       grade each reviewed puzzle: check closely / worth a look / looks clean
@@ -380,7 +380,7 @@ def cmd_sync(a) -> None:
 
     folder = Path(a.folder)
     repo = Path(a.repo or f"../{a.pub}")
-    r = sync(a.pub, folder, xword_ocr=Path(a.xword_ocr), repo=repo, by=a.by,
+    r = sync(a.pub, folder, xword_ocr=Path(a.xword_ocr), xword_ocr_0x=a.xword_ocr_0x, repo=repo, by=a.by,
              decisions=Path(a.decisions) if a.decisions else None, go=a.go, commit=a.commit, max_lines=a.max_lines)
     if a.json:
         print(json.dumps(r, indent=1, ensure_ascii=False))
@@ -878,7 +878,7 @@ def cmd_puzzle(a) -> None:
             c = compare.run(d)["counts"]
             print(f"{d.name}: {c['agreed']} of {c['values']} values agreed, {c['differ']} differ")
         elif a.step == "trace":
-            c = trace.run(d, records, store, cache)["counts"]
+            c = trace.run(d, records, store, cache, a.xword_ocr)["counts"]
             print(f"{d.name}: clues {c['clues']}, headers {c['headers']}, squares {c['squares']}")
         elif a.step == "adjudicate":
             if a.collect:
@@ -974,7 +974,7 @@ def main(argv=None) -> None:
                                                   "to the review site's /review/batch/")
     q.add_argument("name", help="the batch's name on the site, e.g. games-1977-79 (as site-publish --batch)")
     q.add_argument("--title", help="its heading, e.g. 'GAMES 1977-79' (default: the name)")
-    q.add_argument("--watch", default="http://127.0.0.1:8772", help="the running watch (xword-ocr watch) to snapshot")
+    q.add_argument("--watch", default="http://127.0.0.1:8772", help="the running watch (xword-ocr 0.x watch) to snapshot")
     q.add_argument("--packets", help="instead of a watch: a folder of proof packets read by hand (blitz hand-packets)")
     q.add_argument("--pub", help="with --packets: the publication's id, e.g. newyorkworld")
     q.add_argument("--run", help="the text step run (default: the watch's current one, from the publication's "
@@ -996,7 +996,7 @@ def main(argv=None) -> None:
     q.add_argument("--all", action="store_true", help="also list the puzzles that are only worth a look")
     q.set_defaults(fn=cmd_checkup)
     sub.add_parser("site-status", help="how many puzzles on the site have been checked, by how many helpers, and where they disagree").set_defaults(fn=cmd_site_status)
-    q = sub.add_parser("site-import", help="what helpers decided on the site, for xword-ocr import-reviews --decisions")
+    q = sub.add_parser("site-import", help="what helpers decided on the site, for xword-ocr 0.x import-reviews --decisions")
     q.add_argument("-o", "--out")
     q.add_argument("--agreed", action="store_true", help="only puzzles two or more helpers agree on (see site-status)")
     q.set_defaults(fn=cmd_site_import)
@@ -1010,7 +1010,10 @@ def main(argv=None) -> None:
                                                        "(a current-review folder should credit nothing to it)")
     q.add_argument("--decisions", help="a site-import file instead of fetching")
     q.add_argument("--repo", help="the publication's checkout (default ../<pub>)")
-    q.add_argument("--xword-ocr", default="../xword-ocr", help="the xword-ocr checkout with harvests/<pub>")
+    q.add_argument("--xword-ocr", default="../xword-ocr", help="the folder with harvests/<pub> (the old pipeline's; "
+                                                           "its commands run with xword-ocr 0.x's code: --xword-ocr-0x)")
+    q.add_argument("--xword-ocr-0x", help="a checkout of xword-ocr's branch 0.x (default $XWORD_OCR_0X, else "
+                                          "~/Projects/xword-ocr-0.x)")
     q.add_argument("--go", action="store_true", help="do it (default: the dry run and its report)")
     q.add_argument("--commit", action="store_true", help="commit the publication's repo at the end")
     from .sync import MAX_LINES
@@ -1150,6 +1153,8 @@ def main(argv=None) -> None:
     q.add_argument("--supersedes", type=int, help="collect: a re-read takes this voting reading's place")
     q.add_argument("--force", action="store_true", help="locate: replace an existing puzzle.json (its log is kept)")
     q.add_argument("--records", help="the publication's pipeline/ia stage records (default: <folder>/../../pipeline/ia)")
+    q.add_argument("--xword-ocr", help="trace: the checkout of the pinned xword-ocr (default $XWORD_OCR, else "
+                                       "~/Projects/xword-ocr; it must be the release src/blitz/toolset.py pins)")
     q.add_argument("--store", help="xword-ocr's artifact store (default ~/Projects/xword-ocr/.cache/artifacts)")
     q.add_argument("--cache", help="the page images, <scan>/leafNNNN.jpg (default ~/Projects/xword-ocr/.cache/ia)")
     q.add_argument("--port", type=int, default=8765, help="serve: the local port")
@@ -1170,7 +1175,8 @@ def main(argv=None) -> None:
     q.add_argument("--issues-file", help="a TSV whose first column is the issue date")
     q.add_argument("--run", help="the run folder outside the repos: page scans in <run>/pages, map tasks in <run>/map "
                                  "(default $EPP_RUNS/harvest/<publication>, else ~/Projects/blitz-work/runs/harvest/<publication>)")
-    q.add_argument("--xword-ocr", default=str(Path.home() / "Projects" / "xword-ocr"), help="xword-ocr's checkout (its toolset)")
+    q.add_argument("--xword-ocr", help="the checkout of the pinned xword-ocr (default $XWORD_OCR, else ~/Projects/xword-ocr; "
+                                       "it must be the release src/blitz/toolset.py pins)")
     q.add_argument("--cache", default=str(Path.home() / "Projects" / "xword-ocr" / ".cache" / "ia"), help="the page-image cache")
     q.add_argument("--folder", help="a page folder (pages.tsv) the scans come from (publications with a folder source)")
     q.add_argument("--workers", type=int, default=3)

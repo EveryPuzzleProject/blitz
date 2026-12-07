@@ -29,6 +29,7 @@ from collections import Counter
 from datetime import datetime
 from pathlib import Path
 
+from . import toolset
 from .work import Stop
 
 # Refuse an import that credits one name with more ledger lines than this (on 2026-10-11 a replayed
@@ -36,9 +37,10 @@ from .work import Stop
 MAX_LINES = 150
 
 
-def _xo(xword_ocr: Path, *args: str) -> str:
-    """Run an xword-ocr command in its checkout (it reads harvests/<pub> relative to there)."""
-    p = subprocess.run(["uv", "run", "xword-ocr", *args], cwd=xword_ocr, capture_output=True, text=True,
+def _xo(xword_ocr: Path, *args: str, code: Path | None = None) -> str:
+    """Run an old pipeline command (xword-ocr 0.x: import-reviews, relink, signoff, volunteer-sync) in the folder
+    that holds harvests/<pub> (it reads them relative to there), with a 0.x checkout's code (toolset.old)."""
+    p = subprocess.run(toolset.command(toolset.old(code), *args), cwd=xword_ocr, capture_output=True, text=True,
                        encoding="utf-8", check=False)
     out = (p.stdout or "") + (p.stderr or "")
     out = "\n".join(line for line in out.splitlines() if "[RapidOCR]" not in line)
@@ -89,8 +91,11 @@ def surprises(credits: dict[str, Counter], dry: str, by: str, max_lines: int) ->
 
 
 def sync(pub: str, folder: Path, *, xword_ocr: Path, repo: Path, by: str, decisions: Path | None = None,
-         go: bool = False, commit: bool = False, max_lines: int = MAX_LINES, work_dir: Path | None = None) -> dict:
+         go: bool = False, commit: bool = False, max_lines: int = MAX_LINES, work_dir: Path | None = None,
+         xword_ocr_0x: str | Path | None = None) -> dict:
+    """xword_ocr: the folder with harvests/<pub>; xword_ocr_0x: the 0.x checkout whose code runs there."""
     harvest = Path("harvests") / pub
+    code = toolset.old(xword_ocr_0x)
     if not (xword_ocr / harvest).exists():
         raise Stop(f"No harvest at {xword_ocr / harvest}")
     if not (folder / ".").exists():
@@ -128,7 +133,7 @@ def sync(pub: str, folder: Path, *, xword_ocr: Path, repo: Path, by: str, decisi
     step("import-reviews --dry-run")
     args = ["import-reviews", str(folder.resolve()), "--pubid", pub, "--by", by, "--decisions", str(Path(decisions).resolve()),
             "--fixes", str((repo / "fixes" / "fixes.toml").resolve())]
-    dry = _xo(xword_ocr, *args, "--dry-run")
+    dry = _xo(xword_ocr, *args, "--dry-run", code=code)
     credits = dry_run_credits(dry)
     report["would_append"] = {log: {f"{w}: {a} {k}".strip(): n for (w, a, k), n in c.items()} for log, c in credits.items()}
     found = surprises(credits, dry, by, max_lines)
@@ -139,15 +144,15 @@ def sync(pub: str, folder: Path, *, xword_ocr: Path, repo: Path, by: str, decisi
     # 3. the real thing
     before = {f.name: f.read_text(encoding="utf-8") for f in (repo / "xd").glob("*.xd")}
     step("import-reviews")
-    report["import"] = _xo(xword_ocr, *args).strip().splitlines()[-6:]
+    report["import"] = _xo(xword_ocr, *args, code=code).strip().splitlines()[-6:]
     step("relink")
-    _xo(xword_ocr, "relink", "--out", str(harvest), "--fixes", str((repo / "fixes" / "fixes.toml").resolve()))
+    _xo(xword_ocr, "relink", "--out", str(harvest), "--fixes", str((repo / "fixes" / "fixes.toml").resolve()), code=code)
     step("signoff")
     signed = _xo(xword_ocr, "signoff", "--out", str(harvest), "--fixes", str((repo / "fixes" / "fixes.toml").resolve()),
-                 *sorted(in_batch))
+                 *sorted(in_batch), code=code)
     report["signoffs"] = [l for l in signed.splitlines() if l.startswith("signed off")]
     step("volunteer-sync")
-    _xo(xword_ocr, "volunteer-sync", "--out", str(harvest), "--fixes", str((repo / "fixes" / "fixes.toml").resolve()))
+    _xo(xword_ocr, "volunteer-sync", "--out", str(harvest), "--fixes", str((repo / "fixes" / "fixes.toml").resolve()), code=code)
 
     # 4. every xd that changed belongs to a puzzle this import touched
     step("check")

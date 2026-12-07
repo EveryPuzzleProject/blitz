@@ -60,7 +60,7 @@ uv run --extra site blitz site-publish ../xword-ocr/harvests/judge/tasks-final -
 without it, `site-publish` publishes the puzzles and their cards together. A publish closes the
 folder's open cards that aren't in the new list (settled, or the key changed); cards are never
 deleted, so answers on them still import. `site-import` puts each puzzle's cards and answers under
-`squares`, and xword-ocr's `import-reviews --decisions` appends them to the ledger (see its
+`squares`, and xword-ocr 0.x's `import-reviews --decisions` appends them to the ledger (see its
 `docs/review-runbook.md`). A "flag a mistake" path from the live puzzle into these cards is
 designed in `design/flag-a-mistake.md`.
 
@@ -145,7 +145,7 @@ and lists them on the page. Share the link. To bring back what helpers decided:
 uv run blitz site-import -o ../blitz-work/site-decisions.json
 ```
 
-then, in xword-ocr, `import-reviews <folder> --pubid judge --by "..." --decisions <that file>`, and
+then, in xword-ocr with the 0.x code (MAINTAINING.md), `import-reviews <folder> --pubid judge --by "..." --decisions <that file>`, and
 `uv run blitz site-close <puzzles...>` to take imported puzzles off the page.
 
 `uv run --extra site blitz site-status` shows how many puzzles have been checked by how many helpers, and lists
