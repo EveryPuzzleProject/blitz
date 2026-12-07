@@ -57,9 +57,9 @@ def build(rules: dict, issue: str, repo: Path) -> tuple[dict, list[dict]]:
     for a, b in pg.get("duplicates", []):
         twins.setdefault(b, []).append(a)
     def repeat(e: dict) -> str | None:
-        """The grid this one repeats, when map-collect's check passed (a map collected before the check: as the map
-        says). A repeat that fails its check is counted as its own grid, with a doubt."""
-        return e.get("same_as") if e.get("same_as") and e.get("repeat_ok") is not False else None
+        """The grid this one repeats, only when map-collect's check passed. A repeat that failed its check, or was
+        never checked (a map collected before the check), is counted as its own grid, with a doubt."""
+        return e.get("same_as") if e.get("same_as") and e.get("repeat_ok") is True else None
 
     for e in mp["grids"]:  # the map's repeats: the same printed page photographed twice in one scan
         if repeat(e):
@@ -117,7 +117,9 @@ def build(rules: dict, issue: str, repo: Path) -> tuple[dict, list[dict]]:
             state, held = "counted", []
         else:
             state, held = "located", []
-        doubts = ([f"repeat unchecked: the map says it repeats {e['same_as']}; counted on its own"] if e.get("same_as") else [])             + [f"{c['check']}: {c['says']}" for c in failed] + ([] if has_clues or z["kind"] == "diagramless" or not inscope
+        unchecked = "repeat unchecked" + ("" if "repeat_ok" in e else " (map collected before the check)")
+        doubts = ([f"{unchecked}: the map says it repeats {e['same_as']}; counted on its own"] if e.get("same_as") else []) \
+            + [f"{c['check']}: {c['says']}" for c in failed] + ([] if has_clues or z["kind"] == "diagramless" or not inscope
                                                                      else ["clues: the map names no clue blocks"])
         pz_pages = []
         if g:
@@ -183,6 +185,13 @@ def write(rules: dict, issue: str, repo: Path, dry: bool = False) -> dict:
                                   + f"; {len(pz['pages'])} page(s)"})
         if not dry:
             F.save(d, "puzzle.json", pz)
-    if not dry:
+    def same(c: dict | None) -> dict | None:  # count.json less when it was made and what this run kept
+        if c is None:
+            return None
+        return {**{k: v for k, v in c.items() if k != "made"},
+                "puzzles": [{k: v for k, v in z.items() if k != "kept"} for z in c.get("puzzles", [])]}
+    if same(F.load(idir, "count.json")) == same(count):
+        count["unchanged"] = "count.json made before from the same inputs, the same: not written again"
+    elif not dry:
         F.save(idir, "count.json", count)
     return count

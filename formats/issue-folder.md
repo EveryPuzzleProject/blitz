@@ -22,8 +22,10 @@ Each step reruns only when its inputs changed: `scan` skips a scan whose page sc
 it reuse their records); `pages` stands while the page scans' hashes are the same; `map-task` while pages.json
 and the map rules are; `map-collect` refuses a map made from another pages.json; `count` leaves a folder alone
 when it was written from the same pages.json and map.json, and never touches a folder a later step has worked on;
-`pair` writes nothing when every window issue's count.json and pages.json, the rules and the pins hash the same as
-the pairing.json it made before (`inputs`), and leaves a puzzle.json alone (no write, no log line) when its
+`count` does not write count.json again when it comes out the same (apart from when it was made); `pair` compares
+its inputs first and neither fits nor writes when every window issue's count.json and pages.json, the rules and the
+pins hash the same as the pairing.json it made before (`inputs`; an issue sharing window issues with one paired
+again is paired again too), and leaves a puzzle.json alone (no write, no log line) when its
 pairing comes out the same.
 
 ## Rules: `rules/harvest.json` (harvest-rules/1)
@@ -99,7 +101,8 @@ A `same_as` entry gets these checks instead, and `repeat_ok` (no check false):
 - `repeat-folio`: the folios printed on both pages are the same, where each page has one number alone in its top or
   bottom band (otherwise not read, `ok` null, not checked; pages.json's folio is not used, since it comes from an
   offset and differs leaf to leaf in one scan).
-A repeat that fails is counted as its own grid (count ignores its `same_as`), with a `repeat unchecked` doubt.
+A repeat that fails, or has no `repeat_ok` (a map collected before the check), is counted as its own grid (count
+ignores its `same_as`), with a `repeat unchecked` doubt ("map collected before the check" for the second).
 
 `gridless`: puzzles printed with no grid; only `diagramless` is kept (counted, `held: shape`); any other gridless
 puzzle becomes a `doubts` entry. `doubts`: `{page, what, why}`, `what` `grid missed`, `page not given` or `repeat unchecked`: each goes
@@ -131,7 +134,7 @@ white squares lettered); the puzzle's own empty grid is never one.
 One line per mark, only appended to: `at`, `issue`, `page` (a main-scan page id), `crosswords` (0-20, or null:
 not sure), `by`, `source` (the count page; "for every page not yet marked" for the bulk mark), `note`. The latest
 mark on a page stands. A crossword counts on the page its grid is printed on (a diagramless on its clues' page);
-one spanning two pages counts on the left. On an issue to count, the count page hides what the harvest found
+one spanning two pages counts on the left. On an issue to count, the count page is not sent what the harvest found
 (its tags and boxes) until every page is marked, so the count is the person's own; the census tags show.
 
 ## decisions.jsonl (confirmations)

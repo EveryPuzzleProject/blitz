@@ -166,9 +166,15 @@ def count_data(repo: Path, issue: str) -> dict:
                       "harvest": found.get(p["id"], []),
                       "census": [c for c in old.get("candidates", []) if c.get("leaf") == p["leaf"] and c.get("scan") == p["scan"]]})
     mk = latest_marks(marks(repo, issue))
+    to_count = issue in count_issues(repo)
+    full = bool(pages) and all(p["id"] in mk for p in pages)
+    shown = not to_count or full
+    if not shown:  # an issue to count: what the harvest found is not sent until every page is marked
+        for p in pages:
+            p["grids"], p["harvest"] = [], []
     return {"issue": issue, "scan": pg["scans"][0]["scan"], "pages": pages, "marks": mk,
-            "to_count": issue in count_issues(repo), "fully_marked": bool(pages) and all(p["id"] in mk for p in pages),
-            "exclusions": exclusions(repo, issue),
+            "to_count": to_count, "fully_marked": full, "harvest_shown": shown,
+            "exclusions": exclusions(repo, issue) if shown else [],
             "census_from": old.get("from"), "count_made": (ct or {}).get("made")}
 
 

@@ -21,10 +21,14 @@ pairings on dates the owner's truth says printed no key, where the old matcher m
 Per the brief, nothing was tuned after this score. The diagnosis follows, so the next slice knows what to fix.
 
 The Collegian truth includes keys the old matcher found and the owner accepted, so it favours the old matcher: 58
-against 61 is a conservative comparison. Collegian pairing was not re-run or re-scored after the review. Its maps
-were also not re-collected under the new repeat check, so its few `same_as` links (such as the 1980-04-16 spread)
-are still the map's word: count.py takes a `same_as` whose check never ran as the map gives it, and only refuses
-one whose check failed.
+against 61 is a conservative comparison.
+
+After the re-review, count trusts a `same_as` only when its check ran and passed, so the Collegian maps were
+re-collected from the saved map answers (code only, no model calls) under the repeat check and numbers-fit at 90%.
+Its one repeat, the 1980-04-16 spread, passes. Re-counting changed no puzzle's state, kind or scope; 83 issues
+changed only in the wording of the numbers-fit doubt. The changed hashes invalidated pairing, so it was re-run
+(blind, `--no-pins`, as before; 3.5 s on cached fits): all 95 pairings came out the same as the committed ones,
+so **the Collegian numbers do not move** and the scores were not re-run. Nothing was tuned.
 
 ### Why the Collegian keys fall short (diagnosis, not fixed)
 
@@ -97,10 +101,11 @@ Changes the run needed:
 
 - **Every `same_as` is checked by code** (map-collect, since the review). The smaller grid's black squares must fit
   a window of the larger one with at most `max(4, squares/12)` differing, and where each page prints one folio,
-  the folios must agree. Of 151 GAMES repeats, **137 pass and 14 fail**; a failing one is counted as its own grid
+  the folios must agree. Of 151 GAMES repeats, **139 pass and 12 fail**; a failing one is counted as its own grid
   with a `repeat unchecked` doubt. Among the 14: the two Complementary Copies grids in 1980-11 (59 squares differ:
-  two puzzles, now both counted); a 14x37 variety in 1982-01 (429 differ); the three pieces of the 1982-10 Kiddie
-  Lit key, which don't fit inside the 15x14 piece; and nine small out-of-scope grids. Earlier the map's word was
+  two puzzles, now both counted); a 14x37 variety in 1982-01 (429 differ); two pieces of the 1982-10 Kiddie
+  Lit key (7x15 and 9x15), which don't fit inside its 15x14 piece; and eight small grids (out-of-scope puzzles,
+  answer grids, an advertisement). Earlier the map's word was
   taken.
 - **numbers-fit tightened:** at least 90% of the clue numbers read in the linked blocks must be start squares of the
   grid (both shares recorded). It now fails on two in-scope crosswords, 1982-01 L002 (31 of 71) and 1982-09 L034

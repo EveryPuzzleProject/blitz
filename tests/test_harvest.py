@@ -175,3 +175,45 @@ def test_exclusions_are_doubts_until_confirmed(tmp_path: Path):
     assert d["by"] == "a" and d["at"] and d["source"] and d["what"] == "exclusions confirmed"
     V.confirm_correction(tmp_path, {"by": "b", "pid": "p1", "field": "clue_pages+", "value": ["s", 1]})
     assert V.decisions(tmp_path)[0]["agree"] is True
+
+
+def test_count_trusts_only_a_checked_repeat(tmp_path: Path):
+    """A same_as with no repeat_ok (a map collected before the check) is counted on its own, with a doubt."""
+    from blitz.harvest import count as C
+    idir = tmp_path / "issues" / "1980-03-01"
+    idir.mkdir(parents=True)
+    cells = ["..#..", ".....", "#...#", ".....", "..#.."]
+
+    def grid(gid):
+        return {"id": gid, "box": [0, 0, 50, 50], "rows": 5, "cols": 5, "cells": cells, "filled": False, "from": "layout"}
+    pages = [{"id": f"s0-L0{n}", "s": 0, "scan": "x", "leaf": n, "folio": n, "records": {}, "blocks": [],
+              "grids": [grid(f"s0-L0{n}-g1")]} for n in (10, 11)]
+    (idir / "pages.json").write_text(json.dumps({"version": "pages/1", "scans": [{"n": 0, "scan": "x"}], "pages": pages}),
+                                     encoding="utf-8")
+    first = {"grid": "s0-L010-g1", "page": "s0-L010", "kind": "crossword", "checks": []}
+    for rep, n_puzzles, doubt in (({"repeat_ok": True}, 1, None), ({"repeat_ok": False}, 2, "repeat unchecked:"),
+                                  ({}, 2, "repeat unchecked (map collected before the check)")):
+        e = {"grid": "s0-L011-g1", "page": "s0-L011", "kind": "crossword", "same_as": "s0-L010-g1", "checks": [], **rep}
+        (idir / "map.json").write_text(json.dumps({"grids": [first, e], "doubts": []}), encoding="utf-8")
+        ct, _ = C.build(RULES, "1980-03-01", tmp_path)
+        assert len(ct["puzzles"]) == n_puzzles
+        if doubt:
+            assert ct["puzzles"][1]["doubts"][0].startswith(doubt)
+
+
+def test_count_data_withholds_the_harvest_until_marked(tmp_path: Path):
+    (tmp_path / "rules").mkdir()
+    (tmp_path / "rules" / "harvest.json").write_text(json.dumps(RULES), encoding="utf-8")
+    idir = tmp_path / "issues" / "1980-01-01"
+    idir.mkdir(parents=True)
+    g = {"id": "s0-L001-g1", "box": [0, 0, 9, 9], "filled": False, "rows": 5, "cols": 5}
+    (idir / "pages.json").write_text(json.dumps({"scans": [{"n": 0, "scan": "x"}], "pages": [
+        {"id": "s0-L001", "s": 0, "scan": "x", "leaf": 1, "folio": 1, "size": [10, 10], "grids": [g]}]}), encoding="utf-8")
+    (idir / "count.json").write_text(json.dumps({"puzzles": [{"pid": "p", "kind": "crossword", "title": "", "state": "located",
+                                                             "page": "s0-L001", "grid": "s0-L001-g1"}], "not_puzzles": []}),
+                                     encoding="utf-8")
+    d = V.count_data(tmp_path, "1980-01-01")
+    assert d["to_count"] and not d["harvest_shown"] and d["pages"][0]["harvest"] == [] and d["pages"][0]["grids"] == []
+    V.add_mark(tmp_path, "1980-01-01", {"page": "s0-L001", "crosswords": 1, "by": "a"})
+    d = V.count_data(tmp_path, "1980-01-01")
+    assert d["harvest_shown"] and d["pages"][0]["harvest"][0]["pid"] == "p"

@@ -144,6 +144,27 @@ def pair(rules: dict, repo: Path, issues: list[str], xword_ocr: Path, cache: Pat
     issues = [i for i in issues if i not in waiting]
     if not issues:
         raise FileNotFoundError("no issue has its whole key window counted")
+    # run once: what each pairing is made from (every window issue's count and pages, the rules, the pins), compared
+    # before any key fit runs; an issue whose inputs are unchanged is neither fitted nor written again
+    pins_file = Path(rules["_repo"]) / "rules" / "pins.tsv"
+    pins_rec = (F.text_sha(pins_file) if pins_file.exists() else "none") if use_pins else "not used (--no-pins)"
+    rules_file = Path(rules["_repo"]) / "rules" / "harvest.json"
+    wins = {i: sorted(set(window(rules, i, order)) | {i}) for i in issues}
+    inputs = {i: {**{f"{w}/count.json": F.text_sha(repo / "issues" / w / "count.json") for w in wins[i]},
+                  **{f"{w}/pages.json": F.text_sha(repo / "issues" / w / "pages.json") for w in wins[i]},
+                  "rules/harvest.json": F.text_sha(rules_file), "rules/pins.tsv": pins_rec} for i in issues}
+    olds = {i: F.load(repo / "issues" / i, "pairing.json") for i in issues}
+    todo = {i for i in issues if olds[i] is None or olds[i].get("version") != VERSION or olds[i].get("inputs") != inputs[i]}
+    while True:  # an issue sharing window issues with one paired again is paired again too (one key, two puzzles)
+        near = {i for i in issues if i not in todo and any(set(wins[i]) & set(wins[t]) for t in todo)}
+        if not near:
+            break
+        todo |= near
+    kept = {i: {**olds[i], "kept": "made before from the same inputs: not fitted or written again"}
+            for i in issues if i not in todo}
+    issues = [i for i in issues if i in todo]
+    if not issues:
+        return kept
     pinned = pins(rules) if use_pins else {}
     lo, hi = rules.get("key_pitch", DEFAULT_PITCH)
     # true: fit on every answer page in the window; "named": only on pages the puzzle points to (ruled keys the
@@ -193,9 +214,6 @@ def pair(rules: dict, repo: Path, issues: list[str], xword_ocr: Path, cache: Pat
                                                                                       for row in blacks(g["cells"])],
                          "min_pitch": lo, "max_pitch": hi})
     fits = run_fits(jobs, rules, xword_ocr, cache, folder) if not dry else {}
-    pins_file = Path(rules["_repo"]) / "rules" / "pins.tsv"
-    pins_rec = (F.text_sha(pins_file) if pins_file.exists() else "none") if use_pins else "not used (--no-pins)"
-    rules_file = Path(rules["_repo"]) / "rules" / "harvest.json"
     out: dict[str, dict] = {i: {"format": FORMAT, "version": VERSION, "issue": i, "made": F.now(), "tool": F.TOOL,
                                 "pins": pins_rec, "puzzles": []} for i in issues}
     claims: dict[str, list] = {}
@@ -289,19 +307,15 @@ def pair(rules: dict, repo: Path, issues: list[str], xword_ocr: Path, cache: Pat
     for i in issues:
         out[i]["counts"] = {d: sum(1 for r in out[i]["puzzles"] if r.get("decision") == d)
                             for d in ("paired", "pinned", "choose", "none")}
-        win = sorted({x for r in out[i]["puzzles"] for x in r["window"]} | {i})
-        # what this pairing was made from: every window issue's count and pages, the rules, the pins
-        out[i]["inputs"] = {**{f"{w}/count.json": F.text_sha(repo / "issues" / w / "count.json") for w in win},
-                            **{f"{w}/pages.json": F.text_sha(repo / "issues" / w / "pages.json") for w in win},
-                            "rules/harvest.json": F.text_sha(rules_file), "rules/pins.tsv": pins_rec}
-        old = F.load(repo / "issues" / i, "pairing.json")
-        if old is not None and old.get("version") == VERSION and old.get("inputs") == out[i]["inputs"]:
-            out[i]["kept"] = "made before from the same inputs: not written again"
-            continue  # run once: nothing it was made from changed
+        out[i]["inputs"] = inputs[i]
+        old = olds[i]
+        if old is not None and old.get("version") == VERSION and old.get("inputs") == inputs[i]:
+            out[i]["kept"] = "paired again beside a changed issue, from the same inputs: not written again"
+            continue
         if not dry:
             F.save(repo / "issues" / i, "pairing.json", out[i])
             apply(repo, out[i])
-    return out
+    return {**kept, **out}
 
 
 def _src(pg: dict, p: dict) -> str:
