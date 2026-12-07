@@ -158,8 +158,9 @@ geometry by tools, links by a model, every link checked mechanically.
   false pairings among the dates with no key printed.
 - **GAMES 1980-82, 20 issues**: links are scored against the state after xword-ocr #88, with the
   known wrong links (an Easy Across shipped as Hard, mixed sets) corrected first. There is no
-  count of what was printed, so a person counts four issues from page thumbnails (about an hour,
-  starting from the census candidates) to measure recall.
+  count of what was printed, so the owner counts four issues from page thumbnails (about an hour,
+  starting from the census candidates) to measure recall, on a count page slice 3 builds (a
+  contact sheet per issue: mark each crossword printed), never in chat.
 - Cost of each tier per issue, unmeasured; my guess is $1 to $5 an issue.
 
 **Stop for harvest** if, on those, it finds under 95% of the puzzles in the counted issues or
@@ -309,7 +310,8 @@ puzzles. A failure in one step (say, locate) sends only that step back to the ol
 6. **Re-read the 99 GAMES** once, blind, about $100 to $400, differences as calls?
    *Decided by the owner, 2026-12-06: yes, after slice 1.*
 7. **The audit:** who audits, and is two and a half hours a GAMES year the right size?
-   Recommendation: the owner for GAMES 1983, then a helper.
+   *Decided by the owner, 2026-12-06: the owner audits GAMES 1983 and counts the four GAMES
+   issues for slice 3.* Later years: a helper (recommendation).
 8. **Scope calls:** confirm every `out` in bulk on the results page? Recommendation: yes, the
    owner, until the count's scope calls have proved themselves.
 9. **Freeze the proof page** for shipped puzzles and build no more on it? Recommendation: yes.
