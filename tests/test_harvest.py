@@ -254,3 +254,30 @@ def test_pattern_fit_window_fits_every_page_of_the_window(tmp_path: Path, monkey
         # the puzzle's own page is fitted too in "window" mode, but its own grid is never a candidate
         got = [j for j in seen.get("jobs", []) if j != "p1@1978-08-30/s0-L001"] if want else seen["jobs"]
         assert got == want
+
+
+def test_run_fits_asks_for_the_gpu_only_where_xword_ocr_has_it(tmp_path, monkeypatch):
+    """pair's fits run on xword-ocr's gpu extra when that xword-ocr has one (and --device isn't cpu); an older
+    xword-ocr gets neither the extra nor --device."""
+    import subprocess
+    calls = []
+
+    def fake_run(args, **kw):
+        calls.append(args)
+        out = Path(args[args.index("--out") + 1])
+        out.write_text(json.dumps({"fits": [{"id": "j1", "found": False}], "seconds": 1, "device": "cpu"}), encoding="utf-8")
+        return subprocess.CompletedProcess(args, 0, "", "")
+    monkeypatch.setattr(PR.subprocess, "run", fake_run)
+    rules = {"_repo": str(tmp_path), "publication": "pub"}
+    old, new = tmp_path / "old", tmp_path / "new"
+    old.mkdir(), new.mkdir()
+    (old / "pyproject.toml").write_text('[project]\nname = "xword-ocr"\n', encoding="utf-8")
+    (new / "pyproject.toml").write_text('[project]\nname = "xword-ocr"\n[project.optional-dependencies]\ngpu = ["torch"]\n',
+                                        encoding="utf-8")
+    jobs = [{"id": "j1"}]
+    assert PR.run_fits(jobs, rules, old, tmp_path, None) == {"j1": {"id": "j1", "found": False}}
+    assert "--extra" not in calls[-1] and "--device" not in calls[-1]
+    PR.run_fits(jobs, rules, new, tmp_path, None)
+    assert calls[-1][4:6] == ["--extra", "gpu"] and calls[-1][-2:] == ["--device", "auto"]
+    PR.run_fits(jobs, rules, new, tmp_path, None, "cpu")
+    assert "--extra" not in calls[-1] and calls[-1][-2:] == ["--device", "cpu"]

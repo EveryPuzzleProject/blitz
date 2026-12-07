@@ -104,15 +104,32 @@ def pins(rules: dict) -> dict[tuple[str, int], dict]:
     return out
 
 
-def run_fits(jobs: list[dict], rules: dict, xword_ocr: Path, cache: Path, folder: Path | None) -> dict[str, dict]:
-    """xword-ocr fit-keys over jobs: {job id: fit}."""
+def gpu_extra(xword_ocr: Path) -> bool:
+    """Whether this xword-ocr has the `gpu` extra (torch, for the fit on a CUDA GPU)."""
+    import tomllib
+    try:
+        pp = tomllib.loads((Path(xword_ocr) / "pyproject.toml").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return False
+    return "gpu" in (pp.get("project", {}).get("optional-dependencies") or {})
+
+
+def run_fits(jobs: list[dict], rules: dict, xword_ocr: Path, cache: Path, folder: Path | None,
+             device: str = "auto") -> dict[str, dict]:
+    """xword-ocr fit-keys over jobs, all in one call (xword-ocr fits the jobs on one page together): {job id: fit}.
+    device: where the fit runs (auto: a CUDA GPU when xword-ocr has its gpu extra and the machine has one; the fit
+    is the same on either, and its records are reused across them)."""
     if not jobs:
         return {}
+    has_gpu = gpu_extra(xword_ocr)  # an xword-ocr before it has no --device either
+    extra = ["--extra", "gpu"] if has_gpu and device != "cpu" else []
     with tempfile.TemporaryDirectory() as td:
         jf, of = Path(td) / "jobs.json", Path(td) / "fits.json"
         jf.write_text(json.dumps(jobs), encoding="utf-8")
-        args = ["uv", "run", "--project", str(xword_ocr), "xword-ocr", "--records", str(Path(rules["_repo"]) / "pipeline"),
+        args = ["uv", "run", "--project", str(xword_ocr), *extra, "xword-ocr", "--records", str(Path(rules["_repo"]) / "pipeline"),
                 "fit-keys", str(jf), "--out", str(of), "--cache", str(cache), "--pub", rules["publication"]]
+        if has_gpu:
+            args += ["--device", device]
         if folder:
             args += ["--folder", str(folder)]
         p = subprocess.run(args, capture_output=True, text=True, encoding="utf-8", errors="replace",
@@ -120,11 +137,12 @@ def run_fits(jobs: list[dict], rules: dict, xword_ocr: Path, cache: Path, folder
         if p.returncode != 0 or not of.exists():
             raise RuntimeError(f"xword-ocr fit-keys failed: {p.stderr[-2000:]}")
         data = json.loads(of.read_text(encoding="utf-8"))
+    print(f"fit-keys: {len(jobs)} fits in {data.get('seconds')}s on {data.get('device', 'cpu')}", file=sys.stderr)
     return {f["id"]: f for f in data["fits"]}
 
 
 def pair(rules: dict, repo: Path, issues: list[str], xword_ocr: Path, cache: Path, folder: Path | None = None,
-         use_pins: bool = True, dry: bool = False) -> dict:
+         use_pins: bool = True, dry: bool = False, device: str = "auto") -> dict:
     """Pair every puzzle of the issues (see the module doc). Returns {issue: pairing}."""
     repo = Path(repo)
     order = issue_order(rules)
@@ -216,7 +234,7 @@ def pair(rules: dict, repo: Path, issues: list[str], xword_ocr: Path, cache: Pat
             jobs.append({"id": jid, "item": p["scan"], "leaf": p["leaf"], "cells": ["".join("#" if b else "." for b in row)
                                                                                       for row in blacks(g["cells"])],
                          "min_pitch": lo, "max_pitch": hi})
-    fits = run_fits(jobs, rules, xword_ocr, cache, folder) if not dry else {}
+    fits = run_fits(jobs, rules, xword_ocr, cache, folder, device) if not dry else {}
     out: dict[str, dict] = {i: {"format": FORMAT, "version": VERSION, "issue": i, "made": F.now(), "tool": F.TOOL,
                                 "pins": pins_rec, "puzzles": []} for i in issues}
     claims: dict[str, list] = {}

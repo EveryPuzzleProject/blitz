@@ -11,7 +11,7 @@ published, nothing was written to the live database, and gxd was not touched.**
 |---|---|---|---|
 | Under 95% of puzzles found (recall of what was printed) | **not measured**: waits for the owner's marks on the four count issues (1980-01, 1980-11, 1982-01, 1982-09) | 95 of 98 crossword pages (96.9%); old finder 47 | GAMES: not measured; Collegian: no |
 | Wrong clue page on more than 2% | 1 of 78 (1.3%) with the 2 truth corrections; **3 of 78 (3.8%) without them** | not measured (clues beside the grid) | **waits**: not met only if a person confirms the 2 corrections |
-| Fewer Collegian keys right than the old matcher | n/a | **58 vs 61** (+2 where the readers choose and the right key is offered) | **yes** |
+| Fewer Collegian keys right than the old matcher | n/a | **58 vs 61** (+2 where the readers choose and the right key is offered); re-scored with `pattern_fit: "window"`: **58 vs 61** again | **yes** |
 
 Not a stop condition, kept apart: **agreement with the old run**, 118 of the old run's 119 GAMES puzzles found
 (99.2%). The old run is not a count of what was printed, so this is not recall.
@@ -29,6 +29,84 @@ Its one repeat, the 1980-04-16 spread, passes. Re-counting changed no puzzle's s
 changed only in the wording of the numbers-fit doubt. The changed hashes invalidated pairing, so it was re-run
 (blind, `--no-pins`, as before; 3.5 s on cached fits): all 95 pairings came out the same as the committed ones,
 so **the Collegian numbers do not move** and the scores were not re-run. Nothing was tuned.
+
+### The re-score with `pattern_fit: "window"` (2026-12-07): it still misses
+
+The owner asked for one re-score with a single change: `pattern_fit: "window"` in the Collegian rules, which fits
+the puzzle's black squares on every main-scan page of every issue in its key window (below, "why the keys fall
+short"). No threshold, era rule or tie-break changed. The same 100 dates and truth, pairing blind (`--no-pins`), run
+once. The results page shows both scores side by side ("The first score and the re-score").
+
+| | first score | re-score (window) | old matcher |
+|---|---|---|---|
+| Keys paired right | 58 of 92 | **58 of 92** | 61 of 92 |
+| Readers choose, the right key among them | 2 | 2 | |
+| False pairings on the 6 no-key dates | 3 | **5** | 0 |
+| Crossword pages found | 95 of 98 | 95 of 98 | |
+| Whole-page key fits | 147 | 3,192 (1,523 pages, 92 puzzles) | |
+| Pairing wall clock | 3 to 5 min | **183 min** (11,000 s of fits, 3.44 s a fit, CPU) | |
+| Model tokens for pairing | 0 | 0 | |
+
+**It still misses: 58 keys right against the old matcher's 61, and 2 more false pairings.** The added cost is
+wall clock only (about 3 hours on the CPU, no tokens). Per the brief, nothing was tuned after this score.
+
+The window did what it was meant to: every 1980-81 puzzle now has its next-issue pages fitted. But the six puzzles it
+changed went from no pairing to a **wrong** pairing (1980-04-22, 09-22, 09-24, 10-01, 1981-03-13) or to a choice
+without the right key (1980-04-15), and
+two no-key dates (1981-03-16, 03-18) gained a false one. Looking at the fits (a crop or two, to diagnose):
+
+- **The best fit is the next day's puzzle, not its key.** Mike Shenk's daily grids repeat block patterns: the
+  1980-09-25 puzzle's empty grid fits the 1980-09-24 puzzle with 2 squares off. The grid's clue numbers pass the
+  "lettered" check (0.6 against a floor of 0.5), so pairing takes it as a key.
+- **The real key fits badly.** On the page the owner marked, the boxed "Answers" key with heavy, outlined letters
+  fits at 30 squares off. Most likely the fit's "least inky patch in a cell's middle" calls its heavily lettered
+  cells black (not checked further).
+
+So fitting more pages was not the missing piece on its own. Two next steps (not done, for the next slice): leave
+out the window's own puzzle grids (count.json already knows every puzzle grid's page and box), and make the
+fit's black-square test hold for heavy boxed lettering. Pages fitted per puzzle could also come down (era limits,
+classifieds only: see the GPU fit below). That matters for the wall clock, not the score; on the GPU the window takes
+10 minutes, not 3 hours.
+
+### The whole-page fit on the GPU (2026-12-07)
+
+The window re-score spent 183 minutes on 3,192 whole-page fits on the CPU. The fit now also runs on a CUDA GPU
+(xword-ocr `gpufit.py`, torch, the `gpu` extra). It is the same search, not a new one: the same cell sizes, places,
+patch ink, threshold and tie order, with the jobs on one page fitted together. The CPU path stays as the fallback.
+`blitz harvest pair --device auto|cpu|cuda` picks the device. auto uses the GPU when the xword-ocr checkout has the
+extra and the machine has CUDA. A fit's record is the same either way (keyfit/2), so either device reuses it.
+
+It was checked against the window re-score: the same 3,192 jobs, re-fitted on the GPU into an empty record
+folder, and the same 95 issues re-paired from those fits.
+
+| | CPU (the re-score) | GPU (RTX 4080) |
+|---|---|---|
+| Seconds a fit | 3.44 | **0.19** |
+| 3,192 fits (the 100 dates) | 10,996 s (183 min of pairing) | **618 s** (10.4 min) |
+| Pairings (95 issues, 92 puzzles) | | **all the same** (0 differ) |
+| Fits with the same placement | | 3,146 of 3,192 |
+| Mismatch counts | | all the same |
+
+The other 46 fits are **exact ties**: two places with the same mismatches and the same tie-break ("soft") score.
+The GPU keeps that score as whole counts of ink pixels, so it is exact, and takes the first tied place. The CPU
+keeps it as float32 shares, and rounding (under 1 part in 10^5) picks one of the tied places. Re-scored with the
+CPU's own arithmetic, every one of the GPU's 46 places ties with the CPU's choice. All 46 are 13 or more squares
+off (not a key), except two at 0, which are the puzzle's own grid on its own page (1977-01-19, 1979-04-16). None
+changes a pairing.
+
+Tolerance: mismatches exact; soft score within 1e-5; the place the same, or an exact tie. The CPU timing ran while
+I was profiling on the same machine, so it may be a little high.
+
+What is left on the table, not in this change (it changes which pages are fitted):
+- **Era limits.** Before September 1978 the key ran in the puzzle's own issue (all 319 truth keys of that era), but
+  the window fits the next issue too: 666 of the 3,192 fits (21%), saved at no cost in keys. In the later era,
+  dropping the same issue (624 fits) or the issue after next (607) would lose keys (23 of 469 truth keys are in
+  the same issue; a few ran two issues on).
+- **Classifieds only.** The window fits about 14 pages an issue; the 1978-81 keys are on the classifieds page, 1 or
+  2 of them. That is about 85-93% fewer fits (about 230-460 instead of 3,192). But it needs a classifieds signal
+  that OCR does not reliably give on these scans, which is why the window was tried.
+- **The puzzle's own grids.** Leaving out the window's puzzle grids (count.json has their pages and boxes) saves
+  few fits but is the fix for the re-score's wrong pairings (above).
 
 ### Why the Collegian keys fall short (diagnosis, not fixed)
 
@@ -144,7 +222,7 @@ repo's `harvest/results.json` and on the results page.
 | Tier one (code), wall clock | scans 3,287 s with 3 workers (9,802 s of worker time); pages, map tasks, count: seconds | fetch 1,417 s; scans 1,921 s with 3 workers; pages, count: seconds |
 | Tier two (map model), kept maps | 3.64M tokens, about $4.92, 182k tokens an issue (**$0.25 an issue**), 133 s an agent | 1.78M tokens, about $2.41, 16k tokens an issue (**$0.022 an issue**; 10 issues an agent, split evenly) |
 | Tier two, spent and discarded | 0.78M tokens: v1 maps of 1982-07, 1980-07, 1980-11, 1982-01, 1982-03 (about $1.06) | none |
-| Pairing (code + key fits) | 5 min (fits on named pages), 1 s without fits | 3 to 5 min a run (fits on answer pages) |
+| Pairing (code + key fits) | 5 min (fits on named pages), 1 s without fits | 3 to 5 min a run (fits on answer pages); 183 min with `pattern_fit: "window"` (3,192 fits on the CPU), 10.4 min on the GPU |
 
 ## Wall clock, and what cost time
 

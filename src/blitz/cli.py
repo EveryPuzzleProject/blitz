@@ -1179,6 +1179,8 @@ def main(argv=None) -> None:
     q.add_argument("--tokens", type=int, help="map-collect: tokens the agent used")
     q.add_argument("--seconds", type=float, help="map-collect: the agent's wall-clock seconds")
     q.add_argument("--no-pins", action="store_true", help="pair: ignore pairings a person pinned (a blind measurement)")
+    q.add_argument("--device", default="auto", choices=["auto", "cpu", "cuda"],
+                   help="pair: where xword-ocr's key fit runs (auto: a CUDA GPU when xword-ocr has its gpu extra)")
     q.add_argument("--force", action="store_true", help="scan: scan again even when a page scan exists")
     q.add_argument("--truth", help="results: the scoring script's output (JSON) to record as harvest/results.json")
     q.set_defaults(fn=cmd_harvest)

@@ -101,7 +101,8 @@ def main(a) -> None:
             c = C.write(rules, i, repo)
             print(f"{i}: {c['counts']}")
     elif a.step == "pair":
-        out = PR.pair(rules, repo, issues, Path(a.xword_ocr), Path(a.cache), folder, use_pins=not a.no_pins)
+        out = PR.pair(rules, repo, issues, Path(a.xword_ocr), Path(a.cache), folder, use_pins=not a.no_pins,
+                       device=getattr(a, "device", "auto"))
         tot = {}
         for i, r in out.items():
             for k, v in r["counts"].items():
