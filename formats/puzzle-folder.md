@@ -46,6 +46,17 @@ unless `--force`, which keeps its log and adds what it replaced.
 - `state`: `counted`, `located`, `read`, `settled`, `shipped`, `waiting`, `held` or `out`. Decide sets `settled`
   (with `decision.decision` = `ship`), `waiting` or `held`; the ship step (slice 5) sets `shipped`.
 - `log`: one line per step run, oldest first: `at`, `step`, `tool`, `says`, and `state` when it changed.
+- **Written by the harvest** (`blitz harvest count` and `pair`, slice 3; formats/issue-folder.md): `state`
+  `counted` (in the issue's count, its clue lists not linked or a link failed its check), `located`, `held`
+  (`held`: a list of reasons, `shape` for a diagramless, `pages (solution): ...` when no printed key fits) or
+  `out` (`out`: why the kind is out of scope); `kind` as the issue map gave it; `title_printed`. Each page's
+  `area` is in the pixels of the cached page image the harvest read (the page's `size` in the issue's
+  pages.json; for archive.org the full scan, for a page folder the folder's image); `clues` and `continuation`
+  pages also carry `blocks` (the OCR text blocks named, issue-pages/2) and `set` (a printed clue set, "Easier
+  Clues"). `located_by` holds `version` (count/1), the hashes of the issue's pages.json and map.json, the
+  map's model and rules, `solution_pointer` (the quote), `doubts` (failed link checks), and after pairing
+  `pairing` (pair/1, its decision) and `solution_candidates` when the readers choose. A folder already past
+  `located`, or made by another step, is left as it is (count.json says `kept`).
 - `voting` (optional): the two readings that vote. Absent, they are the first two readings with role
   `reader`; a re-read collected with `--supersedes <n>` takes reading n's place here.
 

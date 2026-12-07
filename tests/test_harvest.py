@@ -1,0 +1,283 @@
+"""The harvest (slice 3, formats/issue-folder.md): rules, tier one's text blocks and pointers, the map's link checks,
+key pairing's grid fits and eras, and the count page's marks."""
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import pytest
+
+from blitz.harvest import map as M
+from blitz.harvest import pages as P
+from blitz.harvest import pair as PR
+from blitz.harvest import rules as R
+from blitz.harvest import views as V
+
+RULES = {"format": R.FORMAT, "publication": "games", "scans": {"from": "sources.tsv"}, "pid": "{pub}{issue}-L{leaf:03d}",
+         "keys": [{"to": "1978-08-31", "where": ["same issue", "next issue"], "window": 1},
+                  {"from": "1978-09-01", "where": ["next issue", "same issue", "later issue"], "window": 2}],
+         "scope": {"crossword": {"in": True, "why": "x"}, "variety": {"in": False, "why": "not a crossword"}},
+         "count_issues": ["1980-01-01"]}
+
+
+def test_rules_check_and_helpers():
+    assert R.check(RULES) == []
+    bad = dict(RULES, keys=[{"where": ["tomorrow"]}], scope={"puzzle": {}})
+    probs = R.check(bad)
+    assert any("where" in p for p in probs) and any("unknown kind" in p for p in probs)
+    assert R.check(dict(RULES, pattern_fit="named")) == []
+    assert any("pattern_fit" in p for p in R.check(dict(RULES, pattern_fit="some")))
+    assert R.pid(RULES, "1980-01-01", 38) == "games1980-01-01-L038"
+    assert R.pid(RULES, "1980-01-01", 42, 1) == "games1980-01-01-L042b"
+    assert R.key_rule(RULES, "1977-05-02")["where"][0] == "same issue"
+    assert R.key_rule(RULES, "1979-05-02")["where"][0] == "next issue"
+    assert R.scope(RULES, "variety") == (False, "not a crossword")
+    assert R.scope(RULES, "cryptic")[0] is False
+
+
+def test_numbers():
+    assert P.numbers("62") == [62]
+    assert P.numbers("62-63") == [62, 63]
+    assert P.numbers("12, 14 and 60") == [12, 14, 60]
+    assert P.numbers("10-90") == [10, 90]  # a wide range is two pages, not 81
+
+
+def line(text, x0, y0, x1=None, h=20):
+    return [text, x0, y0, x1 if x1 is not None else x0 + 10 * len(text), y0 + h, 0.9]
+
+
+def test_blocks_columns_and_clue_lines():
+    left = [line("ACROSS", 0, 0)] + [line(f"{n} Clue word", 0, 25 * (k + 1)) for k, n in enumerate((1, 5, 9, 13))]
+    right = [line("DOWN", 600, 0)] + [line(f"{n} Other clue", 600, 25 * (k + 1)) for k, n in enumerate((1, 2, 3))]
+    b = P.blocks(left + right)
+    assert len(b) == 2
+    assert b[0]["box"][0] < b[1]["box"][0]  # reading order: left column first
+    assert b[0]["heading"] and b[0]["clue_lines"] == 4 and b[0]["numbers"] == [1, 5, 9, 13]
+
+
+def test_pointers():
+    page = {"lines": [line("Answers on page 62", 0, 0), line("Continued on page 70", 0, 400)]}
+    got = {p["kind"]: p for p in P.pointers(page)}
+    assert "answers-at" in got and got["answers-at"]["folios"] == [62]
+    assert any(k.startswith("continued") for k in got)
+
+
+def test_numbering():
+    cells = ["...", ".#.", "..."]
+    n = M.numbering(cells)
+    assert n["A"] == {1, 3} and n["D"] == {1, 2}
+
+
+def test_check_links_accepts_clues_and_refuses_unknown_blocks():
+    cells = ["." * 5] * 5
+    grid = {"cells": cells, "filled": False}
+    nums = sorted(M.numbering(cells)["A"] | M.numbering(cells)["D"])
+    blk = {"id": "b1", "n": len(nums) + 1, "clue_lines": len(nums), "numbers": nums, "heading": "ACROSS"}
+    pages = {"s0-L010": {"id": "s0-L010", "blocks": [blk]}}
+    ok = M.check_links({"clues": [{"page": "s0-L010", "blocks": ["b1"]}], "solution": {"page": "s0-L062"}}, grid, pages,
+                       lambda p: [])
+    by = {c["check"]: c for c in ok}
+    assert by["clues-text"]["ok"] and by["numbers-fit"]["ok"]
+    assert by["solution-page"]["ok"] is False  # not a page of the issue
+    bad = M.check_links({"clues": [{"page": "s0-L010", "blocks": ["b9"]}]}, grid, pages, lambda p: [])
+    assert bad[0]["check"] == "clues-blocks" and not bad[0]["ok"]
+
+
+def test_quote_on_page():
+    ok, _ = M.quote_on_page("Answers on page 62", {}, [line("Solution: Answers on", 0, 0), line("page 62.", 0, 30)])
+    assert ok
+
+
+def test_fit_grid_window_and_limit():
+    puz = PR.blacks(["..#", "...", "#.."])
+    key = PR.blacks(["#####", "#..#.", "#....", "##..."])
+    m, r0, c0 = PR.fit_grid(puz, key)
+    assert (m, r0, c0) == (0, 1, 1)
+    assert PR.fit_grid(key, puz) is None
+    assert PR.near_limit(15, 15) == 28 and PR.near_limit(5, 5) == 8
+
+
+def test_eras_and_relations():
+    order = ["1978-08-30", "1978-08-31", "1978-09-01", "1978-09-04", "1978-09-05"]
+    assert PR.relation("1978-09-01", "1978-09-04", order) == "next issue"
+    assert PR.relation("1978-09-01", "1978-09-05", order) == "later issue"
+    old, new = R.key_rule(RULES, "1978-08-30"), R.key_rule(RULES, "1978-09-01")
+    assert PR.era_rank(old, "same issue") < PR.era_rank(old, "next issue")
+    assert PR.era_rank(new, "next issue") < PR.era_rank(new, "same issue")
+    r = dict(RULES, _repo=".")
+    assert PR.window(r, "1978-08-30", order) == ["1978-08-30", "1978-08-31"]
+    assert PR.window(r, "1978-09-01", order) == ["1978-09-01", "1978-09-04", "1978-09-05"]
+
+
+def test_marks(tmp_path: Path):
+    repo = tmp_path
+    (repo / "rules").mkdir()
+    (repo / "rules" / "harvest.json").write_text(json.dumps(RULES), encoding="utf-8")
+    idir = repo / "issues" / "1980-01-01"
+    idir.mkdir(parents=True)
+    (idir / "pages.json").write_text(json.dumps({"pages": [{"id": "s0-L001", "s": 0}, {"id": "s0-L002", "s": 0},
+                                                           {"id": "s1-L001", "s": 1}]}), encoding="utf-8")
+    V.add_mark(repo, "1980-01-01", {"page": "s0-L001", "crosswords": 1, "by": "owner"})
+    V.add_mark(repo, "1980-01-01", {"page": "s0-L001", "crosswords": 2, "by": "owner", "note": "two grids"})
+    V.add_mark(repo, "1980-01-01", {"pages": ["s0-L002"], "crosswords": 0, "by": "owner", "bulk": True})
+    latest = V.latest_marks(V.marks(repo, "1980-01-01"))
+    assert latest["s0-L001"]["crosswords"] == 2 and "every page" in latest["s0-L002"]["source"]
+    for bad in ({"page": "s1-L001", "crosswords": 1, "by": "x"}, {"page": "s0-L001", "crosswords": 99, "by": "x"},
+                {"page": "s0-L001", "crosswords": 1, "by": " "}):
+        with pytest.raises(ValueError):
+            V.add_mark(repo, "1980-01-01", bad)
+    with pytest.raises(ValueError):
+        V.add_mark(repo, "1999-01-01", {"page": "s0-L001", "crosswords": 1, "by": "x"})
+
+
+
+def test_same_as_is_checked():
+    """A repeat must be the same printed grid: two different crosswords joined by `same_as` fail the check."""
+    a = {"id": "s0-L010-g1", "rows": 5, "cols": 5, "cells": ["..#..", ".....", "#...#", ".....", "..#.."]}
+    frag = {"id": "s1-L010-g1", "rows": 3, "cols": 5, "cells": ["..#..", ".....", "#...#"]}
+    other = {"id": "s0-L030-g1", "rows": 5, "cols": 5, "cells": ["#...#", "..#..", ".#.#.", "..#..", "#...#"]}
+    pa = {"id": "s0-L010", "size": [1000, 1000]}
+    pb = {"id": "s1-L010", "size": [1000, 1000]}
+    pc = {"id": "s0-L030", "size": [1000, 1000]}
+    lines = {"s0-L010": [line("12", 500, 980)], "s1-L010": [line("12", 500, 980)], "s0-L030": [line("31", 500, 980)]}
+    ok = M.check_repeat(frag, a, pb, pa, lambda p: lines[p["id"]])
+    assert all(c["ok"] for c in ok)  # a fragment inside the whole, the same folio
+    bad = M.check_repeat(other, a, pc, pa, lambda p: lines[p["id"]])
+    by = {c["check"]: c for c in bad}
+    assert by["repeat-pattern"]["ok"] is False and by["repeat-folio"]["ok"] is False
+    unread = M.check_repeat(frag, a, pb, pa, lambda p: [])
+    assert {c["check"]: c["ok"] for c in unread}["repeat-folio"] is None  # not read: not checked, not failed
+
+
+def test_exclusions_are_doubts_until_confirmed(tmp_path: Path):
+    """Outs and not-puzzles are listed with kind and reason; a confirmation names each with its kind."""
+    (tmp_path / "rules").mkdir()
+    (tmp_path / "rules" / "harvest.json").write_text(json.dumps(RULES), encoding="utf-8")
+    idir = tmp_path / "issues" / "1980-03-01"
+    idir.mkdir(parents=True)
+    g = {"id": "s0-L010-g1", "box": [10, 10, 100, 100]}
+    (idir / "pages.json").write_text(json.dumps({"pages": [{"id": "s0-L010", "s": 0, "scan": "x", "leaf": 10, "folio": 9,
+                                                             "grids": [g]}]}), encoding="utf-8")
+    (idir / "count.json").write_text(json.dumps({
+        "puzzles": [{"pid": "games1980-03-01-L010", "kind": "variety", "state": "out", "scope_why": "not a crossword",
+                     "page": "s0-L010", "grid": "s0-L010-g1", "title": "Maze"}],
+        "not_puzzles": [{"id": "s0-L010-g2", "page": "s0-L010", "kind": "advertisement", "box": [0, 0, 5, 5]}]}), encoding="utf-8")
+    ex = V.exclusions(tmp_path, "1980-03-01")
+    assert [(x["id"], x["kind"], x["confirmed"]) for x in ex] == [("games1980-03-01-L010", "variety", False),
+                                                                  ("s0-L010-g2", "advertisement", False)]
+    with pytest.raises(ValueError):  # a kind the count does not give
+        V.confirm_exclusions(tmp_path, "1980-03-01", {"by": "a", "items": [{"id": "s0-L010-g2", "kind": "other"}]})
+    with pytest.raises(ValueError):  # no name
+        V.confirm_exclusions(tmp_path, "1980-03-01", {"items": [{"id": "s0-L010-g2", "kind": "advertisement"}]})
+    V.confirm_exclusions(tmp_path, "1980-03-01", {"by": "a", "items": [{"id": "s0-L010-g2", "kind": "advertisement"}]})
+    assert [x["confirmed"] for x in V.exclusions(tmp_path, "1980-03-01")] == [False, True]
+    d = V.decisions(tmp_path, "1980-03-01")[0]
+    assert d["by"] == "a" and d["at"] and d["source"] and d["what"] == "exclusions confirmed"
+    V.confirm_correction(tmp_path, {"by": "b", "pid": "p1", "field": "clue_pages+", "value": ["s", 1]})
+    assert V.decisions(tmp_path)[0]["agree"] is True
+
+
+def test_count_trusts_only_a_checked_repeat(tmp_path: Path):
+    """A same_as with no repeat_ok (a map collected before the check) is counted on its own, with a doubt."""
+    from blitz.harvest import count as C
+    idir = tmp_path / "issues" / "1980-03-01"
+    idir.mkdir(parents=True)
+    cells = ["..#..", ".....", "#...#", ".....", "..#.."]
+
+    def grid(gid):
+        return {"id": gid, "box": [0, 0, 50, 50], "rows": 5, "cols": 5, "cells": cells, "filled": False, "from": "layout"}
+    pages = [{"id": f"s0-L0{n}", "s": 0, "scan": "x", "leaf": n, "folio": n, "records": {}, "blocks": [],
+              "grids": [grid(f"s0-L0{n}-g1")]} for n in (10, 11)]
+    (idir / "pages.json").write_text(json.dumps({"version": "pages/1", "scans": [{"n": 0, "scan": "x"}], "pages": pages}),
+                                     encoding="utf-8")
+    first = {"grid": "s0-L010-g1", "page": "s0-L010", "kind": "crossword", "checks": []}
+    for rep, n_puzzles, doubt in (({"repeat_ok": True}, 1, None), ({"repeat_ok": False}, 2, "repeat unchecked:"),
+                                  ({}, 2, "repeat unchecked (map collected before the check)")):
+        e = {"grid": "s0-L011-g1", "page": "s0-L011", "kind": "crossword", "same_as": "s0-L010-g1", "checks": [], **rep}
+        (idir / "map.json").write_text(json.dumps({"grids": [first, e], "doubts": []}), encoding="utf-8")
+        ct, _ = C.build(RULES, "1980-03-01", tmp_path)
+        assert len(ct["puzzles"]) == n_puzzles
+        if doubt:
+            assert ct["puzzles"][1]["doubts"][0].startswith(doubt)
+
+
+def test_count_data_withholds_the_harvest_until_marked(tmp_path: Path):
+    (tmp_path / "rules").mkdir()
+    (tmp_path / "rules" / "harvest.json").write_text(json.dumps(RULES), encoding="utf-8")
+    idir = tmp_path / "issues" / "1980-01-01"
+    idir.mkdir(parents=True)
+    g = {"id": "s0-L001-g1", "box": [0, 0, 9, 9], "filled": False, "rows": 5, "cols": 5}
+    (idir / "pages.json").write_text(json.dumps({"scans": [{"n": 0, "scan": "x"}], "pages": [
+        {"id": "s0-L001", "s": 0, "scan": "x", "leaf": 1, "folio": 1, "size": [10, 10], "grids": [g]}]}), encoding="utf-8")
+    (idir / "count.json").write_text(json.dumps({"puzzles": [{"pid": "p", "kind": "crossword", "title": "", "state": "located",
+                                                             "page": "s0-L001", "grid": "s0-L001-g1"}], "not_puzzles": []}),
+                                     encoding="utf-8")
+    d = V.count_data(tmp_path, "1980-01-01")
+    assert d["to_count"] and not d["harvest_shown"] and d["pages"][0]["harvest"] == [] and d["pages"][0]["grids"] == []
+    V.add_mark(tmp_path, "1980-01-01", {"page": "s0-L001", "crosswords": 1, "by": "a"})
+    d = V.count_data(tmp_path, "1980-01-01")
+    assert d["harvest_shown"] and d["pages"][0]["harvest"][0]["pid"] == "p"
+
+
+def test_pattern_fit_window_fits_every_page_of_the_window(tmp_path: Path, monkeypatch):
+    """pattern_fit "window": the fit runs on every main-scan page of every issue in the key window, even where OCR
+    read no key heading or pointer; true runs it only on answer pages; the same puzzle, the same pages."""
+    (tmp_path / "rules").mkdir()
+    (tmp_path / "rules" / "issues.tsv").write_text("date\n1978-08-30\n1978-08-31\n", encoding="utf-8")
+    cells = ["..#..", ".....", "#...#", ".....", "..#.."]
+    for issue in ("1978-08-30", "1978-08-31"):
+        idir = tmp_path / "issues" / issue
+        idir.mkdir(parents=True)
+        pages = [{"id": f"s0-L00{n}", "s": 0, "scan": f"x{issue}", "leaf": n, "folio": n, "pointers": [], "blocks": [],
+                  "grids": [{"id": f"s0-L00{n}-g1", "box": [0, 0, 50, 50], "rows": 5, "cols": 5, "cells": cells,
+                             "filled": False}] if (issue, n) == ("1978-08-30", 1) else []} for n in (1, 2, 3)]
+        (idir / "pages.json").write_text(json.dumps({"scans": [{"n": 0, "scan": f"x{issue}"}], "pages": pages}), encoding="utf-8")
+        pz = [{"pid": "p1", "kind": "crossword", "in_scope": True, "grid": "s0-L001-g1", "page": "s0-L001", "title": "",
+               "size": "5x5"}] if issue == "1978-08-30" else []
+        (idir / "count.json").write_text(json.dumps({"puzzles": pz, "answer_grids": []}), encoding="utf-8")
+    (tmp_path / "rules" / "harvest.json").write_text("{}", encoding="utf-8")
+    seen = {}
+
+    def fake_fits(jobs, *a):
+        seen["jobs"] = sorted(j["id"] for j in jobs)
+        return {}
+    monkeypatch.setattr(PR, "run_fits", fake_fits)
+    for mode, want in ((True, []), ("window", ["p1@1978-08-30/s0-L002", "p1@1978-08-30/s0-L003",
+                                                 "p1@1978-08-31/s0-L001", "p1@1978-08-31/s0-L002", "p1@1978-08-31/s0-L003"])):
+        seen.clear()
+        for f in (tmp_path / "issues").glob("*/pairing.json"):
+            f.unlink()
+        rules = dict(RULES, _repo=str(tmp_path), issue_list="rules/issues.tsv", pattern_fit=mode)
+        assert R.check(rules) == []
+        out = PR.pair(rules, tmp_path, ["1978-08-30"], Path("."), Path("."))
+        assert out["1978-08-30"]["puzzles"][0]["decision"] == "none"
+        # the puzzle's own page is fitted too in "window" mode, but its own grid is never a candidate
+        got = [j for j in seen.get("jobs", []) if j != "p1@1978-08-30/s0-L001"] if want else seen["jobs"]
+        assert got == want
+
+
+def test_run_fits_asks_for_the_gpu_only_where_xword_ocr_has_it(tmp_path, monkeypatch):
+    """pair's fits run on xword-ocr's gpu extra when that xword-ocr has one (and --device isn't cpu); an older
+    xword-ocr gets neither the extra nor --device."""
+    import subprocess
+    calls = []
+
+    def fake_run(args, **kw):
+        calls.append(args)
+        out = Path(args[args.index("--out") + 1])
+        out.write_text(json.dumps({"fits": [{"id": "j1", "found": False}], "seconds": 1, "device": "cpu"}), encoding="utf-8")
+        return subprocess.CompletedProcess(args, 0, "", "")
+    monkeypatch.setattr(PR.subprocess, "run", fake_run)
+    rules = {"_repo": str(tmp_path), "publication": "pub"}
+    old, new = tmp_path / "old", tmp_path / "new"
+    old.mkdir(), new.mkdir()
+    (old / "pyproject.toml").write_text('[project]\nname = "xword-ocr"\n', encoding="utf-8")
+    (new / "pyproject.toml").write_text('[project]\nname = "xword-ocr"\n[project.optional-dependencies]\ngpu = ["torch"]\n',
+                                        encoding="utf-8")
+    jobs = [{"id": "j1"}]
+    assert PR.run_fits(jobs, rules, old, tmp_path, None) == {"j1": {"id": "j1", "found": False}}
+    assert "--extra" not in calls[-1] and "--device" not in calls[-1]
+    PR.run_fits(jobs, rules, new, tmp_path, None)
+    assert calls[-1][4:6] == ["--extra", "gpu"] and calls[-1][-2:] == ["--device", "auto"]
+    PR.run_fits(jobs, rules, new, tmp_path, None, "cpu")
+    assert "--extra" not in calls[-1] and calls[-1][-2:] == ["--device", "cpu"]

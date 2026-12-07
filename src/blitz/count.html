@@ -1,0 +1,197 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Count an issue</title>
+<style>
+/* The count page (blitz design/rethink-slice3.md; formats/issue-folder.md, marks.jsonl). A contact sheet of every
+   page of an issue's main scan. A person marks how many crosswords each page prints; each mark is recorded with
+   who and when in issues/<issue>/marks.jsonl. Drawn only from what milestones recorded: pages.json (grids),
+   count.json (what the harvest counted), census-candidates.json (the old run's census), marks.jsonl. */
+:root { --paper:#f3f4f1; --sheet:#fff; --ink:#1d2124; --muted:#5d6468; --rule:#d9dcd6; --red:#b8322a; --red-soft:#f6dcd8;
+  --green:#2f6b4f; --green-soft:#dcebe2; --amber:#8a5a00; --amber-soft:#fbecc5; --blue:#2f5aa8; --blue-soft:#dce5f6;
+  --f-body:"Source Sans 3","Segoe UI",system-ui,sans-serif; --f-display:"Source Serif 4",Georgia,serif; --f-mono:"IBM Plex Mono",ui-monospace,Consolas,monospace }
+@media (prefers-color-scheme: dark) { :root { --paper:#16191b; --sheet:#1f2326; --ink:#e6e8e4; --muted:#9aa2a6; --rule:#343a3e;
+  --red:#ef7a6e; --red-soft:#3b2220; --green:#7cc3a0; --green-soft:#1d3329; --amber:#e8b75a; --amber-soft:#3a2e14; --blue:#8fb0f0; --blue-soft:#1e2a40; color-scheme:dark } }
+* { box-sizing: border-box }
+body { background: var(--paper); color: var(--ink); font: 15px/1.45 var(--f-body); margin: 0 }
+.wrap { max-width: 1500px; margin: 0 auto; padding: 18px 16px 80px }
+h1 { font: 600 1.6rem/1.2 var(--f-display); margin: 0 0 .2rem }
+.muted { color: var(--muted) } .small { font-size: .86rem } .mono { font-family: var(--f-mono) }
+.bar { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; margin: 8px 0 }
+button, select, input { font: 600 .9rem var(--f-body); border-radius: 5px; border: 1px solid var(--rule); background: var(--sheet); color: var(--ink); padding: 4px 10px }
+button { cursor: pointer } button:hover { border-color: var(--muted) }
+button[aria-pressed=true] { background: var(--blue); border-color: var(--blue); color: #fff }
+input { font-weight: 400 }
+.how { background: var(--sheet); border: 1px solid var(--rule); border-radius: 6px; padding: 10px 14px; margin: 10px 0; max-width: 980px }
+.how p { margin: .3rem 0 }
+.sheet { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 12px; margin-top: 12px }
+.pg { background: var(--sheet); border: 1px solid var(--rule); border-radius: 6px; padding: 6px; display: flex; flex-direction: column; gap: 5px }
+.pg.cand { border-color: var(--amber); box-shadow: 0 0 0 1px var(--amber) }
+.pg.marked { opacity: .93 }
+.pg.marked.n0 { opacity: .55 }
+.th { position: relative; line-height: 0; cursor: zoom-in }
+.th img { width: 100%; border-radius: 3px; background: #ccc }
+.th .box { position: absolute; border: 2px solid var(--red); pointer-events: none }
+.th .box.filled { border: 1px dashed var(--muted) }
+.th .box.found { border-color: var(--green); border-width: 3px }
+.hd { display: flex; justify-content: space-between; font-size: .84rem }
+.tags { font-size: .78rem; line-height: 1.3 }
+.tag { display: inline-block; padding: 1px 5px; border-radius: 3px; margin: 1px 2px 1px 0 }
+.t-h { background: var(--green-soft); color: var(--green) }
+.t-o { background: var(--amber-soft); color: var(--amber) }
+.marks { display: flex; flex-wrap: wrap; gap: 4px }
+.marks button { padding: 3px 8px; min-width: 30px }
+.mk { font-size: .78rem }
+.mk b { color: var(--blue) }
+.big { position: fixed; inset: 0; background: rgba(0,0,0,.82); display: none; align-items: flex-start; justify-content: center; overflow: auto; z-index: 9 }
+.big.on { display: flex }
+.big img { max-width: 96vw; margin: 2vh 0; background: #fff }
+.err { color: var(--red); font-weight: 600 }
+.ex { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 10px; margin-top: 8px }
+.ex .it { background: var(--sheet); border: 1px solid var(--amber); border-radius: 6px; padding: 6px; font-size: .82rem; display: flex; flex-direction: column; gap: 3px }
+.ex .it.ok { border-color: var(--rule); opacity: .8 }
+.ex img { max-width: 100%; max-height: 180px; object-fit: contain; background: #ccc; border-radius: 3px; align-self: center }
+.ex .k { font-weight: 700 }
+.st { font-size: .76rem; font-weight: 700 } .st.d { color: var(--amber) } .st.c { color: var(--green) }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>Count an issue</h1>
+  <div class="muted small">What the issue printed, page by page. Your marks are the truth the harvest is scored against (recall on the counted issues); they are recorded with your name in the publication repo's <span class="mono">issues/&lt;issue&gt;/marks.jsonl</span>.</div>
+  <div class="bar">
+    <label>Issue <select id="issue"></select></label>
+    <label>Your name <input id="who" size="14" placeholder="your name"></label>
+    <label><input type="checkbox" id="candfirst"> candidates first</label>
+    <span id="prog" class="muted small"></span>
+  </div>
+  <div class="how small">
+    <p><b>Mark each page with the number of crosswords whose grid is printed on it</b> (a crossword printed with no grid, a diagramless, counts on the page with its clues). Count every crossword: plain, themed, cryptic, diagramless. Do not count answer grids, word searches, fill-ins, logic grids or other puzzles that are not crosswords. A crossword whose grid spans two facing pages counts once, on the left page.</p>
+    <p>Amber pages are the candidates: one the old run's census found (<span class="tag t-o">census</span>), and, once every page is marked, a grid the harvest counted as a puzzle (<span class="tag t-h">harvest</span>; hidden until then so the count is your own). Grids the finder saw are boxed (green: the harvest counted a puzzle there; dashed: a filled grid). Click a page to see it large. <b>?</b> means not sure. When every candidate is done, <b>Mark every unmarked page 0</b> records 0 on the rest (one mark per page, labelled as made in bulk).</p>
+  </div>
+  <div id="sheet" class="sheet"></div>
+  <div class="bar" id="restbar" style="margin-top:16px"><button id="rest">Mark every unmarked page 0</button><span id="msg" class="small"></span></div>
+  <h2 style="font:600 1.2rem var(--f-display);margin:1.6rem 0 .3rem">Left out of the count <span id="exn" class="muted small"></span></h2>
+  <div class="muted small" style="max-width:980px">Grids the harvest did not count as puzzles: in-scope rules left them out (<b>out of scope</b>), or the issue map called the grid no puzzle (<b>not a puzzle</b>). Each shows the grid's box on its page, the map's kind and the reason. Until a person confirms them they are doubts. Confirming records your name, the time and each item with its kind in <span class="mono">issues/&lt;issue&gt;/decisions.jsonl</span>; if a later map changes an item's kind, it needs confirming again. A wrong one: don't confirm; mark its page above, or say so where the batch is reviewed.</div>
+  <div class="bar"><button id="confirm">Confirm the unconfirmed ones as left out</button><span id="exmsg" class="small"></span></div>
+  <div id="ex" class="ex"></div>
+</div>
+<div class="big" id="big"><img id="bigimg" alt="the page"></div>
+<script>
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+let state = {pub: null, issue: null, data: null};
+$("#who").value = localStorage.getItem("blitz-count-who") || "";
+$("#who").onchange = () => localStorage.setItem("blitz-count-who", $("#who").value.trim());
+$("#candfirst").onchange = draw;
+$("#big").onclick = () => $("#big").classList.remove("on");
+
+async function init() {
+  const r = await (await fetch("/api/count/issues")).json();
+  const opts = [];
+  state.toCount = r.to_count || {};
+  for (const [pub, issues] of Object.entries(r.publications)) for (const i of issues) opts.push([pub, i]);
+  const q = new URLSearchParams(location.search);
+  $("#issue").innerHTML = opts.map(([p, i]) => `<option value="${p}|${i}">${esc(p)} ${esc(i)}${(state.toCount[p] || []).includes(i) ? " (to count)" : ""}</option>`).join("");
+  if (q.get("issue")) $("#issue").value = `${q.get("pub") || opts[0][0]}|${q.get("issue")}`;
+  $("#issue").onchange = load;
+  if (!opts.length) { $("#sheet").innerHTML = `<p class="err">No issues to count (rules/harvest.json count_issues).</p>`; return; }
+  load();
+}
+async function load() {
+  const [pub, issue] = $("#issue").value.split("|");
+  state.pub = pub; state.issue = issue;
+  history.replaceState(null, "", `?pub=${encodeURIComponent(pub)}&issue=${encodeURIComponent(issue)}`);
+  state.data = await (await fetch(`/api/count/issue?pub=${encodeURIComponent(pub)}&issue=${encodeURIComponent(issue)}`)).json();
+  draw();
+}
+// On an issue to count, what the harvest found stays hidden until every page is marked, so the count is the
+// person's own; the old run's census tags show from the start (they are the candidates to look at).
+function showHarvest() { return !state.data.to_count || state.data.fully_marked; }
+function isCand(p) { return (showHarvest() && p.harvest.length > 0) || p.census.length > 0; }
+function draw() {
+  const d = state.data;
+  if (d.error) { $("#sheet").innerHTML = `<p class="err">${esc(d.error)}</p>`; return; }
+  let pages = d.pages.slice();
+  if ($("#candfirst").checked) pages.sort((a, b) => (isCand(b) - isCand(a)) || a.leaf - b.leaf);
+  const marks = d.marks || {};
+  const done = d.pages.filter(p => marks[p.id]).length;
+  const total = d.pages.reduce((n, p) => n + ((marks[p.id] || {}).crosswords || 0), 0);
+  const unsure = d.pages.filter(p => marks[p.id] && marks[p.id].crosswords === null).length;
+  $("#prog").textContent = d.to_count ? `${done} of ${d.pages.length} pages marked · ${total} crosswords marked` + (unsure ? ` · ${unsure} not sure` : "") + ` · scan ${d.scan}`
+    + (showHarvest() ? "" : " · the harvest's finds show once every page is marked")
+    : `not an issue to count (rules count_issues): what the harvest found, and what it left out · scan ${d.scan}`;
+  $("#restbar").style.display = d.to_count ? "" : "none";
+  drawEx();
+  $("#sheet").innerHTML = pages.map(p => {
+    const m = marks[p.id];
+    const [w, h] = p.size;
+    const boxes = !showHarvest() ? "" : p.grids.map(g => {
+      const found = p.harvest.some(z => z.grid === g.id);
+      const [x0, y0, x1, y1] = g.box;
+      return `<div class="box ${g.filled ? "filled" : ""} ${found ? "found" : ""}" style="left:${100*x0/w}%;top:${100*y0/h}%;width:${100*(x1-x0)/w}%;height:${100*(y1-y0)/h}%"></div>`;
+    }).join("");
+    const tags = (showHarvest() ? p.harvest : []).map(z => `<span class="tag t-h" title="${esc(z.pid)} (${esc(z.state)})">harvest: ${esc(z.kind)}${z.title ? " · " + esc(z.title) : ""}</span>`).join("")
+      + p.census.map(c => `<span class="tag t-o" title="${esc(c.why || "")}">census: ${esc(c.label || c.kind)} · ${esc(c.fate)}${c.title ? " · " + esc(c.title) : ""}</span>`).join("");
+    const btn = n => `<button data-p="${p.id}" data-n="${n}" aria-pressed="${m && m.crosswords === (n === "?" ? null : +n) ? "true" : "false"}">${n}</button>`;
+    return `<div class="pg ${isCand(p) ? "cand" : ""} ${m ? "marked n" + m.crosswords : ""}">
+      <div class="hd"><span class="mono">leaf ${p.leaf}</span><span>${p.folio != null ? "page " + p.folio : ""}</span></div>
+      <div class="th" data-scan="${esc(p.scan)}" data-leaf="${p.leaf}"><img loading="lazy" src="/files/thumb/${encodeURIComponent(p.scan)}/leaf${String(p.leaf).padStart(4, "0")}.jpg" alt="leaf ${p.leaf}">${boxes}</div>
+      <div class="tags">${tags}</div>
+      ${d.to_count ? `<div class="marks">${[0, 1, 2, 3, 4, 5].map(btn).join("")}${btn("?")}</div>
+      <div class="mk muted">${m ? `marked <b>${m.crosswords === null ? "not sure" : m.crosswords}</b> by ${esc(m.by)} ${esc(m.at.slice(0, 16).replace("T", " "))}` : "not marked"}</div>` : ""}
+    </div>`;
+  }).join("");
+  document.querySelectorAll(".marks button").forEach(b => b.onclick = () => mark([b.dataset.p], b.dataset.n === "?" ? null : +b.dataset.n));
+  document.querySelectorAll(".th").forEach(t => t.onclick = () => {
+    $("#bigimg").src = `/files/scans/${encodeURIComponent(t.dataset.scan)}/leaf${String(t.dataset.leaf).padStart(4, "0")}.jpg`;
+    $("#big").classList.add("on");
+  });
+}
+async function mark(pages, n, bulk) {
+  const by = $("#who").value.trim();
+  if (!by) { $("#msg").innerHTML = `<span class="err">Type your name first (it is recorded with each mark).</span>`; $("#who").focus(); return; }
+  const r = await fetch("/api/count/mark", {method: "POST", headers: {"Content-Type": "application/json"},
+    body: JSON.stringify({pub: state.pub, issue: state.issue, pages, crosswords: n, by, bulk: !!bulk})});
+  const j = await r.json();
+  $("#msg").innerHTML = r.ok ? `<span class="muted">recorded ${j.added} mark(s)</span>` : `<span class="err">${esc(j.error)}</span>`;
+  await load();
+}
+function drawEx() {
+  const d = state.data, ex = d.exclusions || [];
+  if (!showHarvest()) {
+    $("#exn").textContent = "(shown once every page is marked)"; $("#ex").innerHTML = ""; $("#confirm").style.display = "none"; return;
+  }
+  const open = ex.filter(x => !x.confirmed);
+  $("#exn").textContent = `(${ex.length}: ${open.length} doubts, ${ex.length - open.length} confirmed)`;
+  $("#confirm").style.display = open.length ? "" : "none";
+  $("#ex").innerHTML = ex.map(x => `<div class="it ${x.confirmed ? "ok" : ""}">
+    ${x.box ? `<img loading="lazy" alt="the grid" src="/files/crop/${encodeURIComponent(x.scan)}/leaf${String(x.leaf).padStart(4, "0")}.jpg?box=${x.box.join(",")}">` : `<span class="muted">no box recorded</span>`}
+    <span><span class="k">${esc(x.kind)}</span> · ${esc(x.as)}${x.title ? " · " + esc(x.title) : ""}</span>
+    <span class="muted">${esc(x.why)}${x.notes ? ": " + esc(x.notes) : ""}</span>
+    <span class="mono muted">${esc(x.id)} · leaf ${x.leaf}${x.folio != null ? " · page " + x.folio : ""}</span>
+    <span class="st ${x.confirmed ? "c" : "d"}">${x.confirmed ? "confirmed" : "doubt: not confirmed"}</span></div>`).join("");
+}
+$("#confirm").onclick = async () => {
+  const by = $("#who").value.trim();
+  if (!by) { $("#exmsg").innerHTML = `<span class="err">Type your name first (it is recorded with the confirmation).</span>`; $("#who").focus(); return; }
+  const items = state.data.exclusions.filter(x => !x.confirmed).map(x => ({id: x.id, kind: x.kind}));
+  if (!confirm(`Confirm ${items.length} item(s) as left out of the count, as their cards say?`)) return;
+  const r = await fetch("/api/count/confirm", {method: "POST", headers: {"Content-Type": "application/json"},
+    body: JSON.stringify({pub: state.pub, issue: state.issue, items, by})});
+  const j = await r.json();
+  $("#exmsg").innerHTML = r.ok ? `<span class="muted">confirmed ${j.added}</span>` : `<span class="err">${esc(j.error)}</span>`;
+  await load();
+};
+$("#rest").onclick = () => {
+  const marks = state.data.marks || {};
+  const rest = state.data.pages.filter(p => !marks[p.id]).map(p => p.id);
+  if (!rest.length) { $("#msg").textContent = "every page is marked"; return; }
+  if (confirm(`Record 0 crosswords on the ${rest.length} pages not yet marked?`)) mark(rest, 0, true);
+};
+init();
+</script>
+</body>
+</html>

@@ -1,0 +1,3 @@
+pid	field	value	why	seen
+games1981-01-01-L048	clue_pages+	["games-21-1981-january", 47]	the Easier Clues set (page 46) was never linked by the old run (known: v3 handoff, "L048 1981-01 lacked Easier set")	slice 3 scoring: the harvest linked s0-L047; the page image shows "Easier Clues" Across and Down for this 25x25 (looked at to diagnose, 2026-12-07)
+games1981-07-01-L044	clue_pages+	["games-24-1981-July", 43]	the Easier Clues set (page 42) was never linked by the old run, like games1981-01-01-L048	slice 3 scoring: the harvest linked s0-L043 (folio 42), whose OCR block b2 is headed "Easier Clues" with Across and Down (2026-12-07)

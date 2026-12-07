@@ -128,8 +128,21 @@ def stamp(dirs: dict[str, Path], calls: LocalCalls) -> dict:
     return {"page": m(PAGE), "data": data}
 
 
-def serve(dirs: dict[str, Path], cache: Path, calls_file: Path, port: int = 8765) -> None:
+HTML = Path(__file__).resolve().parents[1]
+THUMB = re.compile(r"/files/thumb/([\w.-]+)/leaf(\d{4})\.jpg")
+CROP = re.compile(r"/files/crop/([\w.-]+)/leaf(\d{4})\.jpg")
+
+
+def serve(dirs: dict[str, Path], cache: Path, calls_file: Path, port: int = 8765, harvest: list[Path] = ()) -> None:
+    """harvest: publication repos whose count page and harvest results are served too (/review/count/,
+    /review/results/; blitz.harvest.views). The count page's marks are the one thing this server writes:
+    issues/<issue>/marks.jsonl and issues/<issue>/decisions.jsonl (outs confirmed) in that repo, and
+    harvest/decisions.jsonl (truth corrections confirmed): decision files, never a puzzle folder."""
+    from ..harvest import views as V
+
     calls = LocalCalls(calls_file)
+    repos = {json.loads((Path(r) / "rules" / "harvest.json").read_text(encoding="utf-8"))["publication"]: Path(r)
+             for r in harvest}
 
     class H(BaseHTTPRequestHandler):
         def log_message(self, *a):
@@ -156,6 +169,33 @@ def serve(dirs: dict[str, Path], cache: Path, calls_file: Path, port: int = 8765
                 return
             if path == "/review/puzzle/":
                 return self.send(200, PAGE.read_bytes(), "text/html; charset=utf-8")
+            if path in ("/review/count/", "/review/results/"):
+                return self.send(200, (HTML / ("count.html" if "count" in path else "results.html")).read_bytes(),
+                                 "text/html; charset=utf-8")
+            q = parse_qs(u.query)
+            if path == "/api/count/issues":
+                return self.json({"publications": {pub: V.all_issues(r) for pub, r in repos.items()},
+                                  "to_count": {pub: V.count_issues(r) for pub, r in repos.items()}})
+            if path == "/api/count/issue":
+                pub, issue = (q.get("pub") or [""])[0], (q.get("issue") or [""])[0]
+                if pub not in repos or issue not in V.all_issues(repos[pub]):
+                    return self.json({"error": "not an issue of the harvest"}, 404)
+                return self.json(V.count_data(repos[pub], issue))
+            if path == "/api/results":
+                return self.json(V.results(list(repos.values())))
+            m = CROP.fullmatch(path)
+            if m:
+                try:
+                    box = [int(v) for v in (q.get("box") or [""])[0].split(",")]
+                    assert len(box) == 4
+                except (ValueError, AssertionError):
+                    return self.json({"error": "box=x0,y0,x1,y1"}, 400)
+                b = V.crop(cache, m.group(1), int(m.group(2)), box)
+                return self.send(200, b, "image/jpeg") if b else self.json({"error": "no such page image"}, 404)
+            m = THUMB.fullmatch(path)
+            if m:
+                b = V.thumb(cache, m.group(1), int(m.group(2)))
+                return self.send(200, b, "image/jpeg") if b else self.json({"error": "no such page image"}, 404)
             if path == "/api/version":
                 return self.json(stamp(dirs, calls))
             if path == "/api/calls":
@@ -179,6 +219,22 @@ def serve(dirs: dict[str, Path], cache: Path, calls_file: Path, port: int = 8765
             return self.json({"error": "not found"}, 404)
 
         def do_POST(self):
+            hp = urlparse(self.path).path
+            if hp in ("/api/count/mark", "/api/count/confirm", "/api/results/confirm"):
+                try:
+                    row = json.loads(self.rfile.read(int(self.headers.get("Content-Length") or 0)) or b"{}")
+                    pub = row.get("pub")
+                    if pub not in repos:
+                        raise ValueError("no such publication here")
+                    if hp == "/api/count/mark":
+                        return self.json(V.add_mark(repos[pub], row.get("issue", ""), row), 201)
+                    if hp == "/api/count/confirm":
+                        if row.get("issue") not in V.all_issues(repos[pub]):
+                            raise ValueError("not an issue of the harvest")
+                        return self.json(V.confirm_exclusions(repos[pub], row["issue"], row), 201)
+                    return self.json(V.confirm_correction(repos[pub], row), 201)
+                except ValueError as e:
+                    return self.json({"error": str(e)}, 400)
             if urlparse(self.path).path != "/api/calls":
                 return self.json({"error": "not found"}, 404)
             try:
@@ -191,4 +247,7 @@ def serve(dirs: dict[str, Path], cache: Path, calls_file: Path, port: int = 8765
 
     srv = ThreadingHTTPServer(("127.0.0.1", port), H)
     print(f"http://127.0.0.1:{port}/review/puzzle/  ({len(dirs)} puzzles; calls go to {calls_file})", flush=True)
+    if repos:
+        print(f"http://127.0.0.1:{port}/review/count/  and  /review/results/  ({', '.join(repos)}; marks go to "
+              f"issues/<issue>/marks.jsonl)", flush=True)
     srv.serve_forever()
