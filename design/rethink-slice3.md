@@ -50,14 +50,22 @@ once. The results page shows both scores side by side ("The first score and the 
 **It still misses: 58 keys right against the old matcher's 61, and 2 more false pairings.** The added cost is
 wall clock only (about 3 hours on the CPU, no tokens). Per the brief, nothing was tuned after this score.
 
-The window did what it was meant to: every 1980-81 puzzle now has its next-issue pages fitted. But the six puzzles it
-changed went from no pairing to a **wrong** pairing (1980-04-22, 09-22, 09-24, 10-01, 1981-03-13) or to a choice
-without the right key (1980-04-15), and
-two no-key dates (1981-03-16, 03-18) gained a false one. Looking at the fits (a crop or two, to diagnose):
+The window did what it was meant to: every 1980-81 puzzle now has its next-issue pages fitted. But the seven puzzles it
+changed went from no pairing to a **wrong** pairing (1980-04-16, 04-22, 09-22, 09-24, 10-01, 1981-03-13) or to a
+choice without the right key (1980-04-15), and
+two no-key dates (1981-03-16, 03-18) gained a false one. (The first version of this list left out 1980-04-16; the
+review caught it.) Looking at the fits (a crop or two, to diagnose):
 
 - **The best fit is the next day's puzzle, not its key.** Mike Shenk's daily grids repeat block patterns: the
   1980-09-25 puzzle's empty grid fits the 1980-09-24 puzzle with 2 squares off. The grid's clue numbers pass the
   "lettered" check (0.6 against a floor of 0.5), so pairing takes it as a key.
+- **The clearest case is a puzzle paired with its own grid.** `collegian1980-04-16-L007` is paired with leaf 8,
+  box [2005,263,2237,495], 0 squares off, lettered 0.80. That is the puzzle's own empty grid, photographed again
+  on the second scan of the spread: `s0-L008-g1`, the map's `same_as` twin of `s0-L007-g1` (count.json `twins`).
+  `pair` leaves out the puzzle's own grid but not its twins. Window mode is the first to fit pages that are not
+  answer pages, so it is the first to hit this. The score already counts it wrong; the code is not changed here
+  (no tuning after the re-score), and leaving out a puzzle's twins goes with leaving out the window's puzzle grids
+  (next steps, below).
 - **The real key fits badly.** On the page the owner marked, the boxed "Answers" key with heavy, outlined letters
   fits at 30 squares off. Most likely the fit's "least inky patch in a cell's middle" calls its heavily lettered
   cells black (not checked further).
@@ -74,7 +82,9 @@ The window re-score spent 183 minutes on 3,192 whole-page fits on the CPU. The f
 (xword-ocr `gpufit.py`, torch, the `gpu` extra). It is the same search, not a new one: the same cell sizes, places,
 patch ink, threshold and tie order, with the jobs on one page fitted together. The CPU path stays as the fallback.
 `blitz harvest pair --device auto|cpu|cuda` picks the device. auto uses the GPU when the xword-ocr checkout has the
-extra and the machine has CUDA. A fit's record is the same either way (keyfit/2), so either device reuses it.
+extra and the machine has CUDA. A fit made on either device is reused by the other (keyfit/2). They differ only in how exact ties are ordered (below),
+so the record says which device made it (`device: cpu|cuda`; "not recorded" on records made before xword-ocr kept it, which
+includes all 3,192 window fits of the re-score: they were made on the CPU).
 
 It was checked against the window re-score: the same 3,192 jobs, re-fitted on the GPU into an empty record
 folder, and the same 95 issues re-paired from those fits.
