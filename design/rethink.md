@@ -100,8 +100,8 @@ corrections for the existing edition step (`design/ship.md`).
   `unsolved`, which gxd accepts.
 - **Shape or squares xd cannot hold** (circles outside entries, pictures, digits, rebus, split
   diagrams). The readers describe them in their doubts, as they did (B§4). The puzzle is `held:
-  shape` with the description until the owner's xd decision (question 1); then only its read
-  and later steps run again.
+  shape` with the description until EPP's field form can declare its squares (decided, question
+  1: gxd gets what it can hold, a stub otherwise); then only its read and later steps run again.
 - **A page nobody found.** The count says the puzzle exists; it stays `counted` or `held:
   pages` with what is missing (clues, continuation, solution), is listed on the results page
   and in the manifest as a stub asking for help, and blocks nothing else.
@@ -180,9 +180,9 @@ Nothing is back-filled. The old records stay; the frozen proof page keeps workin
   letter was fixed in gxd (B§2). Worth one blind reading each ($1 to $4, B§4), compared with
   the shipped text, the adjudicator settling differences first: about 14,400 lines at that rate
   is 200 to 400 differences, leaving perhaps two to four hours of calls (estimate). It is also
-  the largest test of the reader (question 6).
+  the largest test of the reader. Decided by the owner (question 6): yes, after slice 1.
 - **GAMES held and withdrawn** (structure, gimmick squares, the two clue sets never linked):
-  the first cases for the new run after the xd decision. Four were read correctly in B§4.
+  the first cases for the new run once the field form holds their squares (question 1). Four were read correctly in B§4.
 - **Judge, NY World, Collegian.** Judge was reviewed by people and World 1-33 were read by
   models; nothing measured justifies a re-read. Collegian's 69 have no audit: audit 10 first.
 
@@ -227,7 +227,8 @@ puzzles. A failure in one step (say, locate) sends only that step back to the ol
 
 ## 8. Decisions for the owner
 
-1. **How xd holds squares that are not one letter in one entry.** Recommendation: EPP's field
+1. **How xd holds squares that are not one letter in one entry.** *Decided by the owner,
+   2026-12-06, as recommended.* Recommendation: EPP's field
    form (`formats/annotated-xd.md`, its `## Design` section) declares each special square and any
    entry break; the edition maps what gxd can hold (`Rebus:`, circled or shaded squares) and
    ships the rest to EPP only, a stub in gxd. Alternatives: wait for an xdformat change with
@@ -235,16 +236,17 @@ puzzles. A failure in one step (say, locate) sends only that step back to the ol
    on it (B§1, B§4).
 2. **Who reads twice.** Recommendation: Opus twice, the only tested setup; try a cheaper second
    reader in slice 1 and switch only if it agrees as well.
-3. **Ship without a person** when both readings agree and every check passes? And when a model
-   adjudicator settled a difference from sight on a tight box? Recommendation: yes to both; the
-   audit is the guard, and it reports adjudicated values separately.
+3. **Ship without a person** when both readings agree and every check passes? *Decided by the
+   owner, 2026-12-06: yes, with the audit as the guard.* Still open: when a model adjudicator
+   settled a difference from sight on a tight box? Recommendation: yes; the audit reports
+   adjudicated values separately.
 4. **Solved letters:** may a value a reader rated `likely` but decided by context ship, listed
    under `Solved, not read:` in the transcription? Recommendation: yes; `guess` always waits.
 5. **No printed solution:** ship clues with a blank grid, graded `unsolved`, never solved by a
    model, including when the solution may be in an issue not yet harvested (it is added when
    found, as a decision, not a back-fill)? Recommendation: yes.
 6. **Re-read the 99 GAMES** once, blind, about $100 to $400, differences as calls?
-   Recommendation: yes, after slice 1.
+   *Decided by the owner, 2026-12-06: yes, after slice 1.*
 7. **The audit:** who audits, and is two and a half hours a GAMES year the right size?
    Recommendation: the owner for GAMES 1983, then a helper.
 8. **Scope calls:** confirm every `out` in bulk on the results page? Recommendation: yes, the
