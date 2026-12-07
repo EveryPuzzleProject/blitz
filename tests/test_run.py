@@ -1,4 +1,4 @@
-"""The run for one puzzle (blitz.run): compare, checks, decide, trace's aligner, adjudicate's guards, and
+"""The run for one puzzle (blitz.run): compare, checks, decide, adjudicate's guards, and
 the puzzle folder's format check, on a small made-up puzzle."""
 import json
 from pathlib import Path
@@ -139,14 +139,26 @@ def test_extra_reading_is_compared_without_a_vote(tmp_path):
     assert c["extra"]["3"]["on the pair's agreed values"]["differs"] == 1
 
 
-def test_aligner_boxes_a_clue_from_ocr_lines():
-    lines = [{"text": "1 Feline", "x0": 10, "y0": 10, "x1": 90, "y1": 30},
-             {"text": "4 Buzzer of", "x0": 10, "y0": 40, "x1": 110, "y1": 60},
-             {"text": "the hive", "x0": 10, "y0": 62, "x1": 80, "y1": 82}]
-    res = trace.align([{"id": "clue:A1", "group": "A^", "texts": ["1 Feline"]},
-                       {"id": "clue:A3", "group": "A^", "texts": ["4 Buzzer of the hive"]}], [trace.Page("p", lines)])
-    assert res["clue:A1"]["status"] == "high"
-    assert res["clue:A3"]["status"] == "high" and res["clue:A3"]["boxes"][0]["box"] == [10, 40, 110, 82]
+def test_trace_step_builds_the_request_and_writes_the_tools_result(tmp_path):
+    """The aligner itself is xword-ocr's (tests/test_trace.py there); here: the request and trace.json."""
+    d = make(tmp_path, HEAD + GRID + CLUES, HEAD + GRID + CLUES)
+    req, order, ns = trace.request(d)
+    assert req["format"] == "trace-request/1" and order == ["A1", "A3", "D1", "D2"] and ns == [1, 2]
+    assert req["pages"] == [{"scan": "s", "leaf": 1}] and req["squares"]["grid"] == ["CAT", "A#O", "BEE"]
+    author = next(i for i in req["items"] if i["id"] == "header:Author")
+    assert author["within"] == "header:Byline"
+    seen = {}
+
+    def fake(rq, records, store, legacy, xo):
+        seen["records"] = records
+        v = {i["id"]: {"tightness": "tight", "boxes": []} for i in rq["items"]}
+        v["clue:D2"]["tightness"] = "loose"
+        return {"format": "trace-result/1", "tool": "xword-ocr==1.0.0", "version": "trace/2", "pages": {},
+                "values": v, "squares": {"grid": {"tightness": "tight"}}, "seconds": 0}
+    out = trace.run(d, tmp_path / "pipeline" / "ia", tmp_path, tmp_path, tool=fake)
+    assert seen["records"] == tmp_path / "pipeline"   # pipeline/ia is taken as pipeline/
+    assert out["toolset"] == "xword-ocr==1.0.0" and out["counts"]["clues"] == {"tight": 3, "loose": 1, "page": 0}
+    assert F.load(d, "trace.json")["counts"]["squares"] == {"grid": "tight"}
 
 
 def test_format_check_finds_a_changed_reading(tmp_path):
@@ -267,13 +279,3 @@ def test_locate_will_not_overwrite(tmp_path):
     d = make(tmp_path, HEAD + GRID + CLUES, HEAD + GRID + CLUES)
     with pytest.raises(SystemExit, match="exists"):
         cli.main(["puzzle", "locate", str(d), "--packet", str(tmp_path / "none")])
-
-
-def test_squares_tight_only_on_the_exact_black_pattern(tmp_path, monkeypatch):
-    g = {"kind": "puzzle", "rows": 3, "cols": 3, "homography": [[1, 0, 0], [0, 1, 0], [0, 0, 1]]}
-    monkeypatch.setattr(trace, "extract_record", lambda *a: ({"grids": []}, "v1"))
-    monkeypatch.setattr(trace, "grids_of", lambda ex: [g])
-    monkeypatch.setattr(trace, "best_grid", lambda grids, pattern, kind=None: (g, 1 - 1 / 9))
-    p = {"pages": [{"role": "grid", "scan": "s", "leaf": 1, "area": [0, 0, 90, 90]}]}
-    sq = trace.trace_squares(p, ["CAT", "A#O", "BEE"], tmp_path, tmp_path)
-    assert sq["grid"]["tightness"] == "loose" and sq["grid"]["black_mismatches"] == 1

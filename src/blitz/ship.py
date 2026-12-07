@@ -2182,7 +2182,7 @@ def plan(repo: Path, proof_root: Path, rule: Rule, batch: str = "", site: dict |
     # wrote with them (its ship check of each xd), in the packets' folder
     tri = _load(harvest / "triage" / run / "triage.json") or _load(Path(proof_root) / "triage.json")
     if not tri:
-        raise Stop(f"No triage record for {run} at {harvest / 'triage' / run}: run xword-ocr triage --proof first "
+        raise Stop(f"No triage record for {run} at {harvest / 'triage' / run}: run xword-ocr 0.x's triage --proof first "
                    "(or, for puzzles read by hand, blitz hand-packets, which writes it with the packets).")
     recs = ledger(repo)
     pids = [p["pid"] for p in tri["puzzles"]]

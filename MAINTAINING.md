@@ -16,7 +16,8 @@ Everything works from sibling folders:
 ```
 Projects/
   blitz/          the tools (this repo)
-  xword-ocr/      OCR, harvest, packets, import (step 2 of design/restructure.md moves these into blitz)
+  xword-ocr/      the harvests and caches (harvests/, .cache/), and a checkout of the 1.0 toolset
+  xword-ocr-0.x/  a checkout of xword-ocr's branch 0.x: the old pipeline's commands (packets, relink, import)
   games/          the publication's repo: fixes/ (ledger), puzzles.tsv, xd/, reviews/, review-notes.md
   games-scans/    private: page images and harvest state (restored with epp)
   tools/          epp (scans backup/restore)
@@ -27,6 +28,13 @@ Clone `games` from `EveryPuzzleProject/games` (not a fork): then `blitz start`
 pushes branches to the repo itself. xword-ocr's harvest for GAMES lives in
 `xword-ocr/harvests/games` (`epp scans restore games` rebuilds it on a new machine).
 
+The `xword-ocr` commands on this page (task-packets, volunteer-sync, pr-check, pr-import, relink,
+signoff, import-reviews) are the old pipeline's: since xword-ocr 1.0 (design/rethink-slice4.md) they
+live only on its branch `0.x`. Make the 0.x checkout once (`git -C xword-ocr worktree add
+../xword-ocr-0.x 0.x`) and run them from `xword-ocr/` with its code: `uv run --project
+../xword-ocr-0.x xword-ocr ...`, as below. `blitz sync` finds it the same way (`--xword-ocr-0x`, else
+`XWORD_OCR_0X`, else `../xword-ocr-0.x`). xword-ocr 1.0 answers an old command with this advice.
+
 ## 1. Open puzzles for review
 
 A puzzle can be claimed once its packet is a release asset of the publication's
@@ -34,7 +42,7 @@ repo and its row in `puzzles.tsv` names that release.
 
 ```
 cd xword-ocr
-uv run xword-ocr task-packets --out harvests/games --dest harvests/games/tasks-<name> <xdid...>   # or --next 40
+uv run --project ../xword-ocr-0.x xword-ocr task-packets --out harvests/games --dest harvests/games/tasks-<name> <xdid...>   # or --next 40
 ```
 
 Then `.tar.gz` each puzzle folder (`tar czf <xdid>.tar.gz <xdid>` in the
@@ -45,7 +53,7 @@ gh release create games-<name> -R EveryPuzzleProject/games --title "GAMES <name>
 ```
 
 Set the `packet` column of those rows in `games/puzzles.tsv` to the release tag
-and run `uv run xword-ocr volunteer-sync --out harvests/games`: their state
+and run `uv run --project ../xword-ocr-0.x xword-ocr volunteer-sync --out harvests/games`: their state
 becomes `open`. Commit and push `games`.
 
 ## 2. Review (as a volunteer would)
@@ -87,7 +95,7 @@ PR, and marks the PR ready after the last one. CI on the PR runs blitz's
 
 ```
 cd xword-ocr
-uv run xword-ocr pr-check <N> --out harvests/games
+uv run --project ../xword-ocr-0.x xword-ocr pr-check <N> --out harvests/games
 ```
 
 It fetches the PR's reviews and their scans into `harvests/games/prcheck/pr-<N>/`
@@ -100,9 +108,9 @@ folder. Then merge the PR on GitHub (or `gh pr merge <N> -R EveryPuzzleProject/g
 
 ```
 git -C ../games pull
-uv run xword-ocr pr-import <N> --out harvests/games --decisions harvests/games/prcheck/pr-<N>/decisions.json
-uv run xword-ocr relink --out harvests/games              # about 10 minutes for GAMES
-uv run xword-ocr volunteer-sync --out harvests/games      # puzzles.tsv and xd/ in ../games
+uv run --project ../xword-ocr-0.x xword-ocr pr-import <N> --out harvests/games --decisions harvests/games/prcheck/pr-<N>/decisions.json
+uv run --project ../xword-ocr-0.x xword-ocr relink --out harvests/games              # about 10 minutes for GAMES
+uv run --project ../xword-ocr-0.x xword-ocr volunteer-sync --out harvests/games      # puzzles.tsv and xd/ in ../games
 git -C ../games add -A && git -C ../games commit -m "Import PR <N>" && git -C ../games push
 epp scans backup games --publish                          # from ../tools
 ```
@@ -139,7 +147,7 @@ Without `--go` it fetches what helpers decided, dry-runs the import and reports 
 add to the ledger, by who it credits. It stops if one name would get more than 150 lines, if the
 folder's own review.json files would be credited (a current-review folder adds none), or if a
 review is rejected. With `--go` it imports, relinks, signs off each ready proof of the current
-version (`xword-ocr signoff`: `fixes/signoffs.jsonl` records the xd it produced), runs
+version (xword-ocr 0.x `signoff`: `fixes/signoffs.jsonl` records the xd it produced), runs
 volunteer-sync, and checks that only this batch's puzzles' xd files changed. `--commit` commits
 the publication's repo. Pushing, rebuilding packets for the changed puzzles and site-publish are
 printed as next steps. A sign-off lapses when the puzzle's xd changes later, so readiness always
@@ -228,7 +236,7 @@ Bring the answers back with the rest of the site's work, and read the dry run be
 ```
 uv run --extra site blitz site-import -o ../blitz-work/site-decisions.json
 cd ../xword-ocr
-uv run xword-ocr import-reviews <folder> --pubid games --by "..." --decisions ../blitz-work/site-decisions.json --dry-run
+uv run --project ../xword-ocr-0.x xword-ocr import-reviews <folder> --pubid games --by "..." --decisions ../blitz-work/site-decisions.json --dry-run
 ```
 
 The dry run ends with what it would append, by who it credits: key-square answers show as
@@ -240,6 +248,6 @@ The dry run ends with what it would append, by who it credits: key-square answer
 
 For tens or hundreds of puzzles at once, the maintainer can skip claims and PRs:
 `task-packets` into a batch folder, run several `xword-reviewer` agents on it,
-then `import-reviews`. See "Importing a large reviewed set" in xword-ocr's
-`docs/review-runbook.md` (that's how Judge's 298 went in on 2026-10-09). The
+then `import-reviews`. See "Importing a large reviewed set" in xword-ocr 0.x's
+`docs/review-runbook.md` (branch `0.x`) (that's how Judge's 298 went in on 2026-10-09). The
 PR flow above is the one volunteers use, and the one to keep exercised.
