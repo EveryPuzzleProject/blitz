@@ -99,10 +99,11 @@ corrections for the existing edition step (`design/ship.md`).
 - **No printed solution.** Readers write the grid's shape with every letter square `.`, read the
   clues, and solve nothing. Checks that need letters are skipped and say so. It ships graded
   `unsolved`, which gxd accepts.
-- **Shape or squares xd cannot hold** (circles outside entries, pictures, digits, rebus, split
-  diagrams). The readers describe them in their doubts, as they did (B§4). The puzzle is `held:
-  shape` with the description until EPP's field form can declare its squares (decided, question
-  1: gxd gets what it can hold, a stub otherwise); then only its read and later steps run again.
+- **Special squares and shapes** (circles outside entries, pictures, digits, rebus, split
+  diagrams). Held in xd v4's forms (decided, question 1: `Rebus:`, `## Design`, bars, `_`).
+  The readers describe them in their doubts, as they did (B§4); a puzzle stays `held: shape`
+  only until the readers' conventions and the edition step write those forms, then its read and
+  later steps run again.
 - **A page nobody found.** The count says the puzzle exists; it stays `counted` or `held:
   pages` with what is missing (clues, continuation, solution), is listed on the results page
   and in the manifest as a stub asking for help, and blocks nothing else.
@@ -244,7 +245,7 @@ Nothing is back-filled. The old records stay; the frozen proof page keeps workin
   is 200 to 400 differences, leaving perhaps two to four hours of calls (estimate). It is also
   the largest test of the reader. Decided by the owner (question 6): yes, after slice 1.
 - **GAMES held and withdrawn** (structure, gimmick squares, the two clue sets never linked):
-  the first cases for the new run once the field form holds their squares (question 1). Four were read correctly in B§4.
+  the first cases for the new run once the run writes xd v4's forms (question 1). Four were read correctly in B§4.
 - **Judge, NY World, Collegian.** Judge was reviewed by people and World 1-33 were read by
   models; nothing measured justifies a re-read. Collegian's 69 have no audit: audit 10 first.
 
@@ -290,28 +291,32 @@ puzzles. A failure in one step (say, locate) sends only that step back to the ol
 ## 8. Decisions for the owner
 
 1. **How xd holds squares that are not one letter in one entry.** *Decided by the owner,
-   2026-12-06, as recommended.* Recommendation: EPP's field
-   form (`formats/annotated-xd.md`, its `## Design` section) declares each special square and any
-   entry break; the edition maps what gxd can hold (`Rebus:`, circled or shaded squares) and
-   ships the rest to EPP only, a stub in gxd. Alternatives: wait for an xdformat change with
-   Saul, or leave such puzzles out. Five withdrawals and two of the four held test puzzles turn
-   on it (B§1, B§4).
-2. **Who reads twice.** Recommendation: Opus twice, the only tested setup; try a cheaper second
+   2026-12-06: xd v4 (draft, xdformat `doc/xd-format-v4.md`) holds what we need.* Digits,
+   symbols and several letters are `Rebus:` cells; circles and shading are the `## Design`
+   section; an entry broken with no black square is a bar (`## Bars`); a picture or a cell
+   outside the outline is `_`. The readers' conventions and the edition step write these forms.
+   This replaced the earlier recommendation (EPP's own field form, a stub in gxd). Five
+   withdrawals and two of the four held test puzzles turn on it (B§1, B§4).
+
+*The owner accepted the remaining recommendations as written on 2026-12-06 ("good to go with
+what you have"); they are marked "accepted" below.*
+
+2. **Who reads twice.** Accepted: Opus twice, the only tested setup; try a cheaper second
    reader in slice 1 and switch only if it agrees as well.
 3. **Ship without a person** when both readings agree and every check passes? *Decided by the
-   owner, 2026-12-06: yes, with the audit as the guard.* Still open: when a model adjudicator
-   settled a difference from sight on a tight box? Recommendation: yes; the audit reports
+   owner, 2026-12-06: yes, with the audit as the guard.* Second half: when a model adjudicator
+   settled a difference from sight on a tight box? Accepted: yes; the audit reports
    adjudicated values separately.
 4. **Solved letters:** may a value a reader rated `likely` but decided by context ship, listed
-   under `Solved, not read:` in the transcription? Recommendation: yes; `guess` always waits.
+   under `Solved, not read:` in the transcription? Accepted: yes; `guess` always waits.
 5. **No printed solution:** ship clues with a blank grid, graded `unsolved`, never solved by a
    model, including when the solution may be in an issue not yet harvested (it is added when
-   found, as a decision, not a back-fill)? Recommendation: yes.
+   found, as a decision, not a back-fill)? Accepted: yes.
 6. **Re-read the 99 GAMES** once, blind, about $100 to $400, differences as calls?
    *Decided by the owner, 2026-12-06: yes, after slice 1.*
 7. **The audit:** who audits, and is two and a half hours a GAMES year the right size?
    *Decided by the owner, 2026-12-06: the owner audits GAMES 1983 and counts the four GAMES
-   issues for slice 3.* Later years: a helper (recommendation).
-8. **Scope calls:** confirm every `out` in bulk on the results page? Recommendation: yes, the
+   issues for slice 3.* Later years: a helper (accepted).
+8. **Scope calls:** confirm every `out` in bulk on the results page? Accepted: yes, the
    owner, until the count's scope calls have proved themselves.
-9. **Freeze the proof page** for shipped puzzles and build no more on it? Recommendation: yes.
+9. **Freeze the proof page** for shipped puzzles and build no more on it? Accepted: yes.
