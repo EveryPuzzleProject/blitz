@@ -50,6 +50,13 @@ Shipping a batch (design/ship.md):
                                          not the review site's publish (site-publish, ship --publish)
           [--older-path]                 Judge's one-off manifest: its xd/ as transcriptions, no editions
 
+The run for one puzzle (design/rethink.md; formats/puzzle-folder.md), each step on one puzzle folder:
+    blitz puzzle locate <folder> --packet DIR   puzzle.json from the old run's records (slice 1)
+    blitz puzzle read <folder> --task DIR       a blind reader's task folder (images, task.txt, READ.md)
+    blitz puzzle collect <folder> --task DIR --reading N --model M [--role extra]  the reader's files into readings/N.*
+    blitz puzzle compare|trace|checks|decide <folder...>
+    blitz puzzle adjudicate <folder> --task DIR  the adjudicator's task (crops); --collect reads its answers
+
 A <puzzle> is its id (judge1931-03-14), looked up in ../blitz-work, or a path
 to any puzzle folder. `text` also takes a folder of puzzle folders (a batch).
 """
@@ -166,7 +173,8 @@ def cmd_check_format(a) -> None:
     what = [f"{res['packets']} packets against {formats.PACKET}/1"] * bool(res["packets"]) + \
            [f"{res['xds']} xd files against formats/annotated-xd.md"] * bool(res["xds"]) + \
            [f"{res['assemblies']} issues' assembly records against {formats.ASSEMBLY}/1"
-            + ("" if a.artifacts else " (records only: --artifacts <store> checks their outputs too)")] * bool(res["assemblies"]) +            [f"{res['ship_records']} ship record(s) or provenance file(s) against {formats.SHIP_RECORD}/1 (the grades)"] * bool(res["ship_records"])
+            + ("" if a.artifacts else " (records only: --artifacts <store> checks their outputs too)")] * bool(res["assemblies"]) +            [f"{res['ship_records']} ship record(s) or provenance file(s) against {formats.SHIP_RECORD}/1 (the grades)"] * bool(res["ship_records"]) + \
+           [f"{res['puzzle_folders']} puzzle folder(s) against {formats.PUZZLE_FOLDER}/1"] * bool(res["puzzle_folders"])
     print(f"checked {' and '.join(what) or 'nothing'}: {res['problems']} problems, {res['notes']} notes"
           + ("" if a.notes or not res["notes"] else " (--notes shows them)"))
     if res["problems"]:
@@ -803,6 +811,55 @@ def cmd_records(a) -> None:
     print(f"{len(pages)} record pages in {a.out}")
 
 
+def cmd_puzzle(a) -> None:
+    """The run for one puzzle: each step on each folder named (a batch is a loop)."""
+    from .run import adjudicate, checks, compare, decide, locate, read, trace
+    from .run import folder as F
+
+    home = Path.home() / "Projects" / "xword-ocr" / ".cache"
+    cache, store = Path(a.cache or home / "ia"), Path(a.store or home / "artifacts")
+    for d in map(Path, a.folders):
+        records = Path(a.records) if a.records else d.resolve().parents[1] / "pipeline" / "ia"
+        if a.step == "locate":
+            was = F.load(d, "puzzle.json")
+            if was is not None and not a.force:
+                raise SystemExit(f"{d}: puzzle.json exists (state {was.get('state')}); locate --force replaces it, keeping its log")
+            p = locate.from_packet(Path(a.packet), a.pid or d.name, a.pub, records, store, a.batch or "")
+            d.mkdir(parents=True, exist_ok=True)
+            if was is not None:
+                p["log"] = (was.get("log") or []) + [{"at": F.now(), "step": "locate", "tool": F.TOOL,
+                    "says": f"--force: replaced puzzle.json (it was {was.get('state')}"
+                            + (f", decision {was['decision'].get('decision')}" if isinstance(was.get("decision"), dict) else "")
+                            + f", {len(was.get('pages') or [])} pages)"}] + p.get("log", [])
+            F.save(d, "puzzle.json", p)
+            print(f"{d}: located, {len(p['pages'])} pages")
+        elif a.step == "read":
+            info = read.prepare(d, Path(a.task), cache)
+            print(f"{a.task}: {len(info['pages'])} pages, rules {info['rules']}")
+        elif a.step == "collect":
+            m = read.collect(d, Path(a.task), a.reading, a.model, a.tokens, a.seconds, a.role, supersedes=a.supersedes)
+            print(f"{d}: reading {m['reading']} by {m['model']}")
+        elif a.step == "compare":
+            c = compare.run(d)["counts"]
+            print(f"{d.name}: {c['agreed']} of {c['values']} values agreed, {c['differ']} differ")
+        elif a.step == "trace":
+            c = trace.run(d, records, store, cache)["counts"]
+            print(f"{d.name}: clues {c['clues']}, headers {c['headers']}, squares {c['squares']}")
+        elif a.step == "adjudicate":
+            if a.collect:
+                print(f"{d.name}: {adjudicate.collect(d, Path(a.task), a.model, a.tokens, a.seconds)}")
+            else:
+                print(f"{d.name}: {adjudicate.prepare(d, Path(a.task), cache)}")
+        elif a.step == "checks":
+            c = checks.run(d)
+            print(f"{d.name}: {c['passed']} passed, {c['failed']} failed, {c['skipped']} skipped")
+        elif a.step == "decide":
+            o = decide.run(d)
+            print(f"{d.name}: {o['decision']}" + (f" ({o['grade']})" if o["grade"] else ""))
+            for w in o["held"] + o["waits"][:20]:
+                print(f"  {w}")
+
+
 def main(argv=None) -> None:
     _utf8_output()
     p = argparse.ArgumentParser(prog="blitz", description=__doc__.split("\n\n")[0],
@@ -1038,6 +1095,26 @@ def main(argv=None) -> None:
     q = sub.add_parser("site-close", help="take puzzles off the public review site")
     q.add_argument("puzzles", nargs="+")
     q.set_defaults(fn=cmd_site_close)
+    q = sub.add_parser("puzzle", help="the run for one puzzle (formats/puzzle-folder.md): locate, read, collect, compare, trace, adjudicate, checks, decide")
+    q.add_argument("step", choices=["locate", "read", "collect", "compare", "trace", "adjudicate", "checks", "decide"])
+    q.add_argument("folders", nargs="+", help="puzzle folders (puzzles/<pid>/ in the publication repo)")
+    q.add_argument("--packet", help="locate: the old run's proof packet of the puzzle")
+    q.add_argument("--pid", help="locate: the puzzle's id (default: the folder's name)")
+    q.add_argument("--pub", default="games", help="locate: the publication")
+    q.add_argument("--batch", help="locate: a batch the puzzle is in")
+    q.add_argument("--task", help="read, collect, adjudicate: the task folder")
+    q.add_argument("--reading", type=int, help="collect: the reading's number")
+    q.add_argument("--model", help="collect, adjudicate --collect: the model that did the work")
+    q.add_argument("--role", default="reader", choices=["reader", "extra"], help="collect: reader (votes) or extra (compared, no vote)")
+    q.add_argument("--tokens", type=int, help="collect: tokens the agent used")
+    q.add_argument("--seconds", type=float, help="collect: the agent's wall-clock seconds")
+    q.add_argument("--collect", action="store_true", help="adjudicate: read the adjudicator's answers.tsv")
+    q.add_argument("--supersedes", type=int, help="collect: a re-read takes this voting reading's place")
+    q.add_argument("--force", action="store_true", help="locate: replace an existing puzzle.json (its log is kept)")
+    q.add_argument("--records", help="the publication's pipeline/ia stage records (default: <folder>/../../pipeline/ia)")
+    q.add_argument("--store", help="xword-ocr's artifact store (default ~/Projects/xword-ocr/.cache/artifacts)")
+    q.add_argument("--cache", help="the page images, <scan>/leafNNNN.jpg (default ~/Projects/xword-ocr/.cache/ia)")
+    q.set_defaults(fn=cmd_puzzle)
     a = p.parse_args(argv)
     try:
         a.fn(a)

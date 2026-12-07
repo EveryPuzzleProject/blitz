@@ -1,0 +1,274 @@
+"""The run for one puzzle (blitz.run): compare, checks, decide, trace's aligner, adjudicate's guards, and
+the puzzle folder's format check, on a small made-up puzzle."""
+import json
+from pathlib import Path
+
+from blitz import formats
+import pytest
+
+from blitz.run import adjudicate, checks, compare, decide, read, trace
+from blitz.run import folder as F
+
+HEAD = "Title: Tiny\nAuthor: Ann Bee\nByline: by Ann Bee\n\n\n"
+GRID = "CAT\nA#O\nBEE\n\n\n"
+CLUES = ("A1. Feline ~ CAT\nA3. Buzzer ~ BEE\n\nD1. Taxi ~ CAB\nD2. Digit on a foot ~ TOE\n")
+
+
+def make(tmp: Path, xd1: str, xd2: str, doubts2: str = "") -> Path:
+    d = tmp / "puzzles" / "p1"
+    (d / "readings").mkdir(parents=True)
+    F.save(d, "puzzle.json", {"format": F.FORMAT, "id": "p1", "publication": "test", "issue": "2000-01-01",
+                              "kind": "crossword", "grid_size": {"cols": 3, "rows": 3},
+                              "pages": [{"source": "ia:s", "scan": "s", "leaf": 1, "role": "grid", "area": None, "how": "test"}],
+                              "state": "read", "log": []})
+    for n, xd, dbt in ((1, xd1, ""), (2, xd2, doubts2)):
+        (d / "readings" / f"{n}.xd").write_text(xd, encoding="utf-8")
+        (d / "readings" / f"{n}.doubts.tsv").write_text("\t".join(F.DOUBT_COLUMNS) + "\n" + dbt, encoding="utf-8")
+        F.save(d, f"readings/{n}.json", {"reading": n, "role": "reader", "model": "m", "rules": "read/1", "pages": {},
+                                        "made": F.now(), "tool": F.TOOL, "xd": F.text_sha(d / "readings" / f"{n}.xd"),
+                                        "doubts": F.text_sha(d / "readings" / f"{n}.doubts.tsv")})
+    return d
+
+
+ALL = ["clue:A1", "clue:A3", "clue:D1", "clue:D2"]
+
+
+def tight_trace(d: Path, ids, tightness="tight"):
+    F.save(d, "trace.json", {"readings": [1, 2], "inputs": F.inputs(d, ["readings/1.xd", "readings/2.xd"]),
+                             "values": {i: {"tightness": tightness, "boxes": [{"page": "s/1", "scan": "s", "leaf": 1, "box": [0, 0, 9, 9]}]}
+                                        for i in ids}, "squares": {}})
+
+
+def run_all(d: Path, ids=ALL):
+    compare.run(d)
+    tight_trace(d, ids)
+    checks.run(d)
+    return decide.run(d)
+
+
+def test_agreeing_readings_ship(tmp_path):
+    d = make(tmp_path, HEAD + GRID + CLUES, HEAD + GRID + CLUES)
+    c = compare.run(d)
+    assert c["counts"]["differ"] == 0 and c["counts"]["agreement"] == 1.0
+    tight_trace(d, ["clue:A1", "clue:A3", "clue:D1", "clue:D2"])
+    ch = checks.run(d)
+    assert ch["failed"] == 0, ch["checks"]
+    out = decide.run(d)
+    assert out["decision"] == "ship" and out["grade"] == "clean"
+    assert F.load(d, "puzzle.json")["state"] == "settled"
+    assert "A1. Feline ~ CAT" in (d / "transcription.xd").read_text(encoding="utf-8")
+    assert formats.check_puzzle_folder(d) == []
+
+
+def test_difference_waits_until_settled_from_sight(tmp_path):
+    d = make(tmp_path, HEAD + GRID + CLUES, HEAD + GRID + CLUES.replace("Buzzer", "Buzzar"))
+    c = compare.run(d)
+    assert [x["id"] for x in c["differ"]] == ["clue:A3"]
+    tight_trace(d, ["clue:A1", "clue:A3", "clue:D1", "clue:D2"])
+    checks.run(d)
+    assert decide.run(d)["decision"] == "wait"
+    # the adjudicator picks reading 1 from sight: the value settles and the puzzle passes
+    c = F.load(d, "compare.json")
+    c["differ"][0]["route"] = {"to": "adjudicate", "id": "v001"}
+    F.save(d, "compare.json", c)
+    task = tmp_path / "adj"
+    task.mkdir()
+    (task / ".task.json").write_text(json.dumps({"rules": "adjudicate/1", "readings": ["1", "2"]}), encoding="utf-8")
+    (task / "answers.tsv").write_text("id\tchoice\thow\tseen\twhy\nv001\t1\tsight\t\tclear e\n", encoding="utf-8")
+    assert adjudicate.collect(d, task, "m3", None, None)["settled"] == 1
+    checks.run(d)
+    out = decide.run(d)
+    assert out["decision"] == "ship" and out["settled_by_model"] == ["clue:A3"]
+    assert "Settled by a model, from sight: A3" in (d / "transcription.xd").read_text(encoding="utf-8")
+    assert formats.check_puzzle_folder(d) == []
+
+
+def test_context_pick_and_loose_box_wait(tmp_path):
+    d = make(tmp_path, HEAD + GRID + CLUES, HEAD + GRID + CLUES.replace("Taxi", "Taxl"))
+    compare.run(d)
+    F.save(d, "trace.json", {"values": {"clue:D1": {"tightness": "loose", "boxes": [{"page": "s/1", "box": [0, 0, 9, 9]}]}}, "squares": {}})
+    c = F.load(d, "compare.json")
+    assert adjudicate.route(c["differ"][0], F.load(d, "trace.json")) == ("person", "the text's box is loose")
+    c["differ"][0]["route"] = {"to": "adjudicate", "id": "v001"}
+    F.save(d, "compare.json", c)
+    task = tmp_path / "adj"
+    task.mkdir()
+    (task / ".task.json").write_text(json.dumps({"rules": "adjudicate/1", "readings": ["1", "2"]}), encoding="utf-8")
+    (task / "answers.tsv").write_text("id\tchoice\thow\tseen\twhy\nv001\t1\tcontext\t\tmakes sense\n", encoding="utf-8")
+    assert adjudicate.collect(d, task, "m3", None, None)["waits"] == 1
+    call = json.loads((d / "calls.jsonl").read_text(encoding="utf-8"))
+    assert call["settles"] is False and call["waits"] == "a pick by context"
+
+
+def test_guess_waits_and_context_likely_is_marked(tmp_path):
+    doubts = "cell r1c1\tC\tlikely\tcontext\tG\tblot\nD2\tDigit on a foot\tguess\tsight\t\tsmudge\n"
+    d = make(tmp_path, HEAD + GRID + CLUES, HEAD + GRID + CLUES, doubts)
+    compare.run(d)
+    tight_trace(d, ["clue:A1", "clue:A3", "clue:D1", "clue:D2"])
+    checks.run(d)
+    out = decide.run(d)
+    assert out["decision"] == "wait" and any("guessed" in w for w in out["waits"])
+    assert out["solved_not_read"] == ["cell:r1c1"]
+    assert "Solved, not read: r1c1" in (d / "transcription.xd").read_text(encoding="utf-8")
+
+
+def test_checks_find_numbering_and_answer_faults(tmp_path):
+    bad = CLUES.replace("D2. Digit on a foot ~ TOE\n", "D3. Digit on a foot ~ TOE\n")
+    d = make(tmp_path, HEAD + GRID + bad, HEAD + GRID + bad)
+    compare.run(d)
+    ch = checks.run(d)
+    failed = {c["code"] for c in ch["checks"] if c["ok"] is False}
+    assert "labels-match" in failed
+
+
+def test_shape_doubt_holds(tmp_path):
+    d = make(tmp_path, HEAD + GRID + CLUES, HEAD + GRID + CLUES, "shape\t\tlikely\tsight\t\tcircled squares spell a word\n")
+    compare.run(d)
+    tight_trace(d, ["clue:A1", "clue:A3", "clue:D1", "clue:D2"])
+    checks.run(d)
+    assert decide.run(d)["decision"] == "hold"
+    assert F.load(d, "puzzle.json")["state"] == "held"
+
+
+def test_extra_reading_is_compared_without_a_vote(tmp_path):
+    d = make(tmp_path, HEAD + GRID + CLUES, HEAD + GRID + CLUES)
+    (d / "readings" / "3.xd").write_text(HEAD + GRID + CLUES.replace("Feline", "Felines"), encoding="utf-8")
+    F.save(d, "readings/3.json", {"reading": 3, "role": "extra", "model": "cheap"})
+    c = compare.run(d)
+    assert c["readings"] == [1, 2] and c["counts"]["differ"] == 0
+    assert c["extra"]["3"]["on the pair's agreed values"]["differs"] == 1
+
+
+def test_aligner_boxes_a_clue_from_ocr_lines():
+    lines = [{"text": "1 Feline", "x0": 10, "y0": 10, "x1": 90, "y1": 30},
+             {"text": "4 Buzzer of", "x0": 10, "y0": 40, "x1": 110, "y1": 60},
+             {"text": "the hive", "x0": 10, "y0": 62, "x1": 80, "y1": 82}]
+    res = trace.align([{"id": "clue:A1", "group": "A^", "texts": ["1 Feline"]},
+                       {"id": "clue:A3", "group": "A^", "texts": ["4 Buzzer of the hive"]}], [trace.Page("p", lines)])
+    assert res["clue:A1"]["status"] == "high"
+    assert res["clue:A3"]["status"] == "high" and res["clue:A3"]["boxes"][0]["box"] == [10, 40, 110, 82]
+
+
+def test_format_check_finds_a_changed_reading(tmp_path):
+    d = make(tmp_path, HEAD + GRID + CLUES, HEAD + GRID + CLUES)
+    (d / "readings" / "1.xd").write_text(HEAD + GRID + CLUES + "\n", encoding="utf-8")
+    assert any("changed since it was collected" in t for _, t in formats.check_puzzle_folder(d))
+
+
+# ---- the ways a value could ship unseen (review of blitz #140) ----------------------------------------
+
+def test_decide_refuses_without_trace(tmp_path):
+    d = make(tmp_path, HEAD + GRID + CLUES, HEAD + GRID + CLUES)
+    compare.run(d)
+    checks.run(d)
+    with pytest.raises(FileNotFoundError):
+        decide.run(d)
+
+
+def test_a_clue_missing_from_trace_has_no_box(tmp_path):
+    d = make(tmp_path, HEAD + GRID + CLUES, HEAD + GRID + CLUES)
+    out = run_all(d, ["clue:A1", "clue:A3", "clue:D1"])
+    assert out["decision"] == "wait" and any("no box" in w and "D2" in w for w in out["waits"])
+
+
+def test_page_only_clue_waits(tmp_path):
+    d = make(tmp_path, HEAD + GRID + CLUES, HEAD + GRID + CLUES)
+    compare.run(d)
+    tight_trace(d, ALL, "page")
+    checks.run(d)
+    assert decide.run(d)["decision"] == "wait"
+
+
+def test_adjudication_after_checks_is_refused_until_checks_rerun(tmp_path):
+    # reading 2 lacks A1; the adjudicator "picks reading 2" (no A1) after checks ran
+    d = make(tmp_path, HEAD + GRID + CLUES, HEAD + GRID + CLUES.replace("A1. Feline ~ CAT\n", ""))
+    compare.run(d)
+    tight_trace(d, ALL)
+    checks.run(d)
+    c = F.load(d, "compare.json")
+    c["differ"] = [dict(x, settled={"by": "adjudicator", "value": None, "reading": 2}) for x in c["differ"]]
+    F.save(d, "compare.json", c)
+    with pytest.raises(decide.Stale):
+        decide.run(d)
+    checks.run(d)
+    out = decide.run(d)
+    assert out["decision"] == "wait" and any("labels-match" in w for w in out["waits"])
+    assert formats.check_puzzle_folder(d) == []
+
+
+def test_a_changed_reading_makes_every_step_stale(tmp_path):
+    d = make(tmp_path, HEAD + GRID + CLUES, HEAD + GRID + CLUES)
+    run_all(d)
+    (d / "readings" / "2.xd").write_text(HEAD + GRID + CLUES.replace("Taxi", "Cab"), encoding="utf-8")
+    with pytest.raises(decide.Stale):
+        decide.run(d)
+    probs = [t for _, t in formats.check_puzzle_folder(d)]
+    assert any("changed since it was collected" in t for t in probs)
+    assert any(t.startswith("compare.json: its input readings/2.xd changed") for t in probs)
+
+
+def test_a_deleted_guess_is_noticed(tmp_path):
+    d = make(tmp_path, HEAD + GRID + CLUES, HEAD + GRID + CLUES, "D2\tDigit on a foot\tguess\tsight\t\tsmudge\n")
+    assert run_all(d)["decision"] == "wait"
+    (d / "readings" / "2.doubts.tsv").write_text("\t".join(F.DOUBT_COLUMNS) + "\n", encoding="utf-8")
+    with pytest.raises(decide.Stale):
+        decide.run(d)
+    assert any("doubts.tsv: changed since it was collected" in t for _, t in formats.check_puzzle_folder(d))
+
+
+def test_a_doubt_decide_cannot_map_waits(tmp_path):
+    for bad in ("r3c4\tE\tlikely\tcontext\tA\ttook the crossing\n",
+                "Across 3\tBuzzer\tlikely\tcontext\t\tfaint\n",
+                "D2\tDigit on a foot\tunsure\tsight\t\tsmudge\n",
+                "cell r9c9\tE\tlikely\tsight\t\toff the grid\n"):
+        d = make(tmp_path / str(abs(hash(bad))), HEAD + GRID + CLUES, HEAD + GRID + CLUES, bad)
+        out = run_all(d)
+        assert out["decision"] == "wait" and any("doubts.tsv line 2" in w for w in out["waits"]), bad
+
+
+def test_collect_refuses_doubts_it_cannot_map(tmp_path):
+    d = make(tmp_path, HEAD + GRID + CLUES, HEAD + GRID + CLUES)
+    task = tmp_path / "t"
+    task.mkdir()
+    (task / ".task.json").write_text(json.dumps({"rules": "read/2", "pages": {}}), encoding="utf-8")
+    (task / "out.xd").write_text(HEAD + GRID + CLUES, encoding="utf-8")
+    (task / "doubts.tsv").write_text("\t".join(F.DOUBT_COLUMNS) + "\nr3c4\tE\tlikely\tcontext\tA\tcrossing\n", encoding="utf-8")
+    with pytest.raises(read.BadDoubts):
+        read.collect(d, task, 3, "m", None, None)
+    assert not (d / "readings" / "3.xd").exists()
+    (task / "doubts.tsv").write_text("\t".join(F.DOUBT_COLUMNS) + "\ncell r3c3\tE\tlikely\tcontext\tA\tcrossing\n", encoding="utf-8")
+    m = read.collect(d, task, 3, "m", None, None, supersedes=2)
+    assert m["doubts"] == F.text_sha(d / "readings" / "3.doubts.tsv")
+    assert F.voting(d) == [1, 3] and compare.run(d)["readings"] == [1, 3]
+
+
+def test_a_reading_whose_answers_are_not_its_grid_waits(tmp_path):
+    slip = CLUES.replace("~ CAB", "~ CAR")
+    d = make(tmp_path, HEAD + GRID + CLUES, HEAD + GRID + slip)
+    out = run_all(d)
+    assert out["decision"] == "wait" and any("answers-fit" in w and "reading 2" in w for w in out["waits"])
+
+
+def test_transcription_hash_holds_with_crlf(tmp_path):
+    d = make(tmp_path, HEAD + GRID + CLUES, HEAD + GRID + CLUES)
+    run_all(d)
+    t = d / "transcription.xd"
+    t.write_bytes(t.read_bytes().replace(b"\n", b"\r\n"))
+    assert formats.check_puzzle_folder(d) == []
+
+
+def test_locate_will_not_overwrite(tmp_path):
+    from blitz import cli
+    d = make(tmp_path, HEAD + GRID + CLUES, HEAD + GRID + CLUES)
+    with pytest.raises(SystemExit, match="exists"):
+        cli.main(["puzzle", "locate", str(d), "--packet", str(tmp_path / "none")])
+
+
+def test_squares_tight_only_on_the_exact_black_pattern(tmp_path, monkeypatch):
+    g = {"kind": "puzzle", "rows": 3, "cols": 3, "homography": [[1, 0, 0], [0, 1, 0], [0, 0, 1]]}
+    monkeypatch.setattr(trace, "extract_record", lambda *a: ({"grids": []}, "v1"))
+    monkeypatch.setattr(trace, "grids_of", lambda ex: [g])
+    monkeypatch.setattr(trace, "best_grid", lambda grids, pattern, kind=None: (g, 1 - 1 / 9))
+    p = {"pages": [{"role": "grid", "scan": "s", "leaf": 1, "area": [0, 0, 90, 90]}]}
+    sq = trace.trace_squares(p, ["CAT", "A#O", "BEE"], tmp_path, tmp_path)
+    assert sq["grid"]["tightness"] == "loose" and sq["grid"]["black_mismatches"] == 1

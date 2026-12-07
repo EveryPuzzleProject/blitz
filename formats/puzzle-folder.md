@@ -1,0 +1,102 @@
+# The puzzle folder (puzzle-folder/1)
+
+One puzzle's record in the publication repo: `puzzles/<pid>/`. Design: `design/rethink.md` sections 1-3.
+Text only; page images stay in the `-scans` twin and S3, named by scan and leaf. Every step writes its own
+file here and adds a line to `puzzle.json`'s log. Written by `blitz puzzle <step>`; checked by
+`blitz check-format puzzles/<pid>` (or `puzzles/`, every folder under it).
+
+| File | Holds | Written by |
+|---|---|---|
+| `puzzle.json` | id, issue, kind, grid size, pages with role and area, state and its log, decision | locate; every step logs |
+| `readings/<n>.xd` | one reader's transcription, in the reader rules' form | read (collect) |
+| `readings/<n>.doubts.tsv` | that reader's doubts | read (collect) |
+| `readings/<n>.json` | who read it and with what: model, rules version, page hashes, tokens, seconds, notes | read (collect) |
+| `compare.json` | every value where the two readings differ, where each was sent, how each was settled | compare, adjudicate |
+| `trace.json` | a box on the page for every clue and header, and for every square on the grid and solution | trace |
+| `checks.json` | each mechanical check, pass, fail or skipped | checks |
+| `calls.jsonl` | every call on a value: by a model adjudicator now, by a person from slice 2 | adjudicate; the call page |
+| `transcription.xd` | the puzzle as printed, made from the readings and calls by rule | decide |
+
+Text files are written with LF line ends, and a recorded hash of a text file (`xd`, `transcription`) is
+taken over its LF form, so it holds on Windows and after a git checkout. A step never overwrites a
+reading: a re-read is the next number. compare, trace, checks and decide rewrite their own file from what
+is on disk, and record its `inputs` (`{file: sha256 over LF}`): compare the readings, trace the voting pair's
+xds, checks those and `compare.json`, decide those, their doubts and the three step files. decide refuses
+to run when an input changed (adjudicate rewrites `compare.json`, so checks runs after it), and
+check-format reports it. `calls.jsonl` is only appended to. `locate` refuses an existing `puzzle.json`
+unless `--force`, which keeps its log and adds what it replaced.
+
+## puzzle.json
+
+```json
+{"format": "puzzle-folder/1", "id": "games1981-01-01-L030", "publication": "games", "issue": "1981-01-01",
+ "kind": "crossword", "grid_size": {"cols": 15, "rows": 15},
+ "pages": [{"source": "ia:games-21-1981-january", "scan": "games-21-1981-january", "leaf": 30, "role": "grid",
+            "area": [1084, 466, 2035, 1368], "area_from": "the grid finder (extract stage ...)", "how": "..."}],
+ "located_by": {...}, "batches": ["rethink-slice1"],
+ "state": "settled", "log": [{"at": "...", "step": "locate", "tool": "blitz 0.1.0", "says": "...", "state": "located"}],
+ "decision": {"version": "decide/1", "decision": "ship", "grade": "clean", "held": [], "waits": [], ...}}
+```
+
+- `pages[].role`: `grid`, `clues`, `continuation` or `solution`. `area`: `[x0, y0, x1, y1]` in full-scan pixels,
+  or null (the whole page); `area_from` names the milestone it came from; `how` how the page was found.
+- `state`: `counted`, `located`, `read`, `settled`, `shipped`, `waiting`, `held` or `out`. Decide sets `settled`
+  (with `decision.decision` = `ship`), `waiting` or `held`; the ship step (slice 5) sets `shipped`.
+- `log`: one line per step run, oldest first: `at`, `step`, `tool`, `says`, and `state` when it changed.
+- `voting` (optional): the two readings that vote. Absent, they are the first two readings with role
+  `reader`; a re-read collected with `--supersedes <n>` takes reading n's place here.
+
+## readings/
+
+- `<n>.xd`: headers (`Title`, `Feature`, `Difficulty`, `Author`, `Byline`), two blank lines, the grid, two blank
+  lines, the clues (`A1. text ~ ANSWER`; a second clue set as `A1 ^Easier: text`). The reader rules are
+  `src/blitz/run/READ.md` (reader-rules version in `<n>.json`).
+- `<n>.doubts.tsv`: a header line, then `where`, `wrote`, `confidence` (`likely`, `guess`), `how` (`sight`,
+  `context`), `alternative`, `why`. `where` is a header name, a clue label (`A12`, `A12^Easier`), `cell r3c4`,
+  `grid` or `shape`; collect refuses a doubt whose `where` is none of these or names no value of that
+  reading, or whose confidence or how is another word, and decide waits on one.
+- `<n>.json`: `reading`, `role` (`reader`: one of the two that vote; `extra`: compared and reported, no vote),
+  `model`, `rules`, `pages` (sha256 of each full page image the reader was given), `tokens`, `seconds`, `made`,
+  `tool`, `xd` and `doubts` (sha256 over LF), `notes` (the reader's notes.md), `supersedes` (a re-read).
+
+## compare.json
+
+`readings` (the two voting readings), `counts` (`values`, `agreed`, `differ`, `agreement`, `by_kind`), and
+`differ`: one entry per differing value:
+
+- `id`: `header:<Name>`, `grid` (the shape), `cell:r<row>c<col>`, `clue:<label>`; `kind` is its prefix;
+- `values`: `{"<n>": value or null}` for both readings (null: not written);
+- `route`: `{"to": "adjudicate" | "person", "why", "id", "crop"}` (adjudicate);
+- `settled`: null, `{"by": "adjudicator", "value", "reading"}` or `{"waits": why}`.
+
+`extra`, when an extra reading exists: its agreement with each voting reading, and how it read the pair's
+agreed values and their differences. `adjudication`: the adjudicator's model, tokens, seconds and counts.
+
+## trace.json
+
+`version` (the aligner's version and thresholds), `pages` (which OCR record each page's text came from),
+`counts`, `values` (`clue:<label>` and `header:<Name>`: `tightness` `tight`, `loose` or `page`; `boxes`:
+`[{"page", "scan", "leaf", "box"}]`; `score`, `margin`, `ocr`: the OCR's text there) and `squares`
+(`grid` and `solution`: `tightness`, `page`, `from`, `black_mismatches`, `cells`: `{"r1c1": [x0, y0, x1, y1]}`).
+Squares are tight only when the finder's lattice has every black square where the readings do.
+A clue ships only with a tight or loose box (a clue with no entry has none). Headers are traced when the
+OCR has them, but decide asks no box of them (design/rethink.md §2): Difficulty marks have none.
+
+## checks.json
+
+`of` (what was checked), `passed`, `failed`, `skipped`, `checks` (`code`, `ok` true / false / null for
+skipped, `says`) and `readings_fail` (the checks each reading fails on its own). `answers-fit` is taken on
+each voting reading (the merge's answers are its grid's letters, so there it could not fail).
+
+## calls.jsonl
+
+One JSON object a line: `at`, `value` (a value id), `readings`, `choice`, `picked_reading`, `chosen`, `seen`,
+`who` (`kind`: `model` or `person`, and the model and rules version, or the person), `how` (`sight` or
+`context`), `crop` (`tightness`, `sha256` of the crop shown), `why`, `settles` (true when the call settles
+the value without a person) and `waits` (why not).
+
+## transcription.xd
+
+The reader form, made by decide from the agreed values, the settled values, and reading 1's value where a
+difference waits; answers are the grid's. After the clues, notes lines `Solved, not read: <ids>` (values a
+reader decided by context and rated likely) and `Settled by a model, from sight: <ids>`.

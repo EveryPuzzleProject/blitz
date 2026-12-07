@@ -1,0 +1,32 @@
+id	value	crop	A	B
+c001	clue:A25	crops/c001.png	"We'll have a blue ___ . . ."	"We'll have a blue ___ ..."
+c002	clue:A41	crops/c002.png	___, meeny . . .	___, meeny ...
+c003	clue:A25	crops/c003.png	"We'll have a blue ___..."	"We'll have a blue ___ ..."
+c004	clue:A41	crops/c004.png	___, meeny ...	___, meeny...
+c005	header:Difficulty	crops/c005.png	Hard: ★★★; Easier: ★	(nothing)
+c006	clue:A17	crops/c006.png	Summit, Mo.	___ Summit, Mo.
+c007	clue:A126	crops/c007.png	Played stagedoor Johnny	Played stage-door Johnny
+c008	clue:D16	crops/c008.png	Box office surprise	Box office surprise.
+c009	clue:D80	crops/c009.png	New,in Nürnberg	New, in Nürnberg
+c010	clue:A127^Easier	crops/c010.png	Caucasian's counterpart	(nothing)
+c011	clue:A153^Easier	crops/c011.png	Ancient Palestinian	(nothing)
+c012	clue:A155^Easier	crops/c012.png	(nothing)	Cut the lawn
+c013	clue:A24^Easier	crops/c013.png	Not genuine	(nothing)
+c014	clue:A30^Easier	crops/c014.png	Black-eyed vegetable	(nothing)
+c015	clue:D105^Easier	crops/c015.png	Small medicine dispensers	(nothing)
+c016	clue:D137^Easier	crops/c016.png	(nothing)	Photographer's equipment
+c017	clue:D151^Easier	crops/c017.png	Talk deliriously	(nothing)
+c018	clue:D16^Easier	crops/c018.png	(nothing)	Dozing one
+c019	clue:D48^Easier	crops/c019.png	Affirmative answers	(nothing)
+c020	clue:A113^Easier	crops/c020.png	___ Waterfront: 2 wds	___ Waterfront: 2 wds.
+c021	clue:D5^Easier	crops/c021.png	Hydrocarbons: Suffix (SEEN anag.)	Hydrocarbons. Suffix (SEEN anag.)
+c022	clue:D100^Easier	crops/c022.png	Preacher bird (J ROVE anag.)	Preacher bird (I ROVE anag.)
+c023	clue:D145^Easier	crops/c023.png	Giant: Gr. (IS GAC anag.)	Giant: Gr. (IS GAG anag.)
+c024	header:Difficulty	crops/c024.png	(nothing)	★★★
+c025	clue:A100	crops/c025.png	1975 Wimbledon	1975 Wimbledon winner
+c026	clue:A113	crops/c026.png	Tyson's Emmywinning role	Tyson's Emmy-winning role
+c027	clue:D15		"___ the news today, oh boy . . ."	"___ the news today, oh boy ..."
+c028	clue:D68	crops/c028.png	"___ the only peacemaker" (Shakespeare)	___ "the only peacemaker" (Shakespeare)
+c029	clue:D80	crops/c029.png	Tot's pick-me-up?	Tot's pickme-up?
+c030	clue:D15		"___ the news today, oh boy ..."	"___ the news today, oh boy..."
+c031	clue:D49	crops/c031.png	Thanksgiving role	Thanksgiving

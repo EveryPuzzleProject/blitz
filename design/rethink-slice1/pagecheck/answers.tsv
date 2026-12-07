@@ -1,0 +1,32 @@
+id	answer	why
+c001	convention	printed '___ . . .' ; only ellipsis spacing differs
+c002	convention	printed '___, meeny . . .' ; only ellipsis style differs
+c003	B	print has a space between the blank and the ellipsis
+c004	A	print has a space between meeny and the ellipsis
+c005	not shown	crop shows title Optical Allusions and byline; no difficulty marks visible
+c006	B	print starts with a fill-in blank
+c007	B	stage- at line end then door: a word's own hyphen (stage-door)
+c008	A	small faint mark after surprise is a speck, not a period
+c009	A	printed New,in with no space after the comma
+c010	A	127 Caucasian's counterpart printed
+c011	A	153 Ancient Palestinian printed
+c012	B	155 Cut the lawn printed
+c013	A	24 Not genuine printed
+c014	A	30 Black-eyed vegetable printed
+c015	A	105 Small medicine dispensers printed
+c016	B	137 Photographer's equipment printed
+c017	A	151 Talk deliriously printed
+c018	B	16 Dozing one printed
+c019	A	48 Affirmative answers printed
+c020	A	2 wds with no period
+c021	A	colon after Hydrocarbons (faint)
+c022	B	small-cap I ROVE
+c023	B	IS GAG
+c024	B	three stars beside title Going Places
+c025	B	winner on second line
+c026	B	Emmy- at line end, Emmy-winning keeps its hyphen
+c027	not shown	no crop given
+c028	A	opening quote before the blank
+c029	A	pick- at line end, pick-me-up keeps its hyphen
+c030	not shown	no crop given
+c031	B	49 Thanksgiving alone; next line is 50

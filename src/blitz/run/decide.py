@@ -1,0 +1,98 @@
+"""Decide: transcription.xd and the puzzle's state, by rule (design/rethink.md section 2).
+
+- held: a reader marked the puzzle's form as one the file cannot hold (a `shape` doubt), or the grid page
+  was never located.
+- waiting: any difference not settled from sight on a tight box, a `guess` doubt from either reader, a
+  failed check, a clue with no tight or loose box (page only, or no entry in trace.json), or a doubt that
+  names no value of its reading or uses a confidence or how the rules lack. Each reason is listed.
+- decide refuses to run (Stale) when trace.json is missing, or when a reading's xd or doubts changed since
+  collect, or compare.json, trace.json or checks.json was made from other files than those now on disk
+  (each records its `inputs`): so a call or a re-read that lands after checks cannot ship past them.
+- otherwise the puzzle passes: state `settled`, decision `ship` (the ship step is slice 5). Its grade is
+  `incomplete` when a clue is `[unreadable]`, `unsolved` with no printed solution, else `clean`.
+
+transcription.xd is written in every case (a waiting puzzle's has reading 1's value where a difference
+waits), with the values decided by context (a `likely` doubt with `how` = `context`) listed under
+`Solved, not read:` and the values a model adjudicator settled under `Settled by a model, from sight:`.
+"""
+from __future__ import annotations
+
+from pathlib import Path
+
+from . import folder as F
+from .checks import merge
+
+VERSION = "decide/2"
+
+
+class Stale(RuntimeError):
+    """decide will not run on step files made from other inputs than the files now on disk."""
+
+
+def run(puzzle: Path) -> dict:
+    p = F.load(puzzle, "puzzle.json")
+    cmp_, chk, tr = F.load(puzzle, "compare.json"), F.load(puzzle, "checks.json"), F.load(puzzle, "trace.json")
+    if cmp_ is None or chk is None or tr is None:
+        raise FileNotFoundError("compare.json, trace.json and checks.json are needed: run compare, trace, adjudicate and checks first")
+    a, b = F.voting(puzzle)
+    if cmp_.get("readings") != [a, b] or tr.get("readings") != [a, b]:
+        raise Stale(f"compare.json or trace.json is of other readings than the voting pair {a} and {b}: re-run them")
+    bad = [s for n in (a, b) for s in F.reading_stale(puzzle, n)]
+    bad += [s for name, d in (("compare.json", cmp_), ("trace.json", tr), ("checks.json", chk)) for s in F.stale(puzzle, name, d)]
+    if bad:
+        raise Stale("; ".join(bad) + " (re-run compare, trace, checks in order; adjudicate rewrites compare.json, so checks after it)")
+    m = merge(puzzle)
+    xs = {n: F.parse_xd((puzzle / "readings" / f"{n}.xd").read_text(encoding="utf-8")) for n in (a, b)}
+    doubts = {n: F.read_doubts(puzzle / "readings" / f"{n}.doubts.tsv") for n in (a, b)}
+    held, waits = [], []
+    for n in (a, b):
+        waits += [f"reading {n}'s doubts.tsv {x}" for x in F.doubt_problems(xs[n], doubts[n])]
+    shape = [f"reading {n}: {d.get('why', '')}" for n in (a, b) for d in doubts[n] if F.doubt_where(d.get("where", "")) == "shape"]
+    if shape:
+        held.append("shape: " + "; ".join(shape))
+    if not any(pg["role"] == "grid" for pg in p["pages"]):
+        held.append("pages: no grid page located")
+    for d in cmp_["differ"]:
+        s = d.get("settled") or {}
+        if "value" not in s:
+            waits.append(f"{d['id']}: the readings differ ({s.get('waits') or (d.get('route') or {}).get('why') or 'not adjudicated'})")
+    for n in (a, b):
+        for d in doubts[n]:
+            if d.get("confidence", "").strip().lower() == "guess":
+                waits.append(f"{F.doubt_where(d.get('where', ''))}: reading {n} guessed “{d.get('wrote', '')}” ({d.get('why', '')})")
+    for c in chk["checks"]:
+        if c["ok"] is False:
+            waits.append(f"check {c['code']}: {c['says']}")
+    tv = tr.get("values") or {}
+    no_box = [k for k in m["order"] if (tv.get(f"clue:{k}") or {}).get("tightness") not in ("tight", "loose")]
+    if no_box:
+        waits.append(f"no box on the page for {len(no_box)} clue(s): {', '.join(no_box[:12])}")
+    final = {**{f"header:{h}": v for h, v in m["headers"].items()},
+             **{f"clue:{k}": c["text"] for k, c in m["clues"].items()},
+             **{f"cell:r{r + 1}c{c + 1}": ch for r, row in enumerate(m["grid"]) for c, ch in enumerate(row)}}
+    solved = sorted({F.doubt_where(d["where"]) for n in (a, b) for d in doubts[n]
+                     if d.get("how", "").strip().lower() == "context" and d.get("confidence", "").strip().lower() == "likely"
+                     and final.get(F.doubt_where(d["where"])) is not None})
+    by_model = [d["id"] for d in cmp_["differ"] if (d.get("settled") or {}).get("by") == "adjudicator"]
+    notes = []
+    if solved:
+        notes.append("Solved, not read: " + ", ".join(x.split(":", 1)[-1] for x in solved))
+    if by_model:
+        notes.append("Settled by a model, from sight: " + ", ".join(x.split(":", 1)[-1] for x in by_model))
+    text = F.write_xd(m["headers"], m["grid"], m["clues"], m["order"], notes)
+    (puzzle / "transcription.xd").write_text(text, encoding="utf-8", newline="\n")
+    cells = "".join(m["grid"])
+    grade = ("unsolved" if cells and not any(ch.isalpha() for ch in cells) else
+             "incomplete" if any("[unreadable]" in c["text"] for c in m["clues"].values()) else "clean")
+    state, decision = ("held", "hold") if held else ("waiting", "wait") if waits else ("settled", "ship")
+    out = {"version": VERSION, "decision": decision, "grade": grade if decision == "ship" else None,
+           "held": held, "waits": waits, "solved_not_read": solved, "settled_by_model": by_model,
+           "transcription": F.text_sha(puzzle / "transcription.xd"),
+           "inputs": F.inputs(puzzle, [f"readings/{n}.{e}" for n in (a, b) for e in ("xd", "doubts.tsv")]
+                              + ["compare.json", "trace.json", "checks.json"])}
+    p = F.load(puzzle, "puzzle.json")
+    p["decision"] = out
+    F.save(puzzle, "puzzle.json", p)
+    F.log(puzzle, "decide", {"ship": f"passes: ships as {grade}", "wait": f"waits for a person on {len(waits)} value(s)",
+                             "hold": f"held: {'; '.join(held)}"}[decision], state=state)
+    return out

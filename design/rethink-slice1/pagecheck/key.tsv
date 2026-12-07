@@ -1,0 +1,32 @@
+id	puzzle	value	ours_is	source
+c001	games1980-11-01-L045	clue:A25	B	shipped
+c002	games1980-11-01-L045	clue:A41	B	shipped
+c003	games1980-11-01-L045	clue:A25	B	sonnet
+c004	games1980-11-01-L045	clue:A41	A	sonnet
+c005	games1981-01-01-L048	header:Difficulty	A	shipped
+c006	games1981-01-01-L048	clue:A17	B	shipped
+c007	games1981-01-01-L048	clue:A126	B	shipped
+c008	games1981-01-01-L048	clue:D16	A	shipped
+c009	games1981-01-01-L048	clue:D80	A	shipped
+c010	games1981-01-01-L048	clue:A127^Easier	A	shipped lacks it (sample)
+c011	games1981-01-01-L048	clue:A153^Easier	A	shipped lacks it (sample)
+c012	games1981-01-01-L048	clue:A155^Easier	B	shipped lacks it (sample)
+c013	games1981-01-01-L048	clue:A24^Easier	A	shipped lacks it (sample)
+c014	games1981-01-01-L048	clue:A30^Easier	A	shipped lacks it (sample)
+c015	games1981-01-01-L048	clue:D105^Easier	A	shipped lacks it (sample)
+c016	games1981-01-01-L048	clue:D137^Easier	B	shipped lacks it (sample)
+c017	games1981-01-01-L048	clue:D151^Easier	A	shipped lacks it (sample)
+c018	games1981-01-01-L048	clue:D16^Easier	B	shipped lacks it (sample)
+c019	games1981-01-01-L048	clue:D48^Easier	A	shipped lacks it (sample)
+c020	games1981-01-01-L048	clue:A113^Easier	A	sonnet
+c021	games1981-01-01-L048	clue:D5^Easier	A	sonnet
+c022	games1981-01-01-L048	clue:D100^Easier	B	sonnet
+c023	games1981-01-01-L048	clue:D145^Easier	B	sonnet
+c024	games1982-05-01-L044	header:Difficulty	B	shipped
+c025	games1982-05-01-L044	clue:A100	B	shipped
+c026	games1982-05-01-L044	clue:A113	B	shipped
+c027	games1982-05-01-L044	clue:D15	B	shipped
+c028	games1982-05-01-L044	clue:D68	A	shipped
+c029	games1982-05-01-L044	clue:D80	A	shipped
+c030	games1982-05-01-L044	clue:D15	A	sonnet
+c031	games1982-05-01-L044	clue:D49	B	sonnet
