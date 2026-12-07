@@ -18,14 +18,19 @@ xword-ocr shrinks to a pinned toolset (page fetch and OCR, grid finder, key find
 blitz runs the steps, checks, ships and serves the views. Regions, parts, assembly, the text
 step, proof packets and triage are not part of the new run.
 
-**Where the evidence is thin.** The readers were tested on 24 puzzles whose pages were pointed
-out by hand (B§4, B§4b); finding them was not tested. Every check of the readers was made by a
-model, not a person. Only three puzzles with no printed solution existed in the old-scan pools
-and none was drawn (B§4b). Two readings by the same model may share mistakes; the agreement
-samples (120 and 276 values, none wrong) argue against that but are small. On poor scans the
-OCR cannot check the text (B§4c: 71% agreement on the World), so there the second reader is the
-only check. And per puzzle the reader costs more in model calls than the old pipeline did; it
-is cheaper only once building and operating tools is counted (B§3, B§4).
+**Where the evidence is thin.**
+
+- The readers were tested on 24 puzzles whose pages, and the part of each page, were pointed
+  out by hand (B§4, B§4b). Count, locate, adjudication and the no-solution path are **untested**.
+- Every check of the readers was made by a model, not a person. Two readings by one model may
+  share mistakes; the agreement samples (120 and 276 values, none wrong) are small.
+- On poor scans the OCR cannot check the text (B§4c: 71% on the World); there the second reader
+  is the only check. The trace figures were tuned on the puzzles they were measured on.
+- It depends on tools not proven for this use: page OCR on every page a puzzle uses (harvest
+  today OCRs only pages it ranks as likely), page OCR run apart from the layout stages, and the
+  grid finder on diamond, split and fold-page grids.
+- Per puzzle the reader costs more in model calls than the old pipeline did; it is cheaper only
+  once building and operating tools is counted (B§3, B§4).
 
 ## 1. The puzzle is the unit
 
@@ -34,11 +39,11 @@ stay in the `-scans` twin and S3, named by source and leaf.
 
 | File | Holds | Written by |
 |---|---|---|
-| `puzzle.json` | id, issue, date, kind (crossword or out of scope, with why), its pages (source, leaf, role: grid, clues, continuation, solution; how each was found), state, a log of state changes, the batches it is in | locate; every step appends to the log |
-| `readings/<n>.xd`, `readings/<n>.doubts.tsv`, `readings/<n>.json` | one reader's transcription, its doubts (the old-scan test's columns: where, wrote, confidence, how by sight or context, alternative, why), and who read it: model, instruction file and its hash, page files and hashes, tokens, seconds | read |
+| `puzzle.json` | id, issue, date, kind (or out of scope, why), pages (source, leaf, role: grid, clues, continuation, solution; area on the page; how found), state and its log, batches | locate; every step logs |
+| `readings/<n>.xd`, `.doubts.tsv`, `.json` | one reader's transcription; its doubts (B§4b's columns: where, wrote, confidence, how by sight or context, alternative, why); model, instruction hash, page hashes, tokens, seconds | read |
 | `compare.json` | every value where readings differ, and how each was settled | compare, adjudicate |
 | `checks.json` | each mechanical check, pass or fail, with the toolset version | checks |
-| `trace.json` | for every clue, header and square: page, box, tightness, the OCR's text there | trace |
+| `trace.json` | for every clue, header and square (on the puzzle grid and on the solution grid): page, box, tightness, the OCR's text there | trace |
 | `calls.jsonl` | every call on a value: the value, the choice, who (person or model), why, when | the call page, adjudication |
 | `transcription.xd` | the puzzle as printed, made from the readings and calls by rule | decide |
 
@@ -49,40 +54,41 @@ points to the folder.
 **States.** `counted` (in the issue count, pages not yet found), `located`, `read`, `settled`
 (compared, checked, traced), then one of: `shipped`, `waiting` (one or more values need a
 person's call), `held` (needs a decision or tool change: shape xd cannot hold, pages missing),
-`out` (not in scope). A bug report moves a shipped puzzle to `waiting` on that value only.
+`out` (not in scope). A bug report puts a shipped puzzle in `waiting` on that value; its edition
+stands until the call, then is remade and the manifest shows the change.
 
 **One puzzle at a time.** A re-read adds `readings/3.xd`; nothing is overwritten. A call
 remakes only that puzzle's transcription and edition. Nothing goes stale when a tool changes;
 a puzzle is redone only by a decision (a report, a fixed hold, a named re-read list).
 
-**A batch** is a file `batches/<name>.tsv`: a list of puzzle ids, the issue count for those
-issues (the denominator), and the cost line (tokens, hours, owner messages) kept as the work
-goes. Nothing runs or goes stale per batch. "Publish the edition" stays a mark per batch, since
-that is a grouping act.
+**A batch** is `batches/<name>.tsv`: puzzle ids, the issues' count (the denominator), and the
+cost line (tokens, hours, owner messages) kept as the work goes. Nothing runs or goes stale per
+batch; "Publish the edition" stays a per-batch mark, a grouping act.
 
 ## 2. The run for one puzzle
 
 | Step | By | Writes | Guard against invented or silently changed text |
 |---|---|---|---|
-| **Count** (per issue) | a model looking at every page of the issue at low resolution, beside the grid finder's count of puzzle grids | `issues/<issue>.json`: every crossword printed, its page, kind | the two counts must agree; a disagreement is a doubt on the results page, not a guess |
-| **Locate** | harvest's page ranking and download, the grid finder, the key finder (answer grid by block pattern, same and later issues), a model confirming from thumbnails; per-publication code where the general tools miss | `puzzle.json` pages | the solution page is matched by block pattern, not by eye; a reader who finds the key does not fit records a doubt |
+| **Count** (per issue) | a model looking at every page of the issue at low resolution, beside the grid finder's grids | `issues/<issue>.json`: every puzzle printed, its page, kind | the model's crosswords are compared with the grid finder's puzzle grids on the same pages (answer grids and grids in other puzzles excluded); a disagreement, and every `out`, is listed on the results page for a person to confirm in bulk (six of eleven withdrawals were scope errors, B§1) |
+| **Locate** | harvest's page ranking and download, the grid finder, the key finder (answer grid by block pattern, same and later issues), a model confirming from thumbnails; per-publication code where the general tools miss | `puzzle.json` pages and areas (the readers in B§4 were told by hand which part of a shared page was meant) | the solution is matched by block pattern, not by eye; a reader who finds it does not fit records a doubt |
 | **Read** | two model readers, blind to each other, given only the pages and the shared rules (B§4's TRANSCRIBE and B§4b's RULES and CONVENTIONS, owned in blitz, versioned) | `readings/1`, `readings/2` | read, don't solve: letters from the printed solution only; `?` and `[unreadable]` where nothing can be seen; every value decided by context is listed as a doubt with `how: context` |
 | **Compare** | code | `compare.json` | only values the two readers wrote independently and identically are accepted unseen |
-| **Adjudicate** | a third model per differing value, given both readings and the traced crop | `calls.jsonl` (who: model) | it may pick a reading or answer "cannot tell"; a third reading of its own sends the value to a person |
+| **Adjudicate** (untested) | a third model per differing value, given both readings and the traced crop | `calls.jsonl` (who: model, how: sight or context, crop tightness) | it may pick a reading or answer "cannot tell"; a pick by context, from a loose or page-only crop, or a third reading of its own sends the value to a person |
 | **Checks** | code | `checks.json` | answer lengths fit slots, answers match the grid, clue labels match the grid's numbering, clue count equals slot count, no clue text twice, no second clue number inside a clue, required headers present (blitz `check.py` and xword-ocr `numbering` already do most) |
-| **Trace** | `xword-ocr trace` (the B§4c aligner, made a tool), the grid finder for squares | `trace.json` | a clue with no box at all cannot ship unseen; on a page whose OCR agrees with the readers above a threshold, an OCR disagreement with both readers is a doubt |
+| **Trace** | `xword-ocr trace` (the B§4c aligner, made a tool), the grid finder for squares | `trace.json` | a clue with no box at all cannot ship unseen; an OCR reading that differs from both readers is shown on the puzzle page but never blocks (in B§4c the readers were right in all 40 such cases) |
 | **Decide** | code, by rule | `transcription.xd`, state | below |
 
-**Ships without a person** when every check passes, every value is agreed or settled by
-adjudication, no doubt marked `guess` remains, and every clue has at least a loose box. A clue
-neither reader could read ships as `[unreadable]` with the `incomplete` grade, as now.
-**Waits** for a person when an adjudicator says "cannot tell" or offers a third reading, when a
-`guess` doubt is left, or when a check fails. **Held** when the shape does not fit xd (below)
-or pages are missing.
+**Ships without a person** (judgement) when every check passes, every value is agreed or
+settled by adjudication from sight, no `guess` doubt remains, and every clue has at least a
+loose box. A clue neither reader could read ships as `[unreadable]`, graded `incomplete`, as
+now. **Waits** for a person on "cannot tell", a third reading, a `guess`, or a failed check.
+**Held** when the shape does not fit xd or pages are missing.
 
-**Letters solved rather than read.** Any value with `how: context` that ships is listed in the
-transcription under `Solved, not read:` (cell or clue label), like `Answer key corrected:`
-today, and shown on the puzzle page. (Judgement; the owner decides, question 4.)
+**Letters solved rather than read.** The readers' rules today call any value decided by context
+a `guess`. This design splits the two fields: `confidence` decides whether a person is needed,
+`how` whether the value is marked. A `likely` value decided by context may ship, listed in the
+transcription under `Solved, not read:` (like `Answer key corrected:` today) and badged on the
+puzzle page; RULES changes to match (question 4).
 
 **Misprints** are read as printed (B§4b: kept every time); suspected ones become proposed
 corrections for the existing edition step (`design/ship.md`).
@@ -90,9 +96,8 @@ corrections for the existing edition step (`design/ship.md`).
 **Cases the tests did not cover (untested).**
 
 - **No printed solution.** Readers write the grid's shape with every letter square `.`, read the
-  clues, and solve nothing. The checks that need letters are skipped and say so. It ships with
-  the grade `unsolved`, which gxd already accepts. Solving is a separate, marked layer if the
-  owner ever wants it.
+  clues, and solve nothing. Checks that need letters are skipped and say so. It ships graded
+  `unsolved`, which gxd accepts.
 - **Shape or squares xd cannot hold** (circles outside entries, pictures, digits, rebus, split
   diagrams). The readers describe them in their doubts, as they did (B§4). The puzzle is `held:
   shape` with the description until the owner's xd decision (question 1); then only its read
@@ -107,16 +112,15 @@ Every shipped value traces to its page through `trace.json`:
 
 - **tight box**: the OCR lines the clue was aligned to (B§4c: 98.6% on GAMES, 77% on the 1914
   World);
-- **loose box**: the column span between the nearest aligned neighbours (95% or better on all
-  three sources);
+- **loose box**: the column span between the nearest aligned neighbours (B§4c: 95% on the World,
+  99.8% on Judge; not measured on GAMES);
 - **page only**: the page and its role, when neither is found.
 
 Each box names its tightness and the trace version. Squares trace to the grid finder's cells.
 
-**Recorded at settle time:** readings, doubts, comparison, checks, trace boxes, calls, the
-transcription. **Computed on demand:** crop images, cut by the view from the page image and a
-recorded box. The rule that views draw only what was recorded holds: a view never aligns,
-matches or finds anything; a value with no box shows "not traced" and the page.
+**Recorded:** readings, doubts, comparison, checks, boxes, calls, transcription. **On demand:**
+crop images, cut by the view from the page and a recorded box. Views draw only what was
+recorded; a value with no box shows "not traced" and the page.
 
 ## 4. The person's views
 
@@ -136,8 +140,9 @@ Two pages, on the review site, built from the puzzle folders.
    the audited sample with its size; tokens, hours, owner messages and cost per shipped puzzle;
    a list of what waits for a person, each line opening its call.
 
-**Today's pages.** The proof page is frozen read-only for shipped puzzles (record pages and
-gxd receipts link to it). Browse and the squares page are retired. The batch page keeps its
+**Today's pages.** Helpers and guests make calls as they now act on the proof page, recorded and
+reversible. The proof page is frozen read-only for shipped puzzles (record pages and gxd
+receipts link to it). Browse and the squares page are retired. The batch page keeps its
 owner buttons (publish the edition, withdraw) and gives its queues and digest to the results
 page. The watch page stays a developer's view of harvest.
 
@@ -154,10 +159,12 @@ Releases are tags; blitz pins one; every file a tool writes names `xword-ocr==<v
 release changes no existing file and must not lower the trace or check numbers on a regression
 set (the baseline's 24 puzzles).
 
-**blitz** owns the run (count, locate, read, compare, adjudicate, decide), the checks, ship,
-the edition, and the two views. Kept: `edition.py`, `records.py`, `check.py`, `r2.py`, `site.py` (2.4 thousand
-lines). Frozen for old puzzles: `ship.py`, `proof.html`, `batch.html` (9.2 thousand). New:
-roughly 2.5 thousand (run steps, the folder format and its check, two pages; an estimate).
+**blitz** owns the run, the checks, ship, the edition and the two views. Kept: `edition.py`,
+`records.py`, `check.py`, `r2.py`, `site.py` (2.4 thousand lines). Frozen for old puzzles:
+`ship.py`, `proof.html`, `batch.html` (9.2 thousand). New: about 2.5 thousand (run steps, folder
+format and check, two pages, `check.py` adapted to one puzzle; estimate). The rest (`cli.py`,
+`formats.py`, `packet.py`, `headers.py`, `handread.py`, `crops.py`, about 5 thousand) is sorted
+in slice 5. The header review (#136) stays: headers were the readers' only errors in B§4.
 
 **Per-publication code and rules** live in the publication repo's `rules/`: the scope rule,
 notes for the readers (GAMES: where Hard and Easier print), and if needed a `locate` script.
@@ -168,10 +175,12 @@ value of the puzzle.
 
 Nothing is back-filled. The old records stay; the frozen proof page keeps working for them.
 
-- **GAMES, 99 published.** Clue text is about one error in 70 lines on eight puzzles; grids
-  checked clean (B§2). Worth one new blind reading each (about $1 to $4 apiece, B§4), compared
-  with the shipped text; differences open as calls. It doubles as the largest test of the
-  reader. Recommended once slice 1 works (question 6).
+- **GAMES, 99 published.** Clue text is about one error in 70 lines on eight puzzles (B§2);
+  grids are mostly right, but a 1-in-8 scan audit found 2 of 20 editions wrong and one grid
+  letter was fixed in gxd (B§2). Worth one blind reading each ($1 to $4, B§4), compared with
+  the shipped text, the adjudicator settling differences first: about 14,400 lines at that rate
+  is 200 to 400 differences, leaving perhaps two to four hours of calls (estimate). It is also
+  the largest test of the reader (question 6).
 - **GAMES held and withdrawn** (structure, gimmick squares, the two clue sets never linked):
   the first cases for the new run after the xd decision. Four were read correctly in B§4.
 - **Judge, NY World, Collegian.** Judge was reviewed by people and World 1-33 were read by
@@ -181,13 +190,14 @@ Nothing is back-filled. The old records stay; the frozen proof page keeps workin
 
 Each slice: builder, independent reviewer, fixes, sign-off, merge. Costs are my estimate:
 3.7 to 4.1 billion tokens over 213 merged PRs (B§3) is about 18 million per PR, operations
-included; I assume a slice is two to four PRs.
+included; I assume a slice is two to four PRs. Hours are session hours including the review
+loop, deliberately above the baseline's 0.3 active hours per PR.
 
 | # | Slice | Ends in (visible, measured) | Tokens | Hours |
 |---|---|---|---|---|
-| 1 | Two readings, compare, checks, trace, decide, for 6 already-located GAMES 1980-82 puzzles (4 shipped, 2 held) | their `puzzles/` folders on a games branch; a one-line results table: agreement, checks, boxes, tokens, minutes | 40-80M | 4-6 |
+| 1 | Two readings, compare, checks, trace, decide, for 6 already-located GAMES 1980-82 puzzles (4 shipped, 2 held) not in the baseline's samples | their `puzzles/` folders on a games branch; a one-line results table: agreement, checks, boxes, tokens, minutes | 40-80M | 4-6 |
 | 2 | The puzzle page and the call, on the review site from those folders | a call recorded from the site into `calls.jsonl` | 40-80M | 4-6 |
-| 3 | Count and locate for three issues | counted against located on the results page | 40-80M | 4-6 |
+| 3 | Count and locate for three issues, proving page OCR covers clue, continuation and solution pages | counted against located on the results page; count cost per issue | 40-80M | 4-6 |
 | 4 | xword-ocr 1.0: `trace` moved in, tag, pin, regression set | release tag; regression numbers in its notes | 30-60M | 3-5 |
 | 5 | Ship and edition from the folder; results page with the cost line | the six through ship; results page live | 40-80M | 4-6 |
 | 6 | **First real run: GAMES 1983**, counted first | results page for the year; an audit by a person | 30-60M operating | 3-6 |
@@ -195,21 +205,25 @@ included; I assume a slice is two to four PRs.
 Building: about 200 to 400 million tokens and 20 to 30 session hours, against 3.7 to 4.1
 billion for GAMES 1977-82.
 
-**Per puzzle** (run, not build): two readings at $1 to $4 each and one to six minutes (B§4),
-adjudication and locate small: about $3 to $9 and 10 to 20 minutes of wall clock, run in
-parallel. Tokens: I do not have per-reader token counts (the baseline gives dollars at assumed
-prices); at the baseline's blended rate of about $1 per million, that is 3 to 9 million tokens a
-puzzle, mostly cache reads. A GAMES year is roughly 30 to 40 in-scope crosswords (judgement from
-B§1): about $100 to $350 and a few hours.
+**Per puzzle** (run, not build): two readings at $1 to $4 and one to six minutes each (B§4),
+plus small adjudication and locate: about $3 to $9 and 10 to 20 minutes, puzzles in parallel.
+No token figure: the baseline prices readers in dollars only, and its blended $1 per million
+(mostly cache reads) does not fit image-heavy reads; slice 1 measures it. The count adds one
+low-resolution pass per issue (unmeasured). A GAMES year is about 24 to 29 in-scope crosswords
+(B§1): about $75 to $260 and a few hours.
 
-**The audit** of GAMES 1983: 300 random clue lines and 10 random grids against the page on the
-check mode, about 90 minutes of a person's time (estimate).
+**The audit** of GAMES 1983: 600 random clue lines and 10 random grids against the page on the
+check mode, scored as B§2 scored (words, punctuation, missing, headers), reported with a
+confidence bound; about two and a half hours of a person's time (estimate). 300 lines would
+expect about four errors at 1 in 70, too few to tell 1 in 70 from 1 in 40.
 
 **Stop and go back to finishing the old refactor (B§6, option 1) if** on GAMES 1983: the audit
-finds any grid error or a clue error rate worse than the old pipeline's (about 1 in 70 lines);
-fewer than four in five counted crosswords end shipped or waiting on one clear question;
-confident trace boxes fall under 90%; or operating cost passes $15 or one owner message per five
-shipped puzzles. A failure in one step (say, locate) sends only that step back to the old tools.
+finds any grid error, or a clue error rate whose bound is clearly worse than the old
+pipeline's (about 1 in 70 lines, same scoring); fewer than four in five counted crosswords,
+leaving out those held for shape, end shipped or waiting on at most three calls; tight boxes
+(B§4c's "confident") fall under 90% of GAMES clues; or the run's cost, counting operating and
+fix sessions but not the build slices, passes $15 or one owner message per five shipped
+puzzles. A failure in one step (say, locate) sends only that step back to the old tools.
 
 ## 8. Decisions for the owner
 
@@ -221,13 +235,18 @@ shipped puzzles. A failure in one step (say, locate) sends only that step back t
    on it (B§1, B§4).
 2. **Who reads twice.** Recommendation: Opus twice, the only tested setup; try a cheaper second
    reader in slice 1 and switch only if it agrees as well.
-3. **Ship without a person** when both readings agree and every check passes? Recommendation:
-   yes; the audit is the guard.
-4. **Mark solved letters** under `Solved, not read:` in the transcription? Recommendation: yes.
+3. **Ship without a person** when both readings agree and every check passes? And when a model
+   adjudicator settled a difference from sight on a tight box? Recommendation: yes to both; the
+   audit is the guard, and it reports adjudicated values separately.
+4. **Solved letters:** may a value a reader rated `likely` but decided by context ship, listed
+   under `Solved, not read:` in the transcription? Recommendation: yes; `guess` always waits.
 5. **No printed solution:** ship clues with a blank grid, graded `unsolved`, never solved by a
-   model? Recommendation: yes.
+   model, including when the solution may be in an issue not yet harvested (it is added when
+   found, as a decision, not a back-fill)? Recommendation: yes.
 6. **Re-read the 99 GAMES** once, blind, about $100 to $400, differences as calls?
    Recommendation: yes, after slice 1.
-7. **The audit:** who audits, and is 90 minutes a year of GAMES the right size? Recommendation:
-   the owner for GAMES 1983, then a helper.
-8. **Freeze the proof page** for shipped puzzles and build no more on it? Recommendation: yes.
+7. **The audit:** who audits, and is two and a half hours a GAMES year the right size?
+   Recommendation: the owner for GAMES 1983, then a helper.
+8. **Scope calls:** confirm every `out` in bulk on the results page? Recommendation: yes, the
+   owner, until the count's scope calls have proved themselves.
+9. **Freeze the proof page** for shipped puzzles and build no more on it? Recommendation: yes.
