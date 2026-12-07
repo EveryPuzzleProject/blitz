@@ -114,49 +114,58 @@ Collegian and GAMES notes, not from the baseline):
 
 | Task | What happened | Verdict |
 |---|---|---|
-| Finding grids on a page | Collegian: the grid finder boxed 873 of 874 puzzle pages. GAMES: no shipped grid came out wrong in shape (B§2) | works |
-| Finding which pages carry a puzzle | Collegian: ranking pages by OCR text missed the puzzle on many days; the owner settled all 920 issues by hand on a contact sheet. GAMES: one 25x25 on the other scan never found; one puzzle never got a packet | weak |
-| Pairing a solution by black-square pattern | Collegian: 555 of 875 by the matcher, 234 by the owner, 86 none printed; the key moved three times by era (same issue, same day's classifieds, next issue); 190 of 860 grids reuse a pattern. GAMES: six 5x5s took a wrong key on shape alone; one key printed outside the batch | good where the pattern is unique and the window is right |
-| Linking clue lists to grids across pages | GAMES: 15 of 17 holds in 1980-82 were structure (B§1); about 180 Down clues lost on fold pages; Easier sets mixed or missing; "(cont'd)" not recognised; five non-crosswords made into puzzles by borrowed lists | the main failure |
+| Finding grids on a page | Collegian: 873 of 874 boxed, but on pages a person had already chosen, 44 boxes placed by hand, and some scans cut the grid. GAMES: a word pyramid and an ad logo taken as grids; pictures, circles and `$` squares read as letter cells | works on chosen pages; precision on every page unmeasured |
+| Finding which pages carry a puzzle | Collegian: OCR-text ranking missed the puzzle on many days; the owner settled all 920 issues by hand on a contact sheet. GAMES: never measured (no count of what was printed, B§1) | weak, or unknown |
+| Pairing a solution by black-square pattern | Collegian: 555 of 875 by the matcher, 234 by the owner, 75 to 86 none printed; the key ran in three places by era (same issue, same day's classifieds, next issue); 190 of 860 grids reuse a pattern; 1979-81 keys have no lattice. GAMES: six 5x5s took a wrong key on shape alone; one key printed months later | good where the pattern is unique and the window is right |
+| Linking clue lists to grids across pages | GAMES: 15 of 17 holds in 1980-82 were structure (B§1); about 180 Down clues lost on fold pages; Easier sets mixed or missing; "(cont'd)" not recognised, so pages in the harvest went unread; five non-crosswords made into puzzles by borrowed lists | the main failure |
 
-**Judgement.** The owner's instinct holds for the geometry: classical tools find grids, tell a
-puzzle grid from a filled one, and fingerprint patterns very well. They fail at what needs
-reading: which text on which page belongs to which grid, what "continued on page 47" or
-"Answers in tomorrow's classifieds" says, whether a grid is a crossword at all. That is the
-part a model reading the pages does well: every B§4 reader found its puzzle's key among
-several on a crowded answer page by title and page number. So harvest splits the work:
+**Judgement.** The owner's instinct holds for the geometry: classical tools find lattices,
+tell an empty grid from a filled one, and fingerprint patterns well. They fail at what needs
+reading: which text belongs to which grid, what "continued on page 47" or "Answers in
+tomorrow's classifieds" says, whether a grid is a crossword at all. A model reading the page
+does that well (every B§4 reader found its key among several on a crowded answer page). So:
 geometry by tools, links by a model, every link checked mechanically.
 
-**The harvest for one issue** (untested as a whole):
+**The harvest** (untested as a whole):
 
-1. **Fetch every page** of the issue, not only pages ranked by OCR text (Collegian showed the
-   ranking misses). Sources stay xword-ocr's (archive.org, a folder with `pages.tsv`); a new
-   source (LoC, ProQuest) is per-publication code that writes a page folder.
-2. **Find every grid** on every page with the grid finder: box, block pattern, puzzle or filled.
-   Recorded per page by the existing page-stage cache. Seconds a page on the GPU.
-3. **The issue map**: one model pass over the issue's pages at low resolution, the grid
-   finder's boxes drawn and numbered on them. For each grid it writes kind (crossword, cryptic,
-   variety, advertisement, answer grid), title, the pages and areas of its clues and
-   continuations, and where its solution is said to be, quoting the printed pointer. This is the
-   count. It may not add a grid the finder did not find; a puzzle it sees with no grid is a
-   doubt ("grid missed") for a person, not a puzzle.
-4. **Pair the solution**: the pattern match against answer grids within the window the
-   publication's rules give (Collegian's by era; GAMES's answer pages). Pattern plus the map's
-   pointer: paired. Pattern with several candidates: the readers choose by printed title or page
-   and record it. No candidate: `held: pages (solution)`; when a later issue is harvested, a new
-   pairing is a recorded decision, not a back-fill.
+1. **Fetch every page** of every scan of the issue, not only pages ranked by OCR text. Sources
+   stay xword-ocr's (archive.org, a folder with `pages.tsv`); a new source (LoC, ProQuest) is
+   per-publication code that writes a page folder. Each page records its scan and leaf.
+2. **Find every grid and read every page** with the existing page stages (OCR, grid finder;
+   answer grids also by the key finder's pattern fit, which needs no lattice; no per-page grid
+   limit on answer pages). Box, block pattern, empty or filled. Seconds a page on the GPU.
+3. **The issue map**, in two tiers. Code builds the folio-to-leaf map and finds pointer strings
+   in the page OCR. A model then gets full-resolution images of the grid pages, the pages the
+   pointers name and their neighbours, with the grid boxes numbered, and writes for each grid:
+   kind (crossword, cryptic, variety, advertisement, answer grid), title, its clue and
+   continuation pages and areas, and where its solution is said to be, quoting the pointer.
+   Grids found twice in two scans collapse by pattern and place. The model may not add a grid
+   the tools did not find, with one exception: a puzzle printed with no grid (diagramless) is
+   counted and goes to `held: shape`. Any other puzzle it sees without a grid is a doubt
+   ("grid missed") for a person.
+4. **Pair the solution** as a step after every issue in the publication's key window is mapped,
+   not per issue: pattern match, candidates ordered by the publication's era rule (where keys
+   ran, then date), then the map's pointer, then printed title. A pairing already pinned by a
+   person (pages.tsv `answers` column) is kept. Still several candidates: the readers choose and
+   record it. None: `held: pages (solution)`; a later pairing is a recorded decision.
 5. **Publication rules** in the publication repo: where keys run by era, page conventions,
    scope. Code only where a source needs it.
 
-**Measured against what we already know.** Collegian's 875 puzzle pages and 789 key pairings
-were settled by the owner, and GAMES 1980-82's ship records name each shipped puzzle's pages
-and key page. Slice 3 runs the new harvest on all 20 GAMES 1980-82 issues and 100 Collegian
-dates and reports, against those: puzzles found, clue pages linked, solutions paired, wrong
-links. Cost of the map pass is unmeasured; my guess is $1 to $5 an issue.
+**What it is measured against** (slice 3), and what that truth lacks:
 
-**Stop for harvest** if it finds fewer than 95% of the known puzzles, links a wrong clue page
-on more than 2%, or pairs fewer Collegian keys correctly than the old matcher's 555; then the
-old harvest and assembly stay for finding, and only reading moves to the new run.
+- **Collegian, 100 dates**: the owner settled every puzzle page and every key pairing. The old
+  matcher and the new harvest are scored on the same 100 dates: pages found, keys paired right,
+  false pairings among the dates with no key printed.
+- **GAMES 1980-82, 20 issues**: links are scored against the state after xword-ocr #88, with the
+  known wrong links (an Easy Across shipped as Hard, mixed sets) corrected first. There is no
+  count of what was printed, so a person counts four issues from page thumbnails (about an hour,
+  starting from the census candidates) to measure recall.
+- Cost of each tier per issue, unmeasured; my guess is $1 to $5 an issue.
+
+**Stop for harvest** if, on those, it finds under 95% of the puzzles in the counted issues or
+the Collegian dates, links a wrong clue page on more than 2% of puzzles, or pairs fewer
+Collegian keys right than the old matcher on the same dates. Then the old harvest and assembly
+stay for finding, and only reading moves to the new run.
 
 ## 3. Auditable artifacts
 
@@ -249,7 +258,7 @@ loop, deliberately above the baseline's 0.3 active hours per PR.
 |---|---|---|---|---|
 | 1 | Two readings, compare, checks, trace, decide, for 6 already-located GAMES 1980-82 puzzles (4 shipped, 2 held) not in the baseline's samples | their `puzzles/` folders on a games branch; a one-line results table: agreement, checks, boxes, tokens, minutes | 40-80M | 4-6 |
 | 2 | The puzzle page and the call, on the review site from those folders | a call recorded from the site into `calls.jsonl` | 40-80M | 4-6 |
-| 3 | Harvest (section 2b) on all 20 GAMES 1980-82 issues and 100 Collegian dates, against the known pages and pairings | found, linked and paired against known, on the results page; map cost per issue | 60-120M | 6-10 |
+| 3 | Harvest (section 2b) on all 20 GAMES 1980-82 issues and 100 Collegian dates; a person counts four GAMES issues | found, linked and paired against the truth sets, on the results page; cost per tier | 60-120M | 6-10 |
 | 4 | xword-ocr 1.0: `trace` moved in, tag, pin, regression set | release tag; regression numbers in its notes | 30-60M | 3-5 |
 | 5 | Ship and edition from the folder; results page with the cost line | the six through ship; results page live | 40-80M | 4-6 |
 | 6 | **First real run: GAMES 1983**, counted first | results page for the year; an audit by a person | 30-60M operating | 3-6 |
