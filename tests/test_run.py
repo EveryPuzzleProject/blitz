@@ -159,6 +159,30 @@ def test_trace_step_builds_the_request_and_writes_the_tools_result(tmp_path):
     assert seen["records"] == tmp_path / "pipeline"   # pipeline/ia is taken as pipeline/
     assert out["toolset"] == "xword-ocr==1.0.0" and out["counts"]["clues"] == {"tight": 3, "loose": 1, "page": 0}
     assert F.load(d, "trace.json")["counts"]["squares"] == {"grid": "tight"}
+    # traced again with nothing changed: the file is not rewritten
+    made = F.load(d, "trace.json")["made"]
+    assert trace.run(d, tmp_path / "pipeline", tmp_path, tmp_path, tool=fake)["made"] == made
+    assert F.load(d, "trace.json")["made"] == made
+
+
+def test_trace_is_not_run_again_by_the_same_release_on_the_same_inputs(tmp_path, monkeypatch):
+    d = make(tmp_path, HEAD + GRID + CLUES, HEAD + GRID + CLUES)
+    calls = []
+
+    def fake_tool(rq, records, store, legacy, xo):
+        calls.append(xo)
+        return {"tool": "xword-ocr==1.0.0", "version": "trace/2", "pages": {}, "squares": {},
+                "values": {i["id"]: {"tightness": "tight", "boxes": []} for i in rq["items"]}}
+    monkeypatch.setattr(trace, "run_tool", fake_tool)
+    monkeypatch.setattr(trace.toolset, "pinned", lambda p=None: tmp_path)
+    stamp = {"stamp": "xword-ocr==1.0.0", "release": True}
+    monkeypatch.setattr(trace.toolset, "stamp_of", lambda c: stamp)
+    trace.run(d, tmp_path, tmp_path, tmp_path)
+    trace.run(d, tmp_path, tmp_path, tmp_path)
+    assert len(calls) == 1          # same readings, pages and release: reused
+    stamp = {"stamp": "xword-ocr==1.0.1", "release": True}
+    trace.run(d, tmp_path, tmp_path, tmp_path)
+    assert len(calls) == 2          # another release traces again
 
 
 def test_format_check_finds_a_changed_reading(tmp_path):

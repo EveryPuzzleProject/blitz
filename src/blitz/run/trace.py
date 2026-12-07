@@ -51,8 +51,9 @@ def request(puzzle: Path) -> tuple[dict, list[str], dict]:
 
 
 def run_tool(req: dict, records: Path, store: Path, cache: Path, xword_ocr: Path | None = None) -> dict:
-    """xword-ocr trace on a request, with the pinned release's code: its trace-result/1."""
-    xo = toolset.pinned(xword_ocr)
+    """xword-ocr trace on a request, with the pinned release's code (xword_ocr: a checkout run() has pinned): its
+    trace-result/1."""
+    xo = Path(xword_ocr) if xword_ocr else toolset.pinned(None)
     with tempfile.TemporaryDirectory() as td:
         rq, out = Path(td) / "request.json", Path(td) / "result.json"
         rq.write_text(json.dumps(req, ensure_ascii=False), encoding="utf-8")
@@ -73,15 +74,27 @@ def run(puzzle: Path, records: Path, store: Path, legacy: Path, xword_ocr: Path 
     if records.name in ("ia", "scan"):
         records = records.parent
     req, order, ns = request(puzzle)
+    inputs = F.inputs(puzzle, [f"readings/{n}.xd" for n in ns] + [F.PAGES])
+    was = F.load(puzzle, "trace.json")
+    if tool is None:
+        xo = toolset.pinned(xword_ocr)
+        stamp = toolset.stamp_of(xo).get("stamp")
+        # run once: the same readings and pages, traced by the same code, are not traced again
+        if was and stamp and was.get("toolset") == stamp and was.get("inputs") == inputs and was.get("readings") == ns:
+            return was
+        xword_ocr = xo
     res = (tool or run_tool)(req, records, store, legacy, xword_ocr)
     values, squares = res["values"], res["squares"]
     clue_ids = [f"clue:{k}" for k in order]
     count = lambda ids: {t: sum(1 for i in ids if values[i]["tightness"] == t) for t in ("tight", "loose", "page")}
     out = {"format": "trace/1", "tool": F.TOOL, "toolset": res["tool"], "version": res["version"], "made": F.now(),
-           "readings": ns, "inputs": F.inputs(puzzle, [f"readings/{n}.xd" for n in ns] + [F.PAGES]),
+           "readings": ns, "inputs": inputs,
            "pages": res["pages"], "counts": {"clues": count(clue_ids), "headers": count([i for i in values if i.startswith("header:")]),
                                              "squares": {k: v["tightness"] for k, v in squares.items()}},
            "seconds": round(time.perf_counter() - t0, 2), "values": values, "squares": squares}
+    same = lambda d: {k: v for k, v in d.items() if k not in ("made", "seconds")}
+    if was and same(was) == same(out):
+        return was  # traced again (no stamp to go by), and nothing changed: the file stays as it was
     F.save(puzzle, "trace.json", out)
     c = out["counts"]["clues"]
     F.log(puzzle, "trace", f"clues tight {c['tight']}, loose {c['loose']}, page only {c['page']}; squares "

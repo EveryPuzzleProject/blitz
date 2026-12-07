@@ -6,7 +6,10 @@ section 5; design/rethink-slice4.md).
   blitz is pinned to: a checkout of tag v1.0.0, or main while it is still 1.0.0. Another version is refused
   (set BLITZ_XWORD_OCR_UNPINNED=1 to run one anyway, e.g. while building the next release: the files it
   writes name its own version, never the pin's). Repinning is a one-line change here, after the release's
-  regression numbers are in its notes.
+  regression numbers are in its notes. The version string is not enough: the checkout must be the release
+  itself (its HEAD the tag, nothing changed: `xword-ocr version --json`, one call per process). A checkout
+  of the right version that is not the release (main after it, a changed worktree) runs with a warning, and
+  every file it writes says which code it was (`xword-ocr==1.0.0+g<sha>`).
 - **0.x.** The old pipeline's commands (import-reviews, relink, signoff, volunteer-sync, task-packets,
   triage, watch, ...) run from a checkout of xword-ocr's branch 0.x, with the folder that holds the
   harvests (`~/Projects/xword-ocr`: harvests/, .cache/) as the working folder.
@@ -15,8 +18,11 @@ Where: XWORD_OCR (env) or ~/Projects/xword-ocr for 1.0; XWORD_OCR_0X (env) or ~/
 """
 from __future__ import annotations
 
+import json
 import os
 import subprocess
+import sys
+from functools import lru_cache
 from pathlib import Path
 
 import tomllib
@@ -45,6 +51,10 @@ def pinned(path: str | Path | None = None) -> Path:
     c = checkout(path)
     v = version_of(c)
     if v == XWORD_OCR:
+        st = stamp_of(c)
+        if not st.get("release") and not os.environ.get("BLITZ_XWORD_OCR_UNPINNED"):
+            print(f"warning: xword-ocr at {c} is {XWORD_OCR} but not the release itself ({st.get('stamp') or st.get('error')}): "
+                  f"the files it writes name that code. For the release, check out tag v{XWORD_OCR}.", file=sys.stderr, flush=True)
         return c
     if os.environ.get("BLITZ_XWORD_OCR_UNPINNED"):
         print(f"warning: xword-ocr at {c} is {v}, not the pinned {XWORD_OCR} (BLITZ_XWORD_OCR_UNPINNED is set)", flush=True)
@@ -58,6 +68,17 @@ def pinned(path: str | Path | None = None) -> Path:
     raise Stop(f"xword-ocr at {c} is {v}; blitz is pinned to {XWORD_OCR} (src/blitz/toolset.py).{hint} Check out tag "
                f"v{XWORD_OCR} (`git -C {c} worktree add ../xword-ocr-v{XWORD_OCR} v{XWORD_OCR}`) and pass it with "
                f"--xword-ocr or XWORD_OCR, or repin blitz after that release's regression run.")
+
+
+@lru_cache(maxsize=8)
+def stamp_of(checkout: Path) -> dict:
+    """`xword-ocr version --json` of a checkout: {version, stamp, release}, or {error} when it can't say."""
+    try:
+        p = subprocess.run(command(Path(checkout), "version", "--json"), check=False, capture_output=True, text=True,
+                           encoding="utf-8", errors="replace", timeout=120)
+        return json.loads(p.stdout.strip().splitlines()[-1])
+    except (OSError, subprocess.SubprocessError, ValueError, IndexError):
+        return {"error": "xword-ocr version --json did not answer"}
 
 
 def old(path: str | Path | None = None) -> Path:

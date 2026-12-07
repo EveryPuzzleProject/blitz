@@ -38,12 +38,18 @@ review site, written to the site's database, or changed in gxd.
     `--xword-ocr`, else `$XWORD_OCR`, else `~/Projects/xword-ocr`.
   - They refuse a checkout whose version is not the pin. `BLITZ_XWORD_OCR_UNPINNED=1` overrides this while a
     next release is built.
+  - The pin also asks the checkout whether it is the release itself (`xword-ocr version --json`, about a
+    second, once per process). A checkout of the right version that is not the release (main after it, a
+    changed worktree) runs with a warning; the files it writes name that code (`xword-ocr==1.0.0+g<sha>`).
   - `blitz sync` and the other old-pipeline steps run 0.x through `toolset.old()`: `--xword-ocr-0x`, else
     `$XWORD_OCR_0X`, else `~/Projects/xword-ocr-0.x`.
   - xword-ocr is a private repo, and blitz allows Python 3.10 where xword-ocr needs 3.12, so it stays a
     subprocess (`uv run --project <checkout>`), not a pip dependency.
 - **trace.json names the toolset that made it** (`"toolset": "xword-ocr==1.0.0"`). blitz's trace step now only
   builds the request (`trace-request/1`) and writes the result (`trace-result/1`).
+- **Trace runs once.** When the readings, the pages and the release's stamp are those of the trace.json there,
+  the step does not run the tool again and does not rewrite the file. A trace run again (a stand-in tool, or
+  no stamp to go by) whose result is the same leaves the file and its `made` as they were.
 
 ## Lines kept and moved, per module
 
@@ -155,6 +161,20 @@ The per-puzzle table is in xword-ocr RELEASES.md.
 - **Fix.** `_current` now takes the store that holds the output, with a test that fails without the fix.
 - **Result.** The re-scan of GAMES 1982-12 went from 20 s to 11 s, with 0 files written back.
 
+**After review (2026-12-07; the reviewer's text is on xword-ocr#94).**
+- **The regression set's page OCR was not committed** (blocking). `regress/ocr/*.json.gz`, 35 files, were
+  dropped by the owner's global `*.gz` git ignore, so `regress` failed on any clean checkout. xword-ocr's
+  `.gitignore` now keeps them (`!regress/ocr/*.gz`). A test checks that every file `set.json` names is in the
+  tree and committed. From a fresh clone of the branch at 7328e95 (`--images ~/Projects`), `regress` gives
+  the same numbers, 0 of 24 puzzles lower, exit 0, in 53 s.
+- **`regress` fails when a puzzle drops out of the set.** Without `--only`, a puzzle in the release's numbers
+  that the run left out counts as lower.
+- **The pin checks the release itself, not only the version string** (see "The pin in blitz"). It warns
+  rather than refuses, so main between releases still runs; the stamp records which code it was.
+- **trace.json is not rewritten when nothing changed** (see "Trace runs once"). On games1981-01-01-L030, a
+  second `blitz puzzle trace` returned in 2 s with the file and its `made` unchanged.
+- **The local tag on f17e38e was deleted.** v1.0.0 goes on main's merge commit (checklist below).
+
 ## Wall clock and cost
 
 - **Wall clock.** About 40 minutes, from the 0.x tag (16:27 local) to the PRs. The machine time inside that
@@ -172,26 +192,20 @@ The per-puzzle table is in xword-ocr RELEASES.md.
 
 ## Architectural issues
 
-1. **Trace's squares read 0.x's `extract` records.** The squares check finds the grid's lattice in the
-   page's `extract` stage record, a 0.x stage. It works for the six GAMES folders and the regression set
-   because those records exist. A puzzle harvested only by 1.0 (scan and pair) has page-scan layout grids but no
-   extract record, so its squares come out "none".
+1. **MUST DO BEFORE SLICE 6: trace's squares read 0.x's `extract` records.** The squares check finds the
+   grid's lattice in the page's `extract` stage record, a 0.x stage. It works for the six GAMES folders and the
+   regression set because those records exist. GAMES 1983's pages, harvested only by 1.0 (scan and pair), will
+   have page-scan layout grids but no extract record, so their squares come out "no extract record for the
+   page".
 
-   The fix is to read the layout or answer-layout grids that page-scan records. That is a trace change, so it
-   bumps trace's version and needs a regression run. **Next slice.**
-2. **The tag is local, not pushed.**
-   - **What exists.** `v1.0.0` is tagged on f17e38e, the release-notes commit, in the 1.0 worktree. The
-     regression run there reports `xword-ocr==1.0.0` and exit 0.
-   - **Why it is held.** A pushed tag can't move. If review changes the code, the release should be what is
-     merged, not a pre-review commit.
-   - **After review:** `git -C ~/Projects/xword-ocr-1.0 push origin v1.0.0` (or re-tag the merged head first
-     if the branch changed). A merge commit keeps the tagged commit reachable from main.
-3. **The pin checks the version string, not the commit.** A checkout of main past 1.0.0 with no version bump
-   passes the pin. Every file it writes still says so (`xword-ocr==1.0.0+g<sha>`), and blitz records that in
-   trace.json.
-
-   A stricter pin would compare `xword-ocr version --json` with an exact release and refuse anything with a
-   `+`. That costs one more subprocess per call, so it was left for the owner to decide.
+   The fix is to read the layout or answer-layout grids 1.0 records (`find_grids` is in 1.0). That is a trace
+   change, so it bumps trace's version and needs a regression run. Slice 6 does not start until it is done.
+2. **The tag goes on main after the merge** (checklist below). `version.local()` stamps the plain release only
+   when HEAD is the tagged commit, so a tag on the branch head would make every file from the main checkout
+   say `+g<merge>`.
+3. **The pin warns, not refuses,** when the checkout is the right version but not the release. Refusing would
+   stop blitz on main between releases. The stamp in every file records the difference either way. Switch to
+   refusing in `toolset.pinned` if the owner prefers.
 4. **The data folder is a checkout.**
    - **The layout.** `~/Projects/xword-ocr` holds `harvests/` and `.cache/` (images, artifacts) and is also the
      main checkout. After the merge, that checkout is 1.0, and the old commands need the 0.x worktree beside it.
@@ -219,6 +233,21 @@ The per-puzzle table is in xword-ocr RELEASES.md.
   - Old commands on 1.0 say where to go.
   - A lower regression number fails the check.
 - **Doesn't yet.**
-  - Trace's squares for puzzles harvested only by 1.0 (issue 1).
-  - The tag is not pushed (issue 2).
-  - The pin is by version, not by commit (issue 3).
+  - Trace's squares for puzzles harvested only by 1.0 (issue 1; must be done before slice 6).
+  - The v1.0.0 tag does not exist yet: it goes on main's merge commit.
+
+## Merge checklist (for the PM session; not done here)
+
+1. Merge xword-ocr#94 and blitz#146 together (the six doc PRs with them or after). blitz main before #146 runs
+   old commands as `uv run xword-ocr ...` in `~/Projects/xword-ocr`, which break once that checkout is 1.0.
+2. Pull `~/Projects/xword-ocr` straight away (it is clean; its data is all git-ignored, so the pull leaves
+   `harvests/`, `.cache/`, `out/` and `logs/` alone).
+3. Check `git diff <branch head 7328e95 or later> <merge commit>` is empty, tag the merge commit
+   `v1.0.0`, run `uv run --extra gpu xword-ocr regress` there (exit 0, stamp `xword-ocr==1.0.0`), and push the
+   tag.
+4. Nothing scheduled runs old commands from that checkout. Checked 2026-12-07: the app's two scheduled tasks
+   (gxd corpus growth, AMOC stats) don't touch it; Windows Task Scheduler has no xword-ocr entry; the
+   `.claude/scheduled_tasks.lock` there is a stale in-session lock from 2026-10-18 (its process, pid 55968, is
+   gone).
+5. On the laptop, make the 0.x worktree before using any old command there:
+   `git -C ~/Projects/xword-ocr worktree add ../xword-ocr-0.x 0.x`.
