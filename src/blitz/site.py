@@ -172,6 +172,7 @@ def build(root: Path) -> Path:
     page = page.replace(old, '<script src="../config.js"></script>\n' f'<script src="{SUPABASE_JS}"></script>\n' + old)
     page = page.replace("<title>A puzzle</title>", PUZZLE_HEAD)
     (pz / "index.html").write_text(page, encoding="utf-8", newline="\n")
+    (pz / "xd.js").write_bytes((Path(__file__).parent / "xd.js").read_bytes())   # the xd parser the page loads
 
     return out
 

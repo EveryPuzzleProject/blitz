@@ -48,6 +48,7 @@ details summary { cursor: pointer; color: var(--blue) }
   <div class="muted small" style="margin-top:6px">Your name <input id="who" size="14" placeholder="your name"> (recorded with a confirmation)</div>
   <div id="out"></div>
 </div>
+<script src="../puzzle/xd.js"></script>
 <script>
 const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 const cell = v => (typeof v === "number") ? `<td class="n">${v}</td>` : `<td>${v && typeof v === "object" && v.link ? `<a href="${esc(v.link)}">${esc(v.text)}</a>` : esc(v)}</td>`;
@@ -78,7 +79,6 @@ document.addEventListener("click", async ev => {
 // trace.json, transcription.xd): the clues on that page paired by number with the main set, and crops of the
 // boxes the trace recorded for them, or of the area the harvest recorded for the page. Nothing is located here:
 // a box nobody recorded is "not traced".
-const ALT = /^([AD])(\d+)\s*\^\s*([A-Za-z][\w-]*):\s*(.*?)\s*$/, CLUE = /^([AD])(\d+)\.\s+(.*?)(?:\s+~\s+(\S*))?\s*$/;
 const getj = u => fetch(u, {cache: "no-store"}).then(r => r.ok ? r.json() : null).catch(() => null);
 const gett = u => fetch(u, {cache: "no-store"}).then(r => r.ok ? r.text() : null).catch(() => null);
 async function leafImage(scan, leaf) {
@@ -100,12 +100,8 @@ async function evidence(el, c) {
   const [scan, leaf] = c.value, pid = c.pid, base = `/files/${encodeURIComponent(pid)}`;
   const [pj, tr, tx] = await Promise.all([getj(`${base}/puzzle.json`), getj(`${base}/trace.json`), gett(`${base}/transcription.xd`)]);
   const page = ((pj && pj.pages) || []).find(g => g.scan === scan && +g.leaf === +leaf);
-  const main = {}, alt = [];
-  for (const ln of (tx || "").split(/\r?\n/)) {
-    const s = ln.trim(), m = s.match(CLUE), a = s.match(ALT);
-    if (m) main[m[1] + m[2]] = {text: m[3], answer: m[4] || ""};
-    else if (a) alt.push({key: a[1] + a[2], set: a[3], text: a[4], id: `clue:${a[1]}${a[2]}^${a[3]}`});
-  }
+  const x = parseXd(tx || ""), main = x.clues;   // the puzzle page's own parser (../puzzle/xd.js)
+  const alt = x.order.filter(k => x.clues[k].set).map(k => ({key: k.slice(0, k.indexOf("^")), set: x.clues[k].set, text: x.clues[k].text, id: "clue:" + k}));
   const on = v => ((v && v.boxes) || []).filter(b => b.box && b.scan === scan && +b.leaf === +leaf);
   const here = alt.filter(a => on((tr && tr.values || {})[a.id]).length);
   const first = here.slice(0, 4), setName = (page && page.set) || (here[0] ? here[0].set + " Clues" : `clues on leaf ${leaf}`);

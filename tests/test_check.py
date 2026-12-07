@@ -197,3 +197,15 @@ def test_a_run_reads_what_it_can_and_refuses_a_folder_that_is_no_publication(tmp
     rows += ["\t".join([f"games1982-11-01{x}", "1982-11-01", "", "published", "", "", "", f"edition/games1982-11-01{x}.xd", ""]) for x in "efgh"]
     (repo / "shipped.tsv").write_text("\n".join(rows) + "\n", encoding="utf-8")
     assert [k["found"] for k in check.run(repo, "games")["checks"] if k["code"] == "byline-form"] == [0]
+
+
+def test_sets_named_matches_alternate_sets_by_name():
+    from blitz.run.checks import sets_named
+    pg = lambda s: {"role": "clues", "set": s}
+    # the main set is plain clue lines, whatever its name; the other is ^<name>
+    assert sets_named([pg("Hard Clues"), pg("Easier Clues")], ["", "Easier"])["ok"] is True
+    assert sets_named([pg("Regular Clues"), pg("Puns and Anagrams")], ["", "Puns"])["ok"] is True
+    # a named set with no clues beyond the main set fails
+    r = sets_named([pg("Hard Clues"), pg("Easier Clues")], [""])
+    assert r["ok"] is False and "Easier Clues" in r["says"]
+    assert sets_named([pg("Hard Clues")], [""])["ok"] is None

@@ -169,6 +169,8 @@ def serve(dirs: dict[str, Path], cache: Path, calls_file: Path, port: int = 8765
                 return
             if path == "/review/puzzle/":
                 return self.send(200, PAGE.read_bytes(), "text/html; charset=utf-8")
+            if path == "/review/puzzle/xd.js":   # the xd parser the puzzle and results pages share
+                return self.send(200, (PAGE.parent / "xd.js").read_bytes(), "text/javascript; charset=utf-8")
             if path in ("/review/count/", "/review/results/"):
                 return self.send(200, (HTML / ("count.html" if "count" in path else "results.html")).read_bytes(),
                                  "text/html; charset=utf-8")

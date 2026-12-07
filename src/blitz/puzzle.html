@@ -119,6 +119,7 @@ kbd { font: .8rem var(--f-mono); border: 1px solid var(--rule); border-radius: 3
 <body>
 <div class="wrap" id="main"><p class="muted">Loading…</p></div>
 <aside id="call" aria-label="The call on one value"></aside>
+<script src="xd.js"></script>
 <script>
 const SITE = window.BLITZ_SITE || null;                 // on the review site (config.js); absent on the local server
 const BASE = SITE ? SITE.filesBase.replace(/\/$/, '') + '/puzzles' : '/files';
@@ -160,25 +161,6 @@ async function get(path, kind = 'json') {
   const r = await fetch(`${BASE}/${path}`, {cache: 'no-store'});
   if (!r.ok) return null;
   return kind === 'json' ? r.json() : r.text();
-}
-// the reader form of xd (blitz run/folder.py parse_xd): headers, blank lines, grid, blank lines, clues, notes
-function parseXd(text) {
-  const lines = (text || '').replace(/\r\n/g, '\n').replace(/^﻿/, '').split('\n');
-  let i = 0; const headers = {};
-  while (i < lines.length && lines[i].trim()) { const k = lines[i].indexOf(':'); if (k > 0) headers[lines[i].slice(0, k).trim()] = lines[i].slice(k + 1).trim(); i++; }
-  while (i < lines.length && !lines[i].trim()) i++;
-  const CLUE = /^([AD])(\d+)\.\s+(.*?)(?:\s+~\s+(\S*))?\s*$/, ALT = /^([AD])(\d+)\s*\^\s*([A-Za-z][\w-]*):\s*(.*?)\s*$/;
-  const grid = [];
-  while (i < lines.length && lines[i].trim() && !CLUE.test(lines[i].trim()) && !ALT.test(lines[i].trim())) { grid.push(lines[i].trim()); i++; }
-  const clues = {}, order = [], notes = [];
-  for (const ln of lines.slice(i)) {
-    const s = ln.trim(); if (!s) continue;
-    let m = s.match(CLUE), a = s.match(ALT);
-    if (m) { const k = m[1] + m[2]; if (!(k in clues)) { clues[k] = {dir: m[1], num: +m[2], set: '', text: m[3].trim(), answer: m[4] || ''}; order.push(k); } }
-    else if (a) { const k = `${a[1]}${a[2]}^${a[3]}`; if (!(k in clues)) { clues[k] = {dir: a[1], num: +a[2], set: a[3], text: a[4].trim(), answer: ''}; order.push(k); } }
-    else notes.push(s);
-  }
-  return {headers, grid, clues, order, notes};
 }
 function valueIn(x, id) {
   if (!x) return null;
@@ -373,17 +355,17 @@ function draw() {
   const heads = ids.filter(i => i.startsWith('header:'));
   const clueIds = ids.filter(i => i.startsWith('clue:'));
   // An alternate set (xd's "A1 ^Easier: ..." lines) goes on the row of the clue with the same number, so the
-  // pairing the transcription records shows at a glance; one with no such clue, or a clue missing from a set
-  // other clues have, is a doubt. Nothing is matched by text: the number in the transcription is the pairing.
+  // pairing the transcription records shows at a glance; one with no such clue stays unpaired, as a doubt.
+  // Nothing is matched by text: the number in the transcription is the pairing. Whether each set has a clue
+  // for every slot, and whether every set the pages name is there, are checks (checks.json labels-match^<set>,
+  // sets-named): the page shows what they recorded.
   const prim = new Set(clueIds.filter(id => !id.includes('^'))), alts = {}, orphans = [];
   for (const id of clueIds) if (id.includes('^')) { const base = id.slice(0, id.indexOf('^')); if (prim.has(base)) (alts[base] ||= []).push(id); else orphans.push(id); }
   const sets = [...new Set(clueIds.filter(id => id.includes('^')).map(id => id.slice(id.indexOf('^') + 1)))];
-  const lacking = sets.map(st => [st, [...prim].filter(id => !clueIds.includes(`${id}^${st}`))]).filter(x => x[1].length);
-  const named = (p.pages || []).filter(g => g.role === 'clues' && g.set && !/^hard/i.test(g.set) && !sets.some(st => g.set.toLowerCase().startsWith(st.toLowerCase())));
+  const setChecks = ((P.checks || {}).checks || []).filter(c => c.code.startsWith('labels-match^') || c.code === 'sets-named');
   const pairDoubts = [
     ...(orphans.length ? [`${orphans.length} clue${orphans.length === 1 ? '' : 's'} of another set with no matching numbered clue (shown below, unpaired): ${orphans.slice(0, 12).map(id => `<a href="#" data-open="${esc(id)}">${esc(label(id))}</a>`).join(', ')}`] : []),
-    ...lacking.map(([st, ids]) => `${ids.length} clue${ids.length === 1 ? '' : 's'} with no ^${esc(st)} clue: ${ids.slice(0, 12).map(id => `<a href="#" data-open="${esc(id)}">${esc(label(id))}</a>`).join(', ')}${ids.length > 12 ? ', …' : ''}`),
-    ...named.map(g => `the puzzle names ${/^[aeiou]/i.test(g.set) ? 'an' : 'a'} ${esc(g.set)} page (leaf ${g.leaf}) but the transcription has none of its clues, so nothing pairs them with the clues above${P.txText ? '' : ' (no transcription yet: the puzzle has not been read)'}`)];
+    ...setChecks.filter(c => c.ok === false).map(c => `check ${esc(c.code)} failed: ${esc(c.says)}`)];
   const groups = [];
   for (const id of clueIds.filter(id => !id.includes('^') || orphans.includes(id))) {
     const c = t.clues[id.slice(5)] || (() => { const m = id.slice(5).match(/^([AD])\d+(?:\^(.+))?$/); return {dir: m[1], set: m[2] || ''}; })();
@@ -419,6 +401,7 @@ function draw() {
         ${(p.log || []).length > 10 ? `<details class="small"><summary>The whole log (${p.log.length} lines)</summary><ul class="calls">${p.log.slice(0, -10).map(logLine).join('')}</ul></details>` : ''}</div>
       <div class="card"><h2 style="margin-top:0">Clues</h2>
         ${sets.length ? `<p class="small muted">Each ${sets.map(st => '^' + esc(st)).join(', ')} clue sits under the clue with its number, as the transcription pairs them; each shows the leaf the trace found it on.</p>` : ''}
+        ${setChecks.filter(c => c.ok !== false).map(c => `<p class="small muted">check ${esc(c.code)} ${c.ok ? 'passed' : 'skipped'}: ${esc(c.says)}</p>`).join('')}
         ${pairDoubts.length ? `<ul class="why">${pairDoubts.map(w => `<li><span class="b b-doubt">doubt</span> ${w}</li>`).join('')}</ul>` : ''}
         ${groups.map(([g, ids]) => `<div class="set">${esc(g)}</div><div class="vals">${ids.map(id => alts[id] ? `<div class="pair">${row(id, true)}${alts[id].map(a => row(a, true)).join('')}</div>` : row(id)).join('')}</div>`).join('')}</div>
     </div>`;
