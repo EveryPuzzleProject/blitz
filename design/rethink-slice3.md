@@ -10,7 +10,7 @@ published, nothing was written to the live database, and gxd was not touched.**
 | Stop condition | GAMES 1980-82 (20 issues) | Collegian (100 dates) | Met? |
 |---|---|---|---|
 | Under 95% of puzzles found (recall of what was printed) | **28 of 33 (84.8%) as marked; 28 of 28 (100%)** with the 4 letter-grid variety pages left out (a scope difference: below) | 95 of 98 crossword pages (96.9%); old finder 47 | GAMES: **as marked, yes; as a finding failure, no** (every miss is a scope difference); Collegian: no |
-| Wrong clue page on more than 2% | 1 of 78 (1.3%) with the 2 truth corrections; **3 of 78 (3.8%) without them** | not measured (clues beside the grid) | **waits**: not met only if a person confirms the 2 corrections |
+| Wrong clue page on more than 2% | **1 of 78 (1.3%)** with the 2 truth corrections, both confirmed by the owner (3 of 78, 3.8%, without them) | not measured (clues beside the grid) | **not met** (2026-12-07, after the owner confirmed both corrections) |
 | Fewer Collegian keys right than the old matcher | n/a | **58 vs 61** (+2 where the readers choose and the right key is offered); re-scored with `pattern_fit: "window"`: **58 vs 61** again | **yes** |
 
 Not a stop condition, kept apart: **agreement with the old run**, 118 of the old run's 119 GAMES puzzles found
@@ -159,9 +159,11 @@ The other misses:
 
 Scored against the old run's links after xword-ocr #88, before and after two truth corrections
 (`design/rethink-slice3/games-truth-corrections.tsv`): Easier Clues sets the old run never linked, 1981-01 L048 and
-1981-07 L044. Neither is confirmed by a person yet. The results page lists each with a link to its proof page and
-Confirm / Wrong buttons; a decision goes to the games repo's `harvest/decisions.jsonl` with who and when. Until both
-are confirmed the clue-page verdict waits.
+1981-07 L044. The results page lists each with a link to its proof page and Confirm / Wrong buttons; a decision goes
+to the games repo's `harvest/decisions.jsonl` with who and when. The owner confirmed both on 2026-12-07, after the
+puzzle page showed each Easier clue beside its Hard clue (blitz #145) and L044 was read through the slice 1 run
+(games #53), so the clue-page verdict is a result: **not met**, 1 of 78 (1.3%) against 2%. The one difference left is
+1982-11 L040 "On the Rise": the old run linked leaves 31 and 65, the harvest only 31.
 
 Re-scored after the review fixes (same-as checks, numbers-fit at 90%, run-once pairing):
 
@@ -261,8 +263,8 @@ reason, and link to the page on the count sheet (`/review/count/?pub=games&issue
 
 Still open when scored (the owner said to score):
 - **Outs and not-puzzles: 14 of 344 confirmed** (1980-01-01's); 330 on the other 19 issues are still doubts.
-- **Truth corrections: 0 of 2 confirmed**, so the clue-page verdict still waits: 1 of 78 (1.3%, not met) with
-  the corrections, 3 of 78 (3.8%, met) without.
+- **Truth corrections: 0 of 2 confirmed** when scored, so the clue-page verdict waited. Both confirmed later the
+  same day; re-scored: 1 of 78 (1.3%), not met (the GAMES section above).
 
 Next steps (not in this change):
 - **Finer kinds for letter-grid varieties.** To match the owner's count, the map would name acrostic, Right
