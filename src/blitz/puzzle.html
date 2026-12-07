@@ -54,6 +54,7 @@ input[type=text] { font-weight: 400; cursor: text }
 .b-typed { background: var(--violet-soft); color: var(--violet) }
 .b-call, .b-model { background: var(--green-soft); color: var(--green) }
 .b-site { background: var(--hl); color: var(--ink) }
+.b-agent { background: transparent; color: var(--muted); border: 1px solid var(--muted) }
 .b-nobox { background: transparent; color: var(--muted); border: 1px dashed var(--muted) }
 .legend .b { margin: 0 4px 0 0 }
 /* headers and clues */
@@ -218,7 +219,7 @@ function facts(id) {
   const cs = P.calls.filter(c => c.value === id);
   if (cs.some(c => c.who?.kind === 'person' && c.choice !== 'wrong')) out.push(['call', 'call']);
   else if (cs.some(c => c.who?.kind === 'model' && c.settles)) out.push(['model', 'model call']);
-  if (cs.some(c => c.who?.kind === 'agent' || c.who?.kind === 'local test')) out.push(['nobox', 'agent or test call: settles nothing']);
+  if (cs.some(c => c.who?.kind === 'agent' || c.who?.kind === 'local test')) out.push(['agent', 'agent or test call: settles nothing']);
   if (pendingRows().some(r => r.value === id)) out.push(['site', 'on the site, not taken in']);
   if (id.startsWith('clue:') || id.startsWith('header:')) {
     const t = (P.trace?.values || {})[id];
@@ -377,7 +378,7 @@ function draw() {
       <span style="flex:1"></span>
       <button id="mode" aria-pressed="${CHECK}">Check mode</button></div>
     ${why.length ? `<ul class="why">${why.map(w => `<li>${esc(w)}</li>`).join('')}</ul>` : ''}
-    ${(d.waits_on || []).length ? `<p class="small">Open the call on: ${d.waits_on.slice(0, 24).map(x => `<a href="#" data-open="${esc(x.value)}" title="${esc(x.why)}">${esc(label(x.value))}</a>`).join(', ')}</p>` : ''}
+    ${(d.waits_on || []).length ? `<p class="small">Open the call on: ${d.waits_on.slice(0, 24).map(x => `<a href="#" data-open="${esc(x.value)}">${esc(label(x.value))}</a> <span class="muted">(${esc(x.why)})</span>`).join(', ')}</p>` : ''}
     ${pending.length ? `<p class="note">${pending.length} call${pending.length === 1 ? '' : 's'} recorded on ${esc(DB.where)} and not yet taken into calls.jsonl: ${pending.map(r => `<a href="#" data-open="${esc(r.value)}">${esc(label(r.value))}</a> (${esc(r.choice)}, ${esc(r.who || 'a helper')})`).join(', ')}. The puzzle is remade when they are taken in.</p>` : ''}
     <p class="legend small muted">${['differ readings differ', 'guess a reader guessed', 'doubt a reader doubted', 'solved solved, not read', 'typed typed by hand', 'call a call', 'site on the site, not taken in', 'nobox no tight box']
       .map(x => { const [k, ...r] = x.split(' '); return `<span class="b b-${k}">${r.join(' ')}</span>`; }).join(' ')} · click any value to open its call</p>

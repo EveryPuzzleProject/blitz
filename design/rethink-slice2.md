@@ -81,7 +81,7 @@ on the games branch (a revert commit, not a force-push).
 
 - **B1, ids collide:** a call line records `site: {source, id}` (`supabase:<project ref>` or `local:<file>`); take-in
   knows a row by both. Test: one local and one live row with id 1 are both taken.
-- **B2, an agent's call as a person's:** rows from the local stand-in are refused unless `--local-ok`, then recorded
+- **B2, an agent's call as a person's:** every row of a local file (source `local:<name>@<path hash>`), whatever its user_id, is refused unless `--local-ok`, then recorded
   as `kind: "local test"`, or `"agent"` with `--agent`; only a person's call stands. Demo redone (above).
 - **Should-fix 1:** every call records `shown.value`, and take-in refuses any call whose value differs from the
   transcription now. A different transcription hash with the same value passes.

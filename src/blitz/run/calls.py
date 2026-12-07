@@ -161,7 +161,7 @@ def taken(puzzle: Path) -> set[tuple[str, object]]:
 
 def take_in(puzzles: Path, rows: list[dict], source: str, local_ok: bool = False, agent: str = "") -> dict:
     """Append each row of `source` not yet taken (by source and id) to its puzzle's calls.jsonl, in id order.
-    Rows from the local stand-in (`user_id` local) are refused unless local_ok; then they are recorded as a local
+    Rows from a local file (source `local:…`) are refused unless local_ok, whatever their user_id; then they are recorded as a local
     test's, or an agent's when agent names it, and settle nothing. Returns
     {"taken": {pid: n}, "already": n, "refused": [(pid, id, why)], "no_folder": [pid]}."""
     if not source:
@@ -179,7 +179,7 @@ def take_in(puzzles: Path, rows: list[dict], source: str, local_ok: bool = False
             if (source, r.get("id")) in have:
                 already += 1
                 continue
-            local = r.get("user_id") == "local"
+            local = source.startswith("local:")   # every row of a local file is a test, whatever it says of itself
             if local and not local_ok:
                 refused.append((pid, r.get("id"), "a row from the local stand-in: a test, not a person's call "
                                                   "(take it only with --local-ok, recorded as a test)"))
@@ -219,4 +219,6 @@ def site_rows() -> tuple[list[dict], str]:
 
 
 def local_source(path: Path) -> str:
-    return "local:" + Path(path).name
+    """local:<file name>@<hash of its absolute path>: two files of one name are two sources."""
+    import hashlib
+    return f"local:{Path(path).name}@" + hashlib.sha256(str(Path(path).resolve()).encode("utf-8")).hexdigest()[:8]

@@ -230,6 +230,22 @@ def test_local_and_agent_calls_settle_nothing(tmp_path):
     assert out["decision"] == "wait" and out["called_by_person"] == [] and "D2" in out["waits"][-1]
 
 
+def test_every_row_of_a_local_file_is_a_test(tmp_path):
+    """Re-review of #141: a row from a local file is a test whatever its user_id says; it never settles."""
+    d = make(tmp_path, HEAD + GRID + CLUES, HEAD + GRID + CLUES)
+    compare.run(d)
+    tight_trace(d, ["clue:A1", "clue:A3", "clue:D1"])
+    checks.run(d)
+    decide.run(d)
+    r = row(3, "clue:D2", "reading", reading=1, user_id="someone", shown={"chosen": "Digit on a foot"})
+    assert take(d, r, source="local:calls.jsonl")["refused"][0][2].startswith("a row from the local stand-in")
+    take(d, r, source="local:calls.jsonl", local_ok=True)
+    assert C.read(d)[-1]["who"]["kind"] == "local test" and C.read(d)[-1]["settles"] is False
+    assert decide.run(d)["decision"] == "wait"
+    a, b = tmp_path / "a" / "calls.jsonl", tmp_path / "b" / "calls.jsonl"
+    assert C.local_source(a) != C.local_source(b) and C.local_source(a).startswith("local:calls.jsonl@")
+
+
 def test_every_call_is_checked_against_the_value_shown(tmp_path):
     """Should-fix 1: a typed, cannot tell, misprint or wrong call made on another version of the value is refused."""
     d = make(tmp_path, HEAD + GRID + CLUES, HEAD + GRID + CLUES)
