@@ -364,26 +364,12 @@ def games(repo: Path, run: Path, issues: list[str]) -> dict:
     # recall of what was printed: the owner's marks on the count issues (count page), once every page is marked
     from blitz.harvest import views as V
     to_count = V.count_issues(repo)
-    rec = {"marked": 0, "found": 0, "issues_done": [], "issues_open": []}
-    for ci in to_count:
-        cd = V.count_data(repo, ci) if (repo / "issues" / ci / "pages.json").exists() else {"pages": [], "fully_marked": False}
-        if not cd.get("fully_marked"):
-            rec["issues_open"].append(ci)
-            continue
-        rec["issues_done"].append(ci)
-        ct = jload(repo / "issues" / ci / "count.json") or {}
-        main_of = {}  # a puzzle found on the other scan is on its twin's main-scan page
-        for z in ct.get("puzzles", []):
-            pg_ = z["page"] if z["page"].startswith("s0-") else next((t.rsplit("-g", 1)[0] for t in z.get("twins") or []
-                                                                       if t.startswith("s0-")), z["page"])
-            if z["kind"] in ("crossword", "cryptic", "diagramless"):
-                main_of[pg_] = main_of.get(pg_, 0) + 1
-        for pid_, m in cd["marks"].items():
-            if m.get("crosswords"):
-                rec["marked"] += m["crosswords"]
-                rec["found"] += min(m["crosswords"], main_of.get(pid_, 0))
+    rec = recall_of_marks(repo, to_count)
     recall_done = to_count and not rec["issues_open"]
     recall = rec["found"] / rec["marked"] if recall_done and rec["marked"] else None
+    n_ac = rec["marked"] - rec["acrostic_marked"]  # recall with the acrostic pages left out (a scope difference)
+    recall_txt = (f"{pct(rec['found'], rec['marked'])} as marked; {pct(rec['found'], n_ac)} with the {rec['acrostic_pages']} "
+                  f"letter-grid variety page(s) left out (a scope difference)" if recall is not None else "not measured")
     # outs and not-puzzles: doubts until a person confirms them on the count page
     ex = [{**x, "issue": i} for i in sorted(mapped) for x in V.exclusions(repo, i)]
     ex_open = [x for x in ex if not x["confirmed"]]
@@ -411,14 +397,20 @@ def games(repo: Path, run: Path, issues: list[str]) -> dict:
                     f"Solution page the same on {pct(n['sol_right'], n['sol_truth'])} (+{n['sol_choose']} for readers to choose), "
                     f"in-sample: pattern_fit \"named\" was chosen after the first, blind run, which had 48 of 71. "
                     f"{n['new_not_in_old']} puzzles in scope the old run did not have. Recall of what was printed: "
-                    + (f"{pct(rec['found'], rec['marked'])} on the counted issues" if recall is not None
+                    + (f"{recall_txt}, on the counted issues ({len(rec['misses'])} pages missed, {len(rec['extras'])} counted "
+                       f"more than marked)" if recall is not None
                        else f"not measured until {', '.join(rec['issues_open'])} are marked on the count page")
                     + f". Left out of the count: {len(ex)} outs and not-puzzles, {len(ex_open)} still doubts (unconfirmed)."),
         "stop_conditions": [
-            stop("puzzles found below 95%", pct(rec["found"], rec["marked"]) if recall is not None else "not measured",
-                 "< 95%", None if recall is None else recall < 0.95,
-                 "recall of what was printed, from the owner's marks on " + ", ".join(to_count)
-                 + ("" if recall is not None else f"; waiting for every page of {', '.join(rec['issues_open'])} to be marked")),
+            {**stop("puzzles found below 95%", recall_txt, "< 95%",
+                    # met or not met only when both readings agree; a page he counts that scope leaves out (a variety)
+                    # is a scope difference, so the two readings are shown, not one chosen here
+                    None if recall is None or (recall < 0.95) != (rec["found"] / n_ac < 0.95 if n_ac else False) else recall < 0.95,
+                    "recall of what was printed, from the owner's marks on " + ", ".join(to_count)
+                    + ("" if recall is not None else f"; waiting for every page of {', '.join(rec['issues_open'])} to be marked")),
+             **({"state": f"as marked: {'met' if recall < 0.95 else 'not met'}; with the scope differences left out: "
+                          f"{'met' if n_ac and rec['found'] / n_ac < 0.95 else 'not met'}"}
+                if recall is not None and n_ac and (recall < 0.95) != (rec["found"] / n_ac < 0.95) else {})},
             {**stop("wrong clue page linked over 2%", f"{pct(n['clue_wrong'], n['clue_compared'])} after the corrections; "
                     f"{pct(n['clue_wrong_raw'], n['clue_compared'])} before", "> 2%",
                     # the verdict stands on the corrections only once a person has confirmed every one
@@ -433,6 +425,8 @@ def games(repo: Path, run: Path, issues: list[str]) -> dict:
         "tables": [
             {"title": "Scores", "columns": ["measure", "value"],
              "rows": [["recall of what was printed (count page marks)", pct(rec["found"], rec["marked"]) if recall is not None else "not measured"],
+                      ["  with the letter-grid variety pages left out (acrostics, Right Angles, anagram crosswords: the map calls them variety, a scope difference)",
+                       pct(rec["found"], n_ac) if recall is not None else "not measured"],
                       ["agreement with the old run: its puzzles found", pct(n["found"], n["truth"])],
                       ["clue pages differ, against the old links as they were", pct(n["clue_wrong_raw"], n["clue_compared"])],
                       ["clue pages differ, after the corrections", pct(n["clue_wrong"], n["clue_compared"])],
@@ -446,7 +440,24 @@ def games(repo: Path, run: Path, issues: list[str]) -> dict:
             cost_table(rows_c, tot),
             {"title": "Per puzzle (old run)", "columns": ["old pid", "title", "old grade", "harvest", "clue pages", "solution"], "rows": rows},
         ],
-        "lists": [{"title": "Truth corrections (confirm each after its proof page)", "items": corr,
+        "lists": [{"title": "Recall: pages marked with more crosswords than the harvest counted (misses)",
+                   "note": "The owner's rules (count page, 2026-12-07): any letter grid puzzle (crossword, cryptic, diagramless, "
+                           "acrostic, Right Angles and other letter-grid puzzles; scope is filtered afterwards) is 1; answer keys and number or logic puzzles are 0, even with a grid; a crossword hidden "
+                           "by an insert is 0 (a better copy of the page has none). Each links to its page on the count sheet, "
+                           "with the map's kind, title and reason for that page's grids.",
+                   "items": [{"text": f"{x['issue']} {x['page']}: marked {x['marked']}, counted {x['counted']}"
+                                      + (f" [scope: {x['sort']}]" if x["acrostic"] else ""), "link": x["link"],
+                              "note": x["why"] + ". Map: " + ("; ".join(f"{g['grid']} {g['kind']} {g['title']!r}: {g['why']}" for g in x["grids"]) or "no grids")}
+                             for x in rec["misses"]]},
+                  {"title": "Recall: pages where the harvest counted more crosswords than marked",
+                   "note": "Not misses. A crossword hidden by an insert was marked 0 by the owner's rule, so the page is out of "
+                           "the recall denominator; the harvest counted it again because the check that it repeats the clean "
+                           "copy failed. The rest are real extras or disagreements to look at.",
+                   "items": [{"text": f"{x['issue']} {x['page']}: marked {x['marked']}, counted {x['counted']}"
+                                      + (" [insert]" if x["insert"] else ""), "link": x["link"],
+                              "note": x["why"] + ". Map: " + ("; ".join(f"{g['grid']} {g['kind']} {g['title']!r}: {g['why']}" for g in x["grids"]) or "no grids")}
+                             for x in rec["extras"]]},
+                  {"title": "Truth corrections (confirm each after its proof page)", "items": corr,
                    "note": "Each changes the old links the harvest is scored against. Open the puzzle's proof page, then confirm or say it is wrong; "
                            "the decision is recorded in harvest/decisions.jsonl with your name."},
                   {"title": "Issues with outs and not-puzzles to confirm (the count page)",
@@ -460,8 +471,86 @@ def games(repo: Path, run: Path, issues: list[str]) -> dict:
                   {"title": "Solutions that differ or are missing", "items": sol_wrong},
                   {"title": "In scope, not in the old run",
                    "items": [{**link(x['z']['pid']), "text": f"{x['z']['pid']} {x['z'].get('title') or ''!r} ({x['z']['kind']}, {x['z']['state']})"} for x in extra]}],
-        "counts": n,
+        "counts": {**n, "recall": {k: v for k, v in rec.items() if k not in ("misses", "extras")},
+                   "recall_misses": rec["misses"], "recall_extras": rec["extras"]},
     }
+
+
+CROSSWORD_KINDS = ("crossword", "cryptic", "diagramless")  # what the owner's marks count, of the harvest's kinds
+# The owner counts every letter-grid puzzle (count page, 2026-12-07); the harvest's scope has crossword kinds only, so a
+# page he marked that the map called variety (an acrostic, Right Angles, an anagram crossword) is a scope difference.
+LETTER_VARIETY = {"acrostic": ("acrostic", "crostic"), "Right Angles": ("right angles", "rightangles"),
+                  "anagram crossword": ("anagram crossword",)}
+
+
+def recall_of_marks(repo: Path, to_count: list[str]) -> dict:
+    """Recall of what was printed, page by page: the owner's mark on each main-scan page (the crosswords whose grid is
+    printed on it) against the crossword-kind puzzles the harvest counted there (a puzzle found on the other scan is
+    on its twin's main-scan page). Each page where they differ is listed with the map's grids on it: a miss (marked
+    more than counted) or an extra (counted more than marked). The owner's rules (count page, 2026-12-07): a letter
+    grid puzzle of any kind (crossword, cryptic, diagramless, acrostic) is 1; answer keys, number and logic puzzles
+    are 0; a crossword hidden by an insert is 0 (its clean copy is on another photo of the page)."""
+    from blitz.harvest import views as V
+
+    rec = {"marked": 0, "found": 0, "issues_done": [], "issues_open": [], "misses": [], "extras": [],
+           "acrostic_pages": 0, "acrostic_marked": 0}
+    for ci in to_count:
+        idir = repo / "issues" / ci
+        cd = V.count_data(repo, ci) if (idir / "pages.json").exists() else {"pages": [], "fully_marked": False}
+        if not cd.get("fully_marked"):
+            rec["issues_open"].append(ci)
+            continue
+        rec["issues_done"].append(ci)
+        ct, mp = jload(idir / "count.json") or {}, jload(idir / "map.json") or {}
+        on: dict[str, list] = {}  # main-scan page -> the harvest's puzzles there
+        for z in ct.get("puzzles", []):
+            pg_ = z["page"] if z["page"].startswith("s0-") else next((t.rsplit("-g", 1)[0] for t in z.get("twins") or []
+                                                                       if t.startswith("s0-")), z["page"])
+            on.setdefault(pg_, []).append(z)
+        grids: dict[str, list] = {}
+        for g in mp.get("grids", []) + mp.get("gridless", []):
+            grids.setdefault(g.get("page"), []).append(g)
+        for pid_, m in sorted(cd["marks"].items()):
+            n = m.get("crosswords") or 0
+            zs = on.get(pid_, [])
+            k = sum(1 for z in zs if z["kind"] in CROSSWORD_KINDS)
+            rec["marked"] += n
+            rec["found"] += min(n, k)
+            if n == k:
+                continue
+            gs = grids.get(pid_, [])
+            item = {"issue": ci, "page": pid_, "marked": n, "counted": k, "link": f"/review/count/?pub=games&issue={ci}&page={pid_}",
+                    "grids": [{"grid": g.get("grid"), "kind": g.get("kind"), "title": g.get("title") or "",
+                               "why": (g.get("notes") or "")[:240], **({"same_as": g["same_as"]} if g.get("same_as") else {})} for g in gs],
+                    "puzzles": [{"pid": z["pid"], "kind": z["kind"], "state": z["state"],
+                                 "doubts": [d_ for d_ in z.get("doubts") or [] if d_.startswith("repeat")]} for z in zs]}
+            if n > k:
+                text = " ".join((g.get("title") or "") + " " + (g.get("notes") or "") for g in gs).lower()
+                acro = bool(gs) and all(g.get("kind") == "variety" for g in gs)
+                sort = next((nm for nm, ws in LETTER_VARIETY.items() if any(w in text for w in ws)), "letter-grid variety")
+                item["sort"] = sort if acro else ""
+                item["why"] = (f"{sort}: the map called it variety; a scope difference (the owner counts every letter-grid "
+                               f"puzzle, the harvest's scope has no kind for it), not a finding failure") if acro else (
+                    "same printed page as " + ", ".join(g["same_as"] for g in gs if g.get("same_as")) + ": the harvest counts it there"
+                    if any(g.get("same_as") for g in gs) else
+                    "the map's kind: " + ", ".join(sorted({g.get("kind") or "?" for g in gs})) if gs else "no grid found on the page")
+                item["acrostic"] = acro
+                if acro:
+                    rec["acrostic_pages"] += 1  # every variety page marked: acrostics, Right Angles and the like
+                    rec["acrostic_marked"] += n
+                rec["misses"].append(item)
+            else:
+                insert = n == 0 and any(any(d_.startswith("repeat unchecked") for d_ in z.get("doubts") or []) for z in zs
+                                        if z["kind"] in CROSSWORD_KINDS)
+                item["insert"] = insert
+                item["why"] = ("a crossword hidden by an insert, its clean copy on another photo of the page (the map's same_as, "
+                               "whose check failed: 'repeat unchecked'), so counted again; marked 0 by the owner's rule, so out of "
+                               "the recall denominator") if insert else (
+                    "marked 0, counted " + ", ".join(f"{z['kind']} {z['pid']}" for z in zs if z["kind"] in CROSSWORD_KINDS)
+                    if n == 0 else f"marked {n}, counted {k}: " + ", ".join(f"{z['kind']} {z['title'] or z['pid']!r}" for z in zs
+                                                                         if z["kind"] in CROSSWORD_KINDS))
+                rec["extras"].append(item)
+    return rec
 
 
 def side_by_side(r: dict, first: dict, re: dict) -> None:
