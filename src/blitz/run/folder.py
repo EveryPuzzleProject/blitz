@@ -37,7 +37,7 @@ def text_sha(path: Path) -> str:
 
 
 def rules_version(path: Path) -> str:
-    """'reader-rules/1 sha256:…': the version line of a rules file and the hash of its text."""
+    """'read/1 sha256:…' (the file's stem, lower case): the version line of a rules file and the hash of its text."""
     text = path.read_text(encoding="utf-8")
     m = re.search(r"version (\d+)", text.splitlines()[0])
     return f"{path.stem.lower()}/{m.group(1) if m else '?'} {sha(text.replace(chr(13), '').encode())[:19]}"
@@ -53,8 +53,54 @@ def load(folder: Path, name: str, default=None):
 def save(folder: Path, name: str, data) -> Path:
     f = Path(folder) / name
     f.parent.mkdir(parents=True, exist_ok=True)
-    f.write_text(json.dumps(data, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
+    f.write_text(json.dumps(data, indent=1, ensure_ascii=False) + "\n", encoding="utf-8", newline="\n")
     return f
+
+
+# ---- what a step was made from ------------------------------------------------------------------
+
+def inputs(folder: Path, names: list[str]) -> dict[str, str]:
+    """{name: text hash} of the files a step read, recorded in its output as `inputs`."""
+    return {n: text_sha(Path(folder) / n) for n in names}
+
+
+def stale(folder: Path, name: str, data: dict | None = None) -> list[str]:
+    """The inputs a step's output recorded that are no longer the files on disk (missing ones included)."""
+    data = load(folder, name) if data is None else data
+    if data is None:
+        return [f"{name}: missing"]
+    if "inputs" not in data:
+        return [f"{name}: records no inputs (made before they were recorded: re-run its step)"]
+    out = []
+    for n, h in data["inputs"].items():
+        f = Path(folder) / n
+        if not f.exists():
+            out.append(f"{name}: {n} is gone")
+        elif text_sha(f) != h:
+            out.append(f"{name}: {n} changed since it was made")
+    return out
+
+
+def reading_stale(folder: Path, n: int) -> list[str]:
+    """A reading's xd or doubts that changed since collect hashed them."""
+    m = load(folder, f"readings/{n}.json") or {}
+    out = []
+    for key, fn in (("xd", f"readings/{n}.xd"), ("doubts", f"readings/{n}.doubts.tsv")):
+        f = Path(folder) / fn
+        if key not in m:
+            out.append(f"readings/{n}.json: no {key} hash")
+        elif not f.exists() or text_sha(f) != m[key]:
+            out.append(f"{fn}: changed since it was collected")
+    return out
+
+
+def voting(folder: Path) -> list[int]:
+    """The two readings that vote: puzzle.json's `voting` when a re-read set it, else the first two readers."""
+    p = load(folder, "puzzle.json") or {}
+    if p.get("voting"):
+        return list(p["voting"])
+    ns = readings(folder)
+    return [n for n in ns if (load(folder, f"readings/{n}.json") or {}).get("role", "reader") == "reader"][:2]
 
 
 def log(folder: Path, step: str, says: str, state: str | None = None, **extra) -> dict:
@@ -166,8 +212,9 @@ def read_doubts(path: Path) -> list[dict]:
 DOUBT_COLUMNS = ("where", "wrote", "confidence", "how", "alternative", "why")
 
 
-def doubt_where(where: str) -> str:
-    """A doubt's `where` as compare's value ids: header:Title, clue:A12^Easier, cell:r3c4, grid, shape."""
+def doubt_where(where: str) -> str | None:
+    """A doubt's `where` as compare's value ids: header:Title, clue:A12^Easier, cell:r3c4, grid, shape;
+    None when it is none of the forms READ.md gives."""
     w = where.strip()
     m = re.fullmatch(r"cell\s*(r\d+c\d+)", w, re.I)
     if m:
@@ -176,4 +223,25 @@ def doubt_where(where: str) -> str:
         return "clue:" + w.replace(" ", "")
     if w.lower() in ("grid", "shape"):
         return w.lower()
-    return f"header:{w}"
+    if re.fullmatch(r"[A-Za-z][\w-]*", w):
+        return f"header:{w}"
+    return None
+
+
+CONFIDENCE, HOW = ("likely", "guess"), ("sight", "context")
+
+
+def doubt_problems(x: dict, doubts: list[dict]) -> list[str]:
+    """Doubts that do not name a value of the reading x (parsed xd) or use a confidence or how the rules lack."""
+    have = {f"header:{h}" for h in list(HEADERS) + list(x["headers"])} | {f"clue:{k}" for k in x["clues"]} | {"grid", "shape"}
+    have |= {f"cell:r{r + 1}c{c + 1}" for r, row in enumerate(x["grid"]) for c in range(len(row))}
+    out = []
+    for i, d in enumerate(doubts, 2):
+        w = doubt_where(d.get("where", ""))
+        if w is None or w not in have:
+            out.append(f"line {i}: where “{d.get('where', '')}” is not a value of this reading")
+        if d.get("confidence", "").strip().lower() not in CONFIDENCE:
+            out.append(f"line {i}: confidence “{d.get('confidence', '')}” is not likely or guess")
+        if d.get("how", "").strip().lower() not in HOW:
+            out.append(f"line {i}: how “{d.get('how', '')}” is not sight or context")
+    return out

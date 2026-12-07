@@ -1,4 +1,4 @@
-# Read one printed crossword from its page scans (reader rules, version 1)
+# Read one printed crossword from its page scans (reader rules, version 2)
 
 You are given a task folder with scans of printed pages and a `task.txt` that says which puzzle on them
 is meant. Write a faithful transcription of that one puzzle, working only from the images. Another
@@ -74,7 +74,7 @@ Tab-separated, a header line and then one line per doubtful value:
 
 | column | what |
 |---|---|
-| `where` | a header name (`Title`), a clue label (`A12`, `A12^Easier`), `cell r<row>c<col>` (1-based in your grid), `grid` (the whole grid's shape), or `shape` (the puzzle's form, see below) |
+| `where` | a header name (`Title`), a clue label (`A12`, `A12^Easier`), `cell r<row>c<col>` (1-based in your grid), `grid` (the whole grid's shape), or `shape` (the puzzle's form, see below) ; nothing else: a doubt whose `where` names no value of your `out.xd` is refused when your work is collected, and you are asked to fix it |
 | `wrote` | what you put |
 | `confidence` | `likely` = probably right, could be wrong; `guess` = a coin toss or worse |
 | `how` | `sight` = read from the print alone; `context` = decided with help from the crossing answer, the solution, the clue, or what would make sense |
@@ -94,7 +94,7 @@ and describe it in the notes.
 
 ## The notes file (`notes.md`)
 
-Short and factual: which solution grid on the solution page you used and how you knew it; special squares;
+Short and factual: the grid's size as you counted it (`GRID: 15x15`, across by down); which solution grid on the solution page you used and how you knew it; special squares;
 words with no printed clue; anything about the layout that was hard; anything you could not read. End with
 one line `SELF-CHECK:` with the results of checking, with a small script over your own `out.xd` (that is
 allowed), that every answer's length matches its slot, clue numbers match the grid's numbering, and the

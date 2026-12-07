@@ -18,8 +18,13 @@ file here and adds a line to `puzzle.json`'s log. Written by `blitz puzzle <step
 | `transcription.xd` | the puzzle as printed, made from the readings and calls by rule | decide |
 
 Text files are written with LF line ends, and a recorded hash of a text file (`xd`, `transcription`) is
-taken over its LF form, so it holds on Windows and after a git checkout. A step never overwrites a reading: a re-read is the next number. compare, trace, checks and decide rewrite
-their own file from what is on disk; `calls.jsonl` is only appended to.
+taken over its LF form, so it holds on Windows and after a git checkout. A step never overwrites a
+reading: a re-read is the next number. compare, trace, checks and decide rewrite their own file from what
+is on disk, and record its `inputs` (`{file: sha256 over LF}`): compare the readings, trace the voting pair's
+xds, checks those and `compare.json`, decide those, their doubts and the three step files. decide refuses
+to run when an input changed (adjudicate rewrites `compare.json`, so checks runs after it), and
+check-format reports it. `calls.jsonl` is only appended to. `locate` refuses an existing `puzzle.json`
+unless `--force`, which keeps its log and adds what it replaced.
 
 ## puzzle.json
 
@@ -38,6 +43,8 @@ their own file from what is on disk; `calls.jsonl` is only appended to.
 - `state`: `counted`, `located`, `read`, `settled`, `shipped`, `waiting`, `held` or `out`. Decide sets `settled`
   (with `decision.decision` = `ship`), `waiting` or `held`; the ship step (slice 5) sets `shipped`.
 - `log`: one line per step run, oldest first: `at`, `step`, `tool`, `says`, and `state` when it changed.
+- `voting` (optional): the two readings that vote. Absent, they are the first two readings with role
+  `reader`; a re-read collected with `--supersedes <n>` takes reading n's place here.
 
 ## readings/
 
@@ -46,10 +53,11 @@ their own file from what is on disk; `calls.jsonl` is only appended to.
   `src/blitz/run/READ.md` (reader-rules version in `<n>.json`).
 - `<n>.doubts.tsv`: a header line, then `where`, `wrote`, `confidence` (`likely`, `guess`), `how` (`sight`,
   `context`), `alternative`, `why`. `where` is a header name, a clue label (`A12`, `A12^Easier`), `cell r3c4`,
-  `grid` or `shape`.
+  `grid` or `shape`; collect refuses a doubt whose `where` is none of these or names no value of that
+  reading, or whose confidence or how is another word, and decide waits on one.
 - `<n>.json`: `reading`, `role` (`reader`: one of the two that vote; `extra`: compared and reported, no vote),
   `model`, `rules`, `pages` (sha256 of each full page image the reader was given), `tokens`, `seconds`, `made`,
-  `tool`, `xd` (sha256), `notes` (the reader's notes.md).
+  `tool`, `xd` and `doubts` (sha256 over LF), `notes` (the reader's notes.md), `supersedes` (a re-read).
 
 ## compare.json
 
@@ -69,12 +77,16 @@ agreed values and their differences. `adjudication`: the adjudicator's model, to
 `version` (the aligner's version and thresholds), `pages` (which OCR record each page's text came from),
 `counts`, `values` (`clue:<label>` and `header:<Name>`: `tightness` `tight`, `loose` or `page`; `boxes`:
 `[{"page", "scan", "leaf", "box"}]`; `score`, `margin`, `ocr`: the OCR's text there) and `squares`
-(`grid` and `solution`: `tightness`, `page`, `from`, `cells`: `{"r1c1": [x0, y0, x1, y1]}`).
+(`grid` and `solution`: `tightness`, `page`, `from`, `black_mismatches`, `cells`: `{"r1c1": [x0, y0, x1, y1]}`).
+Squares are tight only when the finder's lattice has every black square where the readings do.
+A clue ships only with a tight or loose box (a clue with no entry has none). Headers are traced when the
+OCR has them, but decide asks no box of them (design/rethink.md §2): Difficulty marks have none.
 
 ## checks.json
 
 `of` (what was checked), `passed`, `failed`, `skipped`, `checks` (`code`, `ok` true / false / null for
-skipped, `says`) and `readings_fail` (the checks each reading fails on its own).
+skipped, `says`) and `readings_fail` (the checks each reading fails on its own). `answers-fit` is taken on
+each voting reading (the merge's answers are its grid's letters, so there it could not fail).
 
 ## calls.jsonl
 

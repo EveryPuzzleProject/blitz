@@ -49,6 +49,8 @@ def pair(va: dict, vb: dict) -> tuple[list[str], list[str]]:
     for i in ids:
         if kind(i) == "cell" and not shapes:
             continue
+        if va.get(i) is None and vb.get(i) is None:
+            continue  # a header neither reader wrote is not a value
         (agreed if same(va.get(i), vb.get(i)) else differ).append(i)
     return agreed, differ
 
@@ -56,8 +58,8 @@ def pair(va: dict, vb: dict) -> tuple[list[str], list[str]]:
 def run(puzzle: Path) -> dict:
     ns = F.readings(puzzle)
     meta = {n: F.load(puzzle, f"readings/{n}.json") or {} for n in ns}
-    voting = [n for n in ns if meta[n].get("role", "reader") == "reader"][:2]
-    if len(voting) < 2:
+    voting = F.voting(puzzle)
+    if len(voting) < 2 or any(n not in ns for n in voting):
         raise ValueError(f"{puzzle}: two readings by readers are needed, found {voting}")
     vals = {n: values(F.parse_xd((puzzle / "readings" / f"{n}.xd").read_text(encoding="utf-8"))) for n in ns}
     a, b = voting
@@ -67,10 +69,15 @@ def run(puzzle: Path) -> dict:
         k = by_kind.setdefault(kind(i), {"values": 0, "agreed": 0})
         k["values"] += 1
         k["agreed"] += i in agreed
-    old = {d["id"]: d for d in (F.load(puzzle, "compare.json") or {}).get("differ", [])}
-    rows = [{"id": i, "kind": kind(i), "values": {str(a): vals[a].get(i), str(b): vals[b].get(i)},
-             "settled": (old.get(i) or {}).get("settled") if (old.get(i) or {}).get("values") == {str(a): vals[a].get(i), str(b): vals[b].get(i)} else None}
-            for i in differ]
+    prev = F.load(puzzle, "compare.json") or {}
+    old = {d["id"]: d for d in prev.get("differ", [])} if prev.get("readings") == [a, b] else {}
+    rows = []
+    for i in differ:
+        v = {str(a): vals[a].get(i), str(b): vals[b].get(i)}
+        o = old.get(i) if (old.get(i) or {}).get("values") == v else {}
+        # a value that was routed or settled keeps that, so long as both readings still say the same
+        rows.append({"id": i, "kind": kind(i), "values": v, **({"route": o["route"]} if o.get("route") else {}),
+                     "settled": o.get("settled")})
     extra = {}
     for n in ns:
         if n in voting:
@@ -91,6 +98,8 @@ def run(puzzle: Path) -> dict:
                                                              {"id": i, "extra": vals[n].get(i), "pair": vals[a].get(i)} for i in missed[:40]]},
                          "on the pair's differences": sides}
     out = {"format": "compare/1", "tool": F.TOOL, "made": F.now(), "readings": [a, b],
+           "inputs": F.inputs(puzzle, [f"readings/{n}.xd" for n in ns]),
+           **({"adjudication": prev["adjudication"]} if old and prev.get("adjudication") else {}),
            "counts": {"values": len(agreed) + len(differ), "agreed": len(agreed), "differ": len(differ),
                       "agreement": round(len(agreed) / max(1, len(agreed) + len(differ)), 4), "by_kind": by_kind},
            "differ": rows, **({"extra": extra} if extra else {})}

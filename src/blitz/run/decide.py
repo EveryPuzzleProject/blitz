@@ -3,7 +3,11 @@
 - held: a reader marked the puzzle's form as one the file cannot hold (a `shape` doubt), or the grid page
   was never located.
 - waiting: any difference not settled from sight on a tight box, a `guess` doubt from either reader, a
-  failed check, or a clue with no box (page only). Each reason is listed.
+  failed check, a clue with no tight or loose box (page only, or no entry in trace.json), or a doubt that
+  names no value of its reading or uses a confidence or how the rules lack. Each reason is listed.
+- decide refuses to run (Stale) when trace.json is missing, or when a reading's xd or doubts changed since
+  collect, or compare.json, trace.json or checks.json was made from other files than those now on disk
+  (each records its `inputs`): so a call or a re-read that lands after checks cannot ship past them.
 - otherwise the puzzle passes: state `settled`, decision `ship` (the ship step is slice 5). Its grade is
   `incomplete` when a clue is `[unreadable]`, `unsolved` with no printed solution, else `clean`.
 
@@ -18,18 +22,31 @@ from pathlib import Path
 from . import folder as F
 from .checks import merge
 
-VERSION = "decide/1"
+VERSION = "decide/2"
+
+
+class Stale(RuntimeError):
+    """decide will not run on step files made from other inputs than the files now on disk."""
 
 
 def run(puzzle: Path) -> dict:
     p = F.load(puzzle, "puzzle.json")
-    cmp_, chk, tr = F.load(puzzle, "compare.json"), F.load(puzzle, "checks.json"), F.load(puzzle, "trace.json") or {}
-    if cmp_ is None or chk is None:
-        raise FileNotFoundError("compare.json and checks.json are needed: run compare, trace, adjudicate and checks first")
+    cmp_, chk, tr = F.load(puzzle, "compare.json"), F.load(puzzle, "checks.json"), F.load(puzzle, "trace.json")
+    if cmp_ is None or chk is None or tr is None:
+        raise FileNotFoundError("compare.json, trace.json and checks.json are needed: run compare, trace, adjudicate and checks first")
+    a, b = F.voting(puzzle)
+    if cmp_.get("readings") != [a, b] or tr.get("readings") != [a, b]:
+        raise Stale(f"compare.json or trace.json is of other readings than the voting pair {a} and {b}: re-run them")
+    bad = [s for n in (a, b) for s in F.reading_stale(puzzle, n)]
+    bad += [s for name, d in (("compare.json", cmp_), ("trace.json", tr), ("checks.json", chk)) for s in F.stale(puzzle, name, d)]
+    if bad:
+        raise Stale("; ".join(bad) + " (re-run compare, trace, checks in order; adjudicate rewrites compare.json, so checks after it)")
     m = merge(puzzle)
-    a, b = m["readings"]
+    xs = {n: F.parse_xd((puzzle / "readings" / f"{n}.xd").read_text(encoding="utf-8")) for n in (a, b)}
     doubts = {n: F.read_doubts(puzzle / "readings" / f"{n}.doubts.tsv") for n in (a, b)}
     held, waits = [], []
+    for n in (a, b):
+        waits += [f"reading {n}'s doubts.tsv {x}" for x in F.doubt_problems(xs[n], doubts[n])]
     shape = [f"reading {n}: {d.get('why', '')}" for n in (a, b) for d in doubts[n] if F.doubt_where(d.get("where", "")) == "shape"]
     if shape:
         held.append("shape: " + "; ".join(shape))
@@ -46,7 +63,8 @@ def run(puzzle: Path) -> dict:
     for c in chk["checks"]:
         if c["ok"] is False:
             waits.append(f"check {c['code']}: {c['says']}")
-    no_box = [i.split(":", 1)[1] for i, v in (tr.get("values") or {}).items() if i.startswith("clue:") and v.get("tightness") == "page"]
+    tv = tr.get("values") or {}
+    no_box = [k for k in m["order"] if (tv.get(f"clue:{k}") or {}).get("tightness") not in ("tight", "loose")]
     if no_box:
         waits.append(f"no box on the page for {len(no_box)} clue(s): {', '.join(no_box[:12])}")
     final = {**{f"header:{h}": v for h, v in m["headers"].items()},
@@ -69,7 +87,9 @@ def run(puzzle: Path) -> dict:
     state, decision = ("held", "hold") if held else ("waiting", "wait") if waits else ("settled", "ship")
     out = {"version": VERSION, "decision": decision, "grade": grade if decision == "ship" else None,
            "held": held, "waits": waits, "solved_not_read": solved, "settled_by_model": by_model,
-           "transcription": F.text_sha(puzzle / "transcription.xd")}
+           "transcription": F.text_sha(puzzle / "transcription.xd"),
+           "inputs": F.inputs(puzzle, [f"readings/{n}.{e}" for n in (a, b) for e in ("xd", "doubts.tsv")]
+                              + ["compare.json", "trace.json", "checks.json"])}
     p = F.load(puzzle, "puzzle.json")
     p["decision"] = out
     F.save(puzzle, "puzzle.json", p)

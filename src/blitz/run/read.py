@@ -35,7 +35,6 @@ ROLE_WORDS = {"grid": "the page with the puzzle's grid", "clues": "a page with c
 
 
 def task_text(p: dict, names: dict[str, str]) -> str:
-    size = p.get("grid_size") or {}
     lines = ["Files in this folder:"]
     for pg in p["pages"]:
         n = names[f"{pg['scan']}/{pg['leaf']}"]
@@ -47,8 +46,8 @@ def task_text(p: dict, names: dict[str, str]) -> str:
     grid = next((pg for pg in p["pages"] if pg["role"] == "grid"), None)
     if grid:
         where = f" (outlined in {names[grid['scan'] + '/' + str(grid['leaf'])]}_where.jpg)" if grid.get("area") else ""
-        lines.append(f"  The crossword whose grid, {size.get('cols', '?')} squares wide and {size.get('rows', '?')} tall as "
-                     f"the grid finder counted it, is on {names[grid['scan'] + '/' + str(grid['leaf'])]}{where}.")
+        lines.append(f"  The crossword whose grid is on {names[grid['scan'] + '/' + str(grid['leaf'])]}{where}. "
+                     "Count its squares yourself and give your count in notes.md.")
     others = [pg for pg in p["pages"] if pg["role"] in ("clues", "continuation")]
     if others:
         lines.append("  Its clues may also be on " + ", ".join(names[f"{pg['scan']}/{pg['leaf']}"] for pg in others)
@@ -92,9 +91,16 @@ def prepare(puzzle: Path, task: Path, cache: Path) -> dict:
     return info
 
 
+class BadDoubts(ValueError):
+    """The reader's doubts.tsv names values its out.xd lacks, or uses words the rules lack: the reader fixes it."""
+
+
 def collect(puzzle: Path, task: Path, n: int, model: str, tokens: int | None, seconds: float | None,
-            role: str = "reader", note: str = "") -> dict:
-    """Copy a reader's files into readings/<n>.* and write readings/<n>.json. A reading is never overwritten."""
+            role: str = "reader", note: str = "", supersedes: int | None = None) -> dict:
+    """Copy a reader's files into readings/<n>.* and write readings/<n>.json. A reading is never overwritten.
+    The doubts are checked first (every `where` a value of this reading, confidence and how from the rules);
+    collect refuses a reading whose doubts fail, so a doubt can never be dropped unseen later. A re-read by a
+    reader names the reading it supersedes: puzzle.json's `voting` then has the new one in its place."""
     rd = puzzle / "readings"
     rd.mkdir(exist_ok=True)
     if (rd / f"{n}.xd").exists():
@@ -102,16 +108,34 @@ def collect(puzzle: Path, task: Path, n: int, model: str, tokens: int | None, se
     if not (task / "out.xd").exists():
         raise FileNotFoundError(f"{task / 'out.xd'}: the reader wrote no transcription")
     info = json.loads((task / ".task.json").read_text(encoding="utf-8"))
-    (rd / f"{n}.xd").write_text((task / "out.xd").read_text(encoding="utf-8"), encoding="utf-8", newline="\n")
+    xd = (task / "out.xd").read_text(encoding="utf-8")
     doubts = task / "doubts.tsv"
-    (rd / f"{n}.doubts.tsv").write_text(doubts.read_text(encoding="utf-8") if doubts.exists() else "\t".join(F.DOUBT_COLUMNS) + "\n",
-                                        encoding="utf-8")
+    dtext = doubts.read_text(encoding="utf-8") if doubts.exists() else "\t".join(F.DOUBT_COLUMNS) + "\n"
+    (task / "work").mkdir(exist_ok=True)
+    probe = task / "work" / ".doubts-check.tsv"
+    probe.write_text(dtext, encoding="utf-8")
+    bad = F.doubt_problems(F.parse_xd(xd), F.read_doubts(probe))
+    probe.unlink()
+    if bad:
+        raise BadDoubts(f"{doubts}: " + "; ".join(bad))
+    if supersedes is not None and role != "reader":
+        raise ValueError("only a reader's reading supersedes another")
+    (rd / f"{n}.xd").write_text(xd, encoding="utf-8", newline="\n")
+    (rd / f"{n}.doubts.tsv").write_text(dtext, encoding="utf-8", newline="\n")
     notes = (task / "notes.md").read_text(encoding="utf-8") if (task / "notes.md").exists() else ""
     meta = {"reading": n, "role": role, "model": model, "rules": info["rules"], "pages": info["pages"],
             "tokens": tokens, "seconds": seconds, "made": F.now(), "tool": F.TOOL,
-            "xd": F.text_sha(rd / f"{n}.xd"), "notes": notes, **({"note": note} if note else {})}
+            "xd": F.text_sha(rd / f"{n}.xd"), "doubts": F.text_sha(rd / f"{n}.doubts.tsv"), "notes": notes,
+            **({"supersedes": supersedes} if supersedes is not None else {}), **({"note": note} if note else {})}
     F.save(puzzle, f"readings/{n}.json", meta)
     p = F.load(puzzle, "puzzle.json")
+    if supersedes is not None:
+        old = F.voting(puzzle)
+        if supersedes not in old:
+            raise ValueError(f"reading {supersedes} does not vote (the voting pair is {old})")
+        p["voting"] = [n if k == supersedes else k for k in old]
+        F.save(puzzle, "puzzle.json", p)
     voting = [k for k in F.readings(puzzle) if (F.load(puzzle, f"readings/{k}.json") or {}).get("role") == "reader"]
-    F.log(puzzle, "read", f"reading {n} by {model} ({role})", state="read" if len(voting) >= 2 and p["state"] == "located" else None)
+    F.log(puzzle, "read", f"reading {n} by {model} ({role})" + (f", in place of reading {supersedes}" if supersedes is not None else ""),
+          state="read" if len(voting) >= 2 and p["state"] == "located" else None)
     return meta

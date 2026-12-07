@@ -821,15 +821,23 @@ def cmd_puzzle(a) -> None:
     for d in map(Path, a.folders):
         records = Path(a.records) if a.records else d.resolve().parents[1] / "pipeline" / "ia"
         if a.step == "locate":
+            was = F.load(d, "puzzle.json")
+            if was is not None and not a.force:
+                raise SystemExit(f"{d}: puzzle.json exists (state {was.get('state')}); locate --force replaces it, keeping its log")
             p = locate.from_packet(Path(a.packet), a.pid or d.name, a.pub, records, store, a.batch or "")
             d.mkdir(parents=True, exist_ok=True)
+            if was is not None:
+                p["log"] = (was.get("log") or []) + [{"at": F.now(), "step": "locate", "tool": F.TOOL,
+                    "says": f"--force: replaced puzzle.json (it was {was.get('state')}"
+                            + (f", decision {was['decision'].get('decision')}" if isinstance(was.get("decision"), dict) else "")
+                            + f", {len(was.get('pages') or [])} pages)"}] + p.get("log", [])
             F.save(d, "puzzle.json", p)
             print(f"{d}: located, {len(p['pages'])} pages")
         elif a.step == "read":
             info = read.prepare(d, Path(a.task), cache)
             print(f"{a.task}: {len(info['pages'])} pages, rules {info['rules']}")
         elif a.step == "collect":
-            m = read.collect(d, Path(a.task), a.reading, a.model, a.tokens, a.seconds, a.role)
+            m = read.collect(d, Path(a.task), a.reading, a.model, a.tokens, a.seconds, a.role, supersedes=a.supersedes)
             print(f"{d}: reading {m['reading']} by {m['model']}")
         elif a.step == "compare":
             c = compare.run(d)["counts"]
@@ -1101,6 +1109,8 @@ def main(argv=None) -> None:
     q.add_argument("--tokens", type=int, help="collect: tokens the agent used")
     q.add_argument("--seconds", type=float, help="collect: the agent's wall-clock seconds")
     q.add_argument("--collect", action="store_true", help="adjudicate: read the adjudicator's answers.tsv")
+    q.add_argument("--supersedes", type=int, help="collect: a re-read takes this voting reading's place")
+    q.add_argument("--force", action="store_true", help="locate: replace an existing puzzle.json (its log is kept)")
     q.add_argument("--records", help="the publication's pipeline/ia stage records (default: <folder>/../../pipeline/ia)")
     q.add_argument("--store", help="xword-ocr's artifact store (default ~/Projects/xword-ocr/.cache/artifacts)")
     q.add_argument("--cache", help="the page images, <scan>/leafNNNN.jpg (default ~/Projects/xword-ocr/.cache/ia)")

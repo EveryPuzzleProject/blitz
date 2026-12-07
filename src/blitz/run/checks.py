@@ -14,7 +14,7 @@ from pathlib import Path
 from . import folder as F
 from ..check import slots
 
-VERSION = "checks/1"
+VERSION = "checks/2"
 _NUM_IN = re.compile(r"(?<![\d,.$/:-])(\d{1,3})(?:\.|\s+)\s*[A-Z\"'][a-z]")
 
 
@@ -118,12 +118,20 @@ def run_checks(x: dict) -> list[dict]:
 
 def run(puzzle: Path) -> dict:
     m = merge(puzzle)
-    res = run_checks(m)
-    each = {}
+    each, fit = {}, []
     for n in m["readings"]:
         x = F.parse_xd((puzzle / "readings" / f"{n}.xd").read_text(encoding="utf-8"))
         each[str(n)] = [c for c in run_checks(x) if c["ok"] is False]
+        fit += [f"reading {n}: {c['says']}" for c in each[str(n)] if c["code"] == "answers-fit"]
+    # merge() gives every answer its slot's letters, so answers-fit on the merge cannot fail: it is taken on
+    # each reading instead, where a reader's answers that are not its own grid's letters show a slip
+    res = [c for c in run_checks(m) if c["code"] != "answers-fit"]
+    skipped = not any(ch.isalpha() for ch in "".join(m["grid"]))
+    res.append({"code": "answers-fit", "ok": None if skipped else not fit,
+                "says": "skipped: no printed solution" if skipped else
+                "each reading's answers are its own grid's letters" if not fit else "; ".join(fit)})
     out = {"format": "checks/1", "tool": F.TOOL, "version": VERSION, "made": F.now(),
+           "inputs": F.inputs(puzzle, [f"readings/{n}.xd" for n in m["readings"]] + ["compare.json"]),
            "of": f"the merge of readings {m['readings'][0]} and {m['readings'][1]} with the calls"
                  + (f" ({len(m['unsettled'])} differences unsettled: reading {m['readings'][0]}'s value stands in)" if m["unsettled"] else ""),
            "passed": sum(1 for c in res if c["ok"] is True), "failed": sum(1 for c in res if c["ok"] is False),

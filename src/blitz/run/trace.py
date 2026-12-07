@@ -28,7 +28,7 @@ from pathlib import Path
 from . import folder as F
 from .locate import best_grid, extract_record, grids_of
 
-VERSION = "trace/1 (the B§4c aligner: split gutter lines, context tie-break; high 0.85, low 0.60, margin 0.05)"
+VERSION = "trace/2 (the B§4c aligner: split gutter lines, context tie-break; high 0.85, low 0.60, margin 0.05; squares tight only on an exact black pattern)"
 HIGH, LOW, MARGIN = 0.85, 0.60, 0.05
 
 
@@ -297,16 +297,22 @@ def trace_squares(p: dict, grid: list[str], records: Path, store: Path) -> dict:
         ex, ver = extract_record(records, store, pg["scan"], pg["leaf"])
         g, s = best_grid(grids_of(ex), grid, kind) if ex else (None, 0.0)
         page = {"scan": pg["scan"], "leaf": pg["leaf"]}
-        if g and g.get("homography") and s >= 0.9:
-            out[role] = {"tightness": "tight", "page": page, "from": f"the grid finder (extract stage {ver}): {g['kind']} grid "
-                         f"{g['cols']}x{g['rows']}, black squares {s:.1%} as the readings have them"
+        off = round((1 - s) * rows * cols) if g else None  # squares black in one and not the other
+        if g and g.get("homography") and off == 0:
+            out[role] = {"tightness": "tight", "page": page, "black_mismatches": 0,
+                         "from": f"the grid finder (extract stage {ver}): {g['kind']} grid "
+                         f"{g['cols']}x{g['rows']}, every black square where the readings have one"
                          + (f" (rejected as a crossword: {g['why']})" if g["kind"] == "rejected" else ""), "cells": cell_boxes(g)}
         elif pg.get("area") and role == "solution":
-            out[role] = {"tightness": "loose", "page": page, "from": "the key finder's outline (puzzle.json pages[].area), divided evenly"
+            out[role] = {"tightness": "loose", "page": page, "black_mismatches": off,
+                         "from": "the key finder's outline (puzzle.json pages[].area), divided evenly"
+                         + (f"; the finder's {cols}x{rows} lattice has {off} square(s) black where the readings' are not, or not where they are" if off else "")
                          + ("" if ex else f"; {ver}"), "cells": even_boxes(pg["area"], rows, cols)}
         elif pg.get("area"):
-            out[role] = {"tightness": "loose", "page": page, "from": "the grid's area in puzzle.json, divided evenly"
-                         + (f"; no {kind} grid of {cols}x{rows} fitting the readings' black squares in {ver}" if ex else f"; {ver}"),
+            out[role] = {"tightness": "loose", "page": page, "black_mismatches": off,
+                         "from": "the grid's area in puzzle.json, divided evenly"
+                         + (f"; the finder's {cols}x{rows} lattice has {off} square(s) black where the readings' are not, or not where they are" if off
+                            else f"; no {kind} grid of {cols}x{rows} in {ver}" if ex else f"; {ver}"),
                          "cells": even_boxes(pg["area"], rows, cols)}
         else:
             out[role] = {"tightness": "page", "page": page, "why": f"no grid recorded on the page ({ver})"}
@@ -335,8 +341,7 @@ def loose_between(order: list[str], res: dict, i: str) -> dict | None:
 def run(puzzle: Path, records: Path, store: Path, legacy: Path) -> dict:
     t0 = time.perf_counter()
     p = F.load(puzzle, "puzzle.json")
-    cmp_ = F.load(puzzle, "compare.json") or {}
-    ns = cmp_.get("readings") or F.readings(puzzle)[:2]
+    ns = F.voting(puzzle)
     xs = {n: F.parse_xd((puzzle / "readings" / f"{n}.xd").read_text(encoding="utf-8")) for n in ns}
     pages, src = [], {}
     names = {}
@@ -392,6 +397,7 @@ def run(puzzle: Path, records: Path, store: Path, legacy: Path) -> dict:
     clue_ids = [f"clue:{k}" for k in order]
     count = lambda ids: {t: sum(1 for i in ids if res[i]["tightness"] == t) for t in ("tight", "loose", "page")}
     out = {"format": "trace/1", "tool": F.TOOL, "version": VERSION, "made": F.now(), "readings": ns,
+           "inputs": F.inputs(puzzle, [f"readings/{n}.xd" for n in ns]),
            "pages": src, "counts": {"clues": count(clue_ids), "headers": count([i for i in res if i.startswith("header:")]),
                                     "squares": {k: v["tightness"] for k, v in squares.items()}},
            "seconds": round(time.perf_counter() - t0, 2),

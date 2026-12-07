@@ -1173,6 +1173,10 @@ def check_puzzle_folder(d: Path) -> list[tuple[str, str]]:
                 out.append(("problem", f"readings/{n}.json: role {m.get('role')!r} is not reader or extra"))
             if m.get("xd") and m["xd"] != _text_sha(rd / f"{n}.xd"):
                 out.append(("problem", f"readings/{n}.xd: changed since it was collected (its hash is not readings/{n}.json's)"))
+            if m.get("doubts") and (rd / f"{n}.doubts.tsv").exists() and m["doubts"] != _text_sha(rd / f"{n}.doubts.tsv"):
+                out.append(("problem", f"readings/{n}.doubts.tsv: changed since it was collected (its hash is not readings/{n}.json's)"))
+            elif not m.get("doubts"):
+                out.append(("problem", f"readings/{n}.json: no doubts hash"))
         dt = rd / f"{n}.doubts.tsv"
         if dt.exists():
             head = dt.read_text(encoding="utf-8").split("\n", 1)[0].strip().split("\t")
@@ -1183,6 +1187,11 @@ def check_puzzle_folder(d: Path) -> list[tuple[str, str]]:
                 if ln.strip() and (len(cells) < 4 or cells[2].strip().lower() not in ("likely", "guess")
                                    or cells[3].strip().lower() not in ("sight", "context")):
                     out.append(("problem", f"readings/{n}.doubts.tsv line {i}: confidence or how is not one of likely/guess, sight/context"))
+        if dt.exists():
+            from .run import folder as RF
+            for x in RF.doubt_problems(RF.parse_xd((rd / f"{n}.xd").read_text(encoding="utf-8")), RF.read_doubts(dt)):
+                if "where" in x:
+                    out.append(("problem", f"readings/{n}.doubts.tsv {x}"))
         text = (rd / f"{n}.xd").read_text(encoding="utf-8")
         _rows([r for r in re.split(r"\n{3,}", text.replace("\r\n", "\n").strip())[1].split("\n") if r]
               if len(re.split(r"\n{3,}", text.strip())) > 1 else [], f"readings/{n}.xd grid", None, out)
@@ -1219,7 +1228,18 @@ def check_puzzle_folder(d: Path) -> list[tuple[str, str]]:
     decided = isinstance(p.get("decision"), dict)
     if p.get("state") in ("settled", "waiting", "held", "shipped") and decided and not (d / "transcription.xd").exists():
         out.append(("problem", "transcription.xd: missing, though decide has run"))
-    if (d / "transcription.xd").exists() and decided and p["decision"].get("transcription") != \
-            "sha256:" + hashlib.sha256((d / "transcription.xd").read_bytes()).hexdigest():
+    if (d / "transcription.xd").exists() and decided and p["decision"].get("transcription") != _text_sha(d / "transcription.xd"):
         out.append(("problem", "transcription.xd: changed since decide wrote it"))
+    for name, rec in (("compare.json", c), ("trace.json", t), ("checks.json", ch),
+                      ("puzzle.json decision", p.get("decision") if decided else None)):
+        if not isinstance(rec, dict):
+            continue
+        if not isinstance(rec.get("inputs"), dict):
+            out.append(("problem", f"{name}: records no inputs"))
+            continue
+        for fn, h in rec["inputs"].items():
+            if not (d / fn).exists():
+                out.append(("problem", f"{name}: its input {fn} is gone"))
+            elif _text_sha(d / fn) != h:
+                out.append(("problem", f"{name}: its input {fn} changed since it was made (re-run the step)"))
     return out
