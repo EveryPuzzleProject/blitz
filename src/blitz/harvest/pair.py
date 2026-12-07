@@ -168,7 +168,8 @@ def pair(rules: dict, repo: Path, issues: list[str], xword_ocr: Path, cache: Pat
     pinned = pins(rules) if use_pins else {}
     lo, hi = rules.get("key_pitch", DEFAULT_PITCH)
     # true: fit on every answer page in the window; "named": only on pages the puzzle points to (ruled keys the
-    # finder may split into pieces); false: keys only from the grid finder's answer grids
+    # finder may split into pieces); "window": on every page of every issue in the key window (keys OCR finds no
+    # sign of); false: keys only from the grid finder's answer grids
     pattern_fit = rules.get("pattern_fit", True)
     # the keys each window offers: answer grids, and pages to fit on
     work = []
@@ -196,11 +197,13 @@ def pair(rules: dict, repo: Path, issues: list[str], xword_ocr: Path, cache: Pat
                 named |= {(i, f"s{w['page']['s']}-L{lf:03d}") for lf in ptr["leaves"]}
         w["named"] = named
         fit_pages = set(named) if pattern_fit else set()
-        for wi in (w["win"] if pattern_fit is True else []):
+        for wi in (w["win"] if pattern_fit in (True, "window") else []):
             for p in pagess[wi]["pages"]:
                 if p["s"] != 0:
                     continue
-                if any(a["page"] == p["id"] for a in counts[wi]["answer_grids"]) or \
+                # "window": every page of every issue in the key window, whatever OCR read on it (keys printed
+                # with no lattice and no heading OCR can read: the Collegian's white-on-black classifieds keys)
+                if pattern_fit == "window" or any(a["page"] == p["id"] for a in counts[wi]["answer_grids"]) or \
                         any(ptr["kind"] == "answer-heading" for ptr in p["pointers"]):
                     fit_pages.add((wi, p["id"]))
         w["fit_pages"] = sorted(fit_pages)

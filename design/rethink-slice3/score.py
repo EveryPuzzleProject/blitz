@@ -464,6 +464,31 @@ def games(repo: Path, run: Path, issues: list[str]) -> dict:
     }
 
 
+def side_by_side(r: dict, first: dict, re: dict) -> None:
+    """A re-score beside the first score: the same dates, the same truth, one rule changed."""
+    f, n = first["counts"], r["counts"]
+    pct = lambda a, b: f"{a} of {b} ({100 * a / b:.1f}%)" if b else "n/a"
+    mins = lambda sec: f"{sec / 60:.0f} min" if sec else ""
+    r["tables"].insert(0, {
+        "title": "The first score and the re-score",
+        "note": f"One change between them: {re.get('change', '')}. The same 100 dates, the same truth, pairing blind "
+                f"(--no-pins); no other rule, threshold, era rule or tie-break changed. The first score was {first.get('made', '')[:10]}.",
+        "columns": ["measure", "first score", "re-score", "old matcher"],
+        "rows": [["keys paired right", pct(f["key_new"], f["key_truth"]), pct(n["key_new"], n["key_truth"]), pct(n["key_old"], n["key_truth"])],
+                 ["readers choose (the right key among them)", f["key_new_choose"], n["key_new_choose"], ""],
+                 ["false pairings on no-key dates", pct(f["nokey_new_false"], f["nokey"]), pct(n["nokey_new_false"], n["nokey"]),
+                  pct(n["nokey_old_false"], n["nokey"])],
+                 ["crossword pages found", pct(f["found_new"], f["found_truth"]), pct(n["found_new"], n["found_truth"]), ""],
+                 ["pairing wall clock", re.get("first_pair", ""), mins(re.get("pair_seconds")), ""],
+                 ["whole-page key fits", re.get("first_fits", ""), re.get("fits", ""), ""],
+                 ["model tokens for pairing", 0, 0, ""]]})
+    verdict = "still fewer than" if n["key_new"] < n["key_old"] else "at least as many as"
+    r["summary"] = (f"Re-score ({re.get('change', '')}): keys paired right {n['key_new']} (first score {f['key_new']}), "
+                    f"{verdict} the old matcher's {n['key_old']}; false pairings {n['nokey_new_false']} (first {f['nokey_new_false']}). "
+                    + r["summary"])
+    r["scope"] += f"; re-score of {first.get('made', '')[:10]}'s with {re.get('change', '')}"
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("pub", choices=["collegian", "games"])
@@ -472,10 +497,15 @@ def main():
     ap.add_argument("--run", required=True)
     ap.add_argument("--dates", default=str(HERE / "collegian-dates.tsv"))
     ap.add_argument("--issues-file")
+    ap.add_argument("--first", help="collegian: the first score's results.json, shown beside this one (a re-score)")
+    ap.add_argument("--rescore", help="collegian: what changed for the re-score, and its pairing's wall clock, as JSON "
+                                      '{"change": ..., "pair_seconds": ..., "fits": ..., "first_pair": ...}')
     a = ap.parse_args()
     repo, run = Path(a.repo), Path(a.run)
     if a.pub == "collegian":
         r = collegian(repo, run, Path(a.dates))
+        if a.first:
+            side_by_side(r, json.loads(Path(a.first).read_text(encoding="utf-8")), json.loads(a.rescore or "{}"))
     else:
         issues = [l.split("\t")[0] for l in Path(a.issues_file).read_text(encoding="utf-8").splitlines() if l[:4].isdigit()]
         r = games(repo, run, issues)

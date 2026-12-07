@@ -44,7 +44,9 @@ What holds for the publication as a rule (`src/blitz/harvest/rules.py`):
 - `pattern_fit` (optional, default true): where the key finder's pattern fit runs. true: every page in the window
   that holds an answer grid or an answers heading, and the pages the puzzle points to; `"named"`: only the pages the
   puzzle points to (GAMES: its keys are ruled grids the finder finds, but a big key it may split into pieces, and the
-  fit over every answer page of every issue in the window costs a few seconds a page and puzzle); false: never, keys
+  fit over every answer page of every issue in the window costs a few seconds a page and puzzle); `"window"`: every
+  main-scan page of every issue in the window, whatever OCR read there (the Collegian 1980-81: keys white on black
+  with no heading or pointer OCR reads; about 3.5 s a page and puzzle); false: never, keys
   only from the finder's answer grids.
 - `scope`: per kind, `{"in": bool, "why"}`; kinds are `crossword`, `cryptic`, `variety`, `diagramless`.
 - `pointers` (optional): extra pointer phrasings, `[{"kind", "pattern"}]`.

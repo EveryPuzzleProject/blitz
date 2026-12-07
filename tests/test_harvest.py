@@ -217,3 +217,40 @@ def test_count_data_withholds_the_harvest_until_marked(tmp_path: Path):
     V.add_mark(tmp_path, "1980-01-01", {"page": "s0-L001", "crosswords": 1, "by": "a"})
     d = V.count_data(tmp_path, "1980-01-01")
     assert d["harvest_shown"] and d["pages"][0]["harvest"][0]["pid"] == "p"
+
+
+def test_pattern_fit_window_fits_every_page_of_the_window(tmp_path: Path, monkeypatch):
+    """pattern_fit "window": the fit runs on every main-scan page of every issue in the key window, even where OCR
+    read no key heading or pointer; true runs it only on answer pages; the same puzzle, the same pages."""
+    (tmp_path / "rules").mkdir()
+    (tmp_path / "rules" / "issues.tsv").write_text("date\n1978-08-30\n1978-08-31\n", encoding="utf-8")
+    cells = ["..#..", ".....", "#...#", ".....", "..#.."]
+    for issue in ("1978-08-30", "1978-08-31"):
+        idir = tmp_path / "issues" / issue
+        idir.mkdir(parents=True)
+        pages = [{"id": f"s0-L00{n}", "s": 0, "scan": f"x{issue}", "leaf": n, "folio": n, "pointers": [], "blocks": [],
+                  "grids": [{"id": f"s0-L00{n}-g1", "box": [0, 0, 50, 50], "rows": 5, "cols": 5, "cells": cells,
+                             "filled": False}] if (issue, n) == ("1978-08-30", 1) else []} for n in (1, 2, 3)]
+        (idir / "pages.json").write_text(json.dumps({"scans": [{"n": 0, "scan": f"x{issue}"}], "pages": pages}), encoding="utf-8")
+        pz = [{"pid": "p1", "kind": "crossword", "in_scope": True, "grid": "s0-L001-g1", "page": "s0-L001", "title": "",
+               "size": "5x5"}] if issue == "1978-08-30" else []
+        (idir / "count.json").write_text(json.dumps({"puzzles": pz, "answer_grids": []}), encoding="utf-8")
+    (tmp_path / "rules" / "harvest.json").write_text("{}", encoding="utf-8")
+    seen = {}
+
+    def fake_fits(jobs, *a):
+        seen["jobs"] = sorted(j["id"] for j in jobs)
+        return {}
+    monkeypatch.setattr(PR, "run_fits", fake_fits)
+    for mode, want in ((True, []), ("window", ["p1@1978-08-30/s0-L002", "p1@1978-08-30/s0-L003",
+                                                 "p1@1978-08-31/s0-L001", "p1@1978-08-31/s0-L002", "p1@1978-08-31/s0-L003"])):
+        seen.clear()
+        for f in (tmp_path / "issues").glob("*/pairing.json"):
+            f.unlink()
+        rules = dict(RULES, _repo=str(tmp_path), issue_list="rules/issues.tsv", pattern_fit=mode)
+        assert R.check(rules) == []
+        out = PR.pair(rules, tmp_path, ["1978-08-30"], Path("."), Path("."))
+        assert out["1978-08-30"]["puzzles"][0]["decision"] == "none"
+        # the puzzle's own page is fitted too in "window" mode, but its own grid is never a candidate
+        got = [j for j in seen.get("jobs", []) if j != "p1@1978-08-30/s0-L001"] if want else seen["jobs"]
+        assert got == want

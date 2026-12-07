@@ -51,8 +51,8 @@ def check(r: dict) -> list[str]:
             re.compile(p["pattern"])
         except (re.error, KeyError) as e:
             out.append(f"pointer {p}: {e}")
-    if r.get("pattern_fit", True) not in (True, False, "named"):
-        out.append(f"pattern_fit is {r.get('pattern_fit')!r}: true, false or \"named\"")
+    if r.get("pattern_fit", True) not in (True, False, "named", "window"):
+        out.append(f"pattern_fit is {r.get('pattern_fit')!r}: true, false, \"named\" or \"window\"")
     return out
 
 
