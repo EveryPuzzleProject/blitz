@@ -9,7 +9,7 @@ published, nothing was written to the live database, and gxd was not touched.**
 
 | Stop condition | GAMES 1980-82 (20 issues) | Collegian (100 dates) | Met? |
 |---|---|---|---|
-| Under 95% of puzzles found (recall of what was printed) | **not measured**: waits for the owner's marks on the four count issues (1980-01, 1980-11, 1982-01, 1982-09) | 95 of 98 crossword pages (96.9%); old finder 47 | GAMES: not measured; Collegian: no |
+| Under 95% of puzzles found (recall of what was printed) | **28 of 33 (84.8%) as marked; 28 of 28 (100%)** with the 4 letter-grid variety pages left out (a scope difference: below) | 95 of 98 crossword pages (96.9%); old finder 47 | GAMES: **as marked, yes; as a finding failure, no** (every miss is a scope difference); Collegian: no |
 | Wrong clue page on more than 2% | 1 of 78 (1.3%) with the 2 truth corrections; **3 of 78 (3.8%) without them** | not measured (clues beside the grid) | **waits**: not met only if a person confirms the 2 corrections |
 | Fewer Collegian keys right than the old matcher | n/a | **58 vs 61** (+2 where the readers choose and the right key is offered); re-scored with `pattern_fit: "window"`: **58 vs 61** again | **yes** |
 
@@ -165,8 +165,7 @@ are confirmed the clue-page verdict waits.
 
 Re-scored after the review fixes (same-as checks, numbers-fit at 90%, run-once pairing):
 
-- **Recall:** not measured. The count page hides the harvest's finds on the four count issues until every page is
-  marked, so the marks are the owner's own; recall is computed from them once all four are marked.
+- **Recall:** 28 of 33 as marked, 28 of 28 without the scope differences (the next section).
 - **Agreement with the old run:** 118 of 119 found. The one miss, 1982-11 L114, is a 4x4 the old run held; the map
   calls it an advertisement.
 - **Clue pages:** 1 of 78 differ with the corrections, 3 of 78 without. The one left is 1982-11 L040 "On the
@@ -220,6 +219,57 @@ Changes the run needed:
   - GAMES keys are ruled grids the finder sees, so the fit now runs only on the page the puzzle points to (the
     "Answer Drawer, page N" quote). That still catches 25x25 keys the finder splits into pieces. GAMES solutions went
     from 48 to 65 of 71 right (in-sample: the setting was chosen after seeing the 48).
+
+### Recall from the owner's count (2026-12-07)
+
+The owner marked every page of the four count issues on the count page (374 pages, 33 crosswords; games
+`claude/games-count-marks`, `issues/<issue>/marks.jsonl`). The harvest's finds were hidden from him until each issue
+was fully marked. His rules, in his words, summarised:
+
+- Any letter-grid puzzle is 1: crossword, cryptic, diagramless, acrostic (and he would allow Right Angles). Scope
+  is filtered afterwards, so his count is wider than the harvest's scope on purpose.
+- Answer keys, and number or logic puzzles, are 0 even when they have a grid.
+- A crossword hidden by an insert is 0: a better copy of the page has none.
+- A 5x5 warm-up cryptic beside the full cryptic counts as its own puzzle (he re-marked those three pages 2).
+
+Recall compares each main-scan page's mark with the crossword-kind puzzles (crossword, cryptic, diagramless) the
+harvest counted there, a puzzle found on the other scan placed on its twin's page.
+
+| | GAMES, the four count issues |
+|---|---|
+| Recall as marked | **28 of 33 (84.8%)** |
+| Recall with the letter-grid variety pages left out | **28 of 28 (100%)** |
+| Pages marked more than counted (misses) | 4 pages, 5 puzzles, all `variety` in the map |
+| Pages counted more than marked | 1 (a crossword under an insert) |
+
+**Every miss is a scope difference, not a finding failure.** The map found each grid and called it `variety`;
+the harvest's scope has no kind for it, so the owner counts it and the harvest does not:
+
+- 1980-01 L029 "You're Invited to a Party": an acrostic-style cryptic (clue answers transfer to a lettered grid).
+- 1980-11 L068 Anagram Crossword: two grids (scrambled and solving), marked 2.
+- 1980-11 L069 and 1982-09 L061 "Double Cross": double-crostics.
+
+**The one page counted more than marked** is 1980-11 L064 "Complementary Copies", photographed with the GAMES
+subscription card over most of the grid. It is the same printed page as L066, which is counted. The map says so
+(`same_as`), but the check that L064's black squares repeat L066's failed (59 squares differ: the card hides
+them), so count kept it as its own puzzle with the doubt "repeat unchecked". The owner marked it 0 by his rule, so
+the page is out of the recall denominator; for the harvest it is a duplicate puzzle, not a miss.
+
+The stop condition is shown both ways on the results page rather than one chosen here: met as marked, not met
+with the scope differences left out. Each miss and the insert page are listed there with the map's kind, title and
+reason, and link to the page on the count sheet (`/review/count/?pub=games&issue=<issue>&page=<page>`, new).
+
+Still open when scored (the owner said to score):
+- **Outs and not-puzzles: 14 of 344 confirmed** (1980-01-01's); 330 on the other 19 issues are still doubts.
+- **Truth corrections: 0 of 2 confirmed**, so the clue-page verdict still waits: 1 of 78 (1.3%, not met) with
+  the corrections, 3 of 78 (3.8%, met) without.
+
+Next steps (not in this change):
+- **Finer kinds for letter-grid varieties.** To match the owner's count, the map would name acrostic, Right
+  Angles, anagram crossword and the like instead of `variety`, and the scope rules would then filter them. Recall
+  could then be scored against every letter-grid puzzle, with scope a separate step.
+- **An insert over a repeat.** A repeat whose check fails because something covers the grid is counted twice
+  (1980-11 L064). Count could keep it as a doubt tied to its `same_as`, not as a puzzle of its own.
 
 ## Cost per tier
 
