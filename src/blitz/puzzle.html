@@ -70,6 +70,8 @@ input[type=text] { font-weight: 400; cursor: text }
 .pair { border-left: 3px solid var(--rule); margin: 2px 0; padding-left: 2px }
 .pair .v.alt .k { color: var(--ink); font-weight: 500 }
 .v .tr { margin-left: 8px }
+.pages { display: flex; flex-wrap: wrap; gap: 14px }
+.pg { margin: 0; max-width: 450px } .pg figcaption { margin-bottom: 4px }
 .set { font: 600 .8rem var(--f-body); color: var(--muted); text-transform: uppercase; letter-spacing: .06em; margin: .8rem 0 .2rem }
 /* grid */
 table.g { border-collapse: collapse; margin: 4px 0; user-select: none }
@@ -408,6 +410,7 @@ function draw() {
     ${CHECK ? `<div class="card"><h2 style="margin-top:0">The grid against the printed solution</h2>
       <p class="small muted">Look for any square that differs. Click a square to open its call; “Wrong” there records it.</p>
       <div class="cols" style="margin-top:6px"><div>${gridHtml(t.grid)}</div><div id="solcrop" class="small muted">…</div></div></div>` : ''}
+    ${P.txText ? '' : pagesCard(p)}
     <div class="cols">
       <div class="card"><h2 style="margin-top:0">Headers</h2><div class="vals">${heads.map(row).join('')}</div>
         ${CHECK ? '' : `<h2>Grid <span class="small muted">${esc(t.grid.length ? t.grid[0].length + 'x' + t.grid.length : '')}</span>${badges('grid')}</h2>${gridHtml(t.grid)}`}
@@ -420,7 +423,34 @@ function draw() {
         ${groups.map(([g, ids]) => `<div class="set">${esc(g)}</div><div class="vals">${ids.map(id => alts[id] ? `<div class="pair">${row(id, true)}${alts[id].map(a => row(a, true)).join('')}</div>` : row(id)).join('')}</div>`).join('')}</div>
     </div>`;
   bind();
+  if (!P.txText) drawPages(p);
   if (CHECK) lazyCrops();
+}
+// A puzzle not read yet has no transcription to show, so the page shows its located pages as their scans
+// (CLAUDE.md: with no straightened image, show the scanned page): each with its role, the box the milestone
+// recorded for it outlined in red, and which milestone recorded it. Nothing is located here.
+const ROLE = {grid: 'grid', clues: 'clues', continuation: 'clues continued', solution: 'solution'};
+function pagesCard(p) {
+  const pages = p.pages || [];
+  return `<div class="card"><h2 style="margin-top:0">Not read yet: the pages as located</h2>
+    <p class="small muted">No transcription yet, so no values to check. These are the ${pages.length} page${pages.length === 1 ? '' : 's'} the puzzle was located on, each with the area its milestone recorded outlined in red; click a page for the full scan.</p>
+    <div class="pages">${pages.map((g, i) => `<figure class="pg"><figcaption><b>${esc(ROLE[g.role] || g.role)}${g.set ? ': ' + esc(g.set) : ''}</b> · leaf ${esc(g.leaf)}${g.folio ? ` (page ${esc(g.folio)})` : ''} <span class="mono small muted">${esc(g.scan)}</span>
+      <div class="small muted">${esc(g.area_from || 'no area recorded')}${g.how ? ' · ' + esc(g.how) : ''}</div></figcaption>
+      <a href="${esc(`${BASE}/scans/${g.scan}/leaf${String(g.leaf).padStart(4, '0')}.jpg`)}" target="_blank" rel="noopener" data-pg="${i}"><span class="small muted">…</span></a></figure>`).join('')}</div></div>`;
+}
+function drawPages(p) {
+  (p.pages || []).forEach((g, i) => {
+    const a = document.querySelector(`[data-pg="${i}"]`);
+    if (!a) return;
+    pageImage(g.scan, g.leaf).then(pg => {
+      const W = (pg.info && pg.info.width) || pg.im.naturalWidth / pg.k, H = (pg.info && pg.info.height) || pg.im.naturalHeight / pg.k;
+      const s = 440 / W, c = document.createElement('canvas');
+      c.className = 'crop'; c.width = 440; c.height = Math.round(H * s);
+      const x = c.getContext('2d'); x.drawImage(pg.im, 0, 0, c.width, c.height);
+      if (g.area) { x.strokeStyle = '#dc2828'; x.lineWidth = 3; x.strokeRect(g.area[0] * s, g.area[1] * s, (g.area[2] - g.area[0]) * s, (g.area[3] - g.area[1]) * s); }
+      a.innerHTML = ''; a.appendChild(c);
+    }).catch(() => { a.textContent = 'the page image is not here'; });
+  });
 }
 const logLine = l => `<li><span class="muted">${esc(l.at)} ${esc(l.step)}</span> ${esc(l.says)}</li>`;
 function bind() {

@@ -124,7 +124,10 @@ async function evidence(el, c) {
   const boxes = first.length ? first.flatMap(a => on(tr.values[a.id]).map(b => b.box)) : (page && page.area ? [page.area] : []);
   try {
     const pg = await leafImage(scan, leaf), imgs = el.querySelector(".imgs");
-    imgs.appendChild(draw(pg, [0, 0, pg.W, pg.H], boxes, 240));
+    // with nothing paired, the named leaf's scan is the evidence: drawn large, the full scan a click away
+    const whole = draw(pg, [0, 0, pg.W, pg.H], boxes, first.length ? 240 : 420), full = document.createElement("a");
+    full.href = `/files/scans/${encodeURIComponent(scan)}/leaf${String(leaf).padStart(4, "0")}.jpg`; full.target = "_blank"; full.rel = "noopener";
+    full.title = "the full scan"; full.appendChild(whole); imgs.appendChild(full);
     if (boxes.length) {
       const u = [Math.min(...boxes.map(b => b[0])), Math.min(...boxes.map(b => b[1])), Math.max(...boxes.map(b => b[2])), Math.max(...boxes.map(b => b[3]))];
       const m = 12, r = [Math.max(0, u[0] - m), Math.max(0, u[1] - m), Math.min(pg.W, u[2] + m), Math.min(pg.H, u[3] + m)];
