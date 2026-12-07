@@ -67,6 +67,11 @@ input[type=text] { font-weight: 400; cursor: text }
 .v .ans { font: 500 .8rem var(--f-mono); color: var(--muted); letter-spacing: .06em; margin-left: 6px }
 .v .crop { grid-column: 2; margin-top: 4px }
 .v .wr { grid-column: 2; display: flex; gap: 6px; align-items: center; margin-top: 4px }
+.pair { border-left: 3px solid var(--rule); margin: 2px 0; padding-left: 2px }
+.pair .v.alt .k { color: var(--ink); font-weight: 500 }
+.v .tr { margin-left: 8px }
+.pages { display: flex; flex-wrap: wrap; gap: 14px }
+.pg { margin: 0; max-width: 450px } .pg figcaption { margin-bottom: 4px }
 .set { font: 600 .8rem var(--f-body); color: var(--muted); text-transform: uppercase; letter-spacing: .06em; margin: .8rem 0 .2rem }
 /* grid */
 table.g { border-collapse: collapse; margin: 4px 0; user-select: none }
@@ -114,6 +119,7 @@ kbd { font: .8rem var(--f-mono); border: 1px solid var(--rule); border-radius: 3
 <body>
 <div class="wrap" id="main"><p class="muted">Loading…</p></div>
 <aside id="call" aria-label="The call on one value"></aside>
+<script src="xd.js"></script>
 <script>
 const SITE = window.BLITZ_SITE || null;                 // on the review site (config.js); absent on the local server
 const BASE = SITE ? SITE.filesBase.replace(/\/$/, '') + '/puzzles' : '/files';
@@ -155,25 +161,6 @@ async function get(path, kind = 'json') {
   const r = await fetch(`${BASE}/${path}`, {cache: 'no-store'});
   if (!r.ok) return null;
   return kind === 'json' ? r.json() : r.text();
-}
-// the reader form of xd (blitz run/folder.py parse_xd): headers, blank lines, grid, blank lines, clues, notes
-function parseXd(text) {
-  const lines = (text || '').replace(/\r\n/g, '\n').replace(/^﻿/, '').split('\n');
-  let i = 0; const headers = {};
-  while (i < lines.length && lines[i].trim()) { const k = lines[i].indexOf(':'); if (k > 0) headers[lines[i].slice(0, k).trim()] = lines[i].slice(k + 1).trim(); i++; }
-  while (i < lines.length && !lines[i].trim()) i++;
-  const CLUE = /^([AD])(\d+)\.\s+(.*?)(?:\s+~\s+(\S*))?\s*$/, ALT = /^([AD])(\d+)\s*\^\s*([A-Za-z][\w-]*):\s*(.*?)\s*$/;
-  const grid = [];
-  while (i < lines.length && lines[i].trim() && !CLUE.test(lines[i].trim()) && !ALT.test(lines[i].trim())) { grid.push(lines[i].trim()); i++; }
-  const clues = {}, order = [], notes = [];
-  for (const ln of lines.slice(i)) {
-    const s = ln.trim(); if (!s) continue;
-    let m = s.match(CLUE), a = s.match(ALT);
-    if (m) { const k = m[1] + m[2]; if (!(k in clues)) { clues[k] = {dir: m[1], num: +m[2], set: '', text: m[3].trim(), answer: m[4] || ''}; order.push(k); } }
-    else if (a) { const k = `${a[1]}${a[2]}^${a[3]}`; if (!(k in clues)) { clues[k] = {dir: a[1], num: +a[2], set: a[3], text: a[4].trim(), answer: ''}; order.push(k); } }
-    else notes.push(s);
-  }
-  return {headers, grid, clues, order, notes};
 }
 function valueIn(x, id) {
   if (!x) return null;
@@ -346,10 +333,18 @@ function valueIds() {   // the transcription's values, then any value only a rea
   for (const id of more) if (!ids.includes(id) && !id.startsWith('cell:')) ids.push(id);
   return ids;
 }
-function row(id) {
-  const v = valueIn(P.tx, id), c = id.startsWith('clue:') ? P.tx.clues[id.slice(5)] : null;
-  return `<div class="v${OPEN === id ? ' on' : ''}" tabindex="0" data-v="${esc(id)}"><span class="k">${esc(label(id).replace(/^.*\^/, '^'))}</span>
-    <span class="t">${v === null ? '<span class="muted">(not in the transcription)</span>' : esc(v)}${c?.answer ? `<span class="ans">${esc(c.answer)}</span>` : ''}${badges(id)}</span>
+// where the trace put a value, for the rows of a pair: its leaf and tightness, or "not traced" (trace.json only)
+function traceTag(id) {
+  const w = where(id);
+  if (!w) return `<span class="tight t-none tr">not traced</span>`;
+  const leaves = [...new Set((w.boxes.length ? w.boxes : w.pages || []).map(b => b.leaf))];
+  return `<span class="tight t-${esc(w.tightness)} tr">${leaves.length ? `leaf ${leaves.join(', ')} · ` : ''}${esc(w.tightness)}${w.boxes.length ? '' : ', no box'}</span>`;
+}
+function row(id, pair) {
+  const v = valueIn(P.tx, id), c = id.startsWith('clue:') ? P.tx.clues[id.slice(5)] : null, alt = c && c.set;
+  const k = alt && pair ? '↳ ' + c.set : label(id).replace(/^.*\^/, '^');
+  return `<div class="v${alt && pair ? ' alt' : ''}${OPEN === id ? ' on' : ''}" tabindex="0" data-v="${esc(id)}" id="v-${esc(id)}"><span class="k">${esc(k)}</span>
+    <span class="t">${v === null ? '<span class="muted">(not in the transcription)</span>' : esc(v)}${c?.answer ? `<span class="ans">${esc(c.answer)}</span>` : ''}${badges(id)}${pair ? traceTag(id) : ''}</span>
     ${CHECK ? `<div class="crop" data-crop="${esc(id)}"><span class="small muted">…</span></div>
       <div class="wr"><button data-wrong="${esc(id)}">Wrong</button><span class="wrbox" hidden><input type="text" placeholder="What is wrong (optional)" aria-label="What is wrong"> <button data-wrong-rec="${esc(id)}">Record wrong</button></span></div>` : ''}</div>`;
 }
@@ -359,8 +354,20 @@ function draw() {
   const ids = valueIds();
   const heads = ids.filter(i => i.startsWith('header:'));
   const clueIds = ids.filter(i => i.startsWith('clue:'));
+  // An alternate set (xd's "A1 ^Easier: ..." lines) goes on the row of the clue with the same number, so the
+  // pairing the transcription records shows at a glance; one with no such clue stays unpaired, as a doubt.
+  // Nothing is matched by text: the number in the transcription is the pairing. Whether each set has a clue
+  // for every slot, and whether every set the pages name is there, are checks (checks.json labels-match^<set>,
+  // sets-named): the page shows what they recorded.
+  const prim = new Set(clueIds.filter(id => !id.includes('^'))), alts = {}, orphans = [];
+  for (const id of clueIds) if (id.includes('^')) { const base = id.slice(0, id.indexOf('^')); if (prim.has(base)) (alts[base] ||= []).push(id); else orphans.push(id); }
+  const sets = [...new Set(clueIds.filter(id => id.includes('^')).map(id => id.slice(id.indexOf('^') + 1)))];
+  const setChecks = ((P.checks || {}).checks || []).filter(c => c.code.startsWith('labels-match^') || c.code === 'sets-named');
+  const pairDoubts = [
+    ...(orphans.length ? [`${orphans.length} clue${orphans.length === 1 ? '' : 's'} of another set with no matching numbered clue (shown below, unpaired): ${orphans.slice(0, 12).map(id => `<a href="#" data-open="${esc(id)}">${esc(label(id))}</a>`).join(', ')}`] : []),
+    ...setChecks.filter(c => c.ok === false).map(c => `check ${esc(c.code)} failed: ${esc(c.says)}`)];
   const groups = [];
-  for (const id of clueIds) {
+  for (const id of clueIds.filter(id => !id.includes('^') || orphans.includes(id))) {
     const c = t.clues[id.slice(5)] || (() => { const m = id.slice(5).match(/^([AD])\d+(?:\^(.+))?$/); return {dir: m[1], set: m[2] || ''}; })();
     const g = `${c.set ? c.set + ' ' : ''}${c.dir === 'A' ? 'Across' : 'Down'}`;
     (groups.find(x => x[0] === g) || groups[groups.push([g, []]) - 1])[1].push(id);
@@ -385,16 +392,48 @@ function draw() {
     ${CHECK ? `<div class="card"><h2 style="margin-top:0">The grid against the printed solution</h2>
       <p class="small muted">Look for any square that differs. Click a square to open its call; “Wrong” there records it.</p>
       <div class="cols" style="margin-top:6px"><div>${gridHtml(t.grid)}</div><div id="solcrop" class="small muted">…</div></div></div>` : ''}
+    ${P.txText ? '' : pagesCard(p)}
     <div class="cols">
       <div class="card"><h2 style="margin-top:0">Headers</h2><div class="vals">${heads.map(row).join('')}</div>
         ${CHECK ? '' : `<h2>Grid <span class="small muted">${esc(t.grid.length ? t.grid[0].length + 'x' + t.grid.length : '')}</span>${badges('grid')}</h2>${gridHtml(t.grid)}`}
         ${t.notes.length ? `<h2>Notes in the transcription</h2><ul class="small">${t.notes.map(n => `<li>${esc(n)}</li>`).join('')}</ul>` : ''}
         <h2>How it got here</h2><ul class="small calls">${(p.log || []).slice(-10).map(logLine).join('')}</ul>
         ${(p.log || []).length > 10 ? `<details class="small"><summary>The whole log (${p.log.length} lines)</summary><ul class="calls">${p.log.slice(0, -10).map(logLine).join('')}</ul></details>` : ''}</div>
-      <div class="card"><h2 style="margin-top:0">Clues</h2>${groups.map(([g, ids]) => `<div class="set">${esc(g)}</div><div class="vals">${ids.map(row).join('')}</div>`).join('')}</div>
+      <div class="card"><h2 style="margin-top:0">Clues</h2>
+        ${sets.length ? `<p class="small muted">Each ${sets.map(st => '^' + esc(st)).join(', ')} clue sits under the clue with its number, as the transcription pairs them; each shows the leaf the trace found it on.</p>` : ''}
+        ${setChecks.filter(c => c.ok !== false).map(c => `<p class="small muted">check ${esc(c.code)} ${c.ok ? 'passed' : 'skipped'}: ${esc(c.says)}</p>`).join('')}
+        ${pairDoubts.length ? `<ul class="why">${pairDoubts.map(w => `<li><span class="b b-doubt">doubt</span> ${w}</li>`).join('')}</ul>` : ''}
+        ${groups.map(([g, ids]) => `<div class="set">${esc(g)}</div><div class="vals">${ids.map(id => alts[id] ? `<div class="pair">${row(id, true)}${alts[id].map(a => row(a, true)).join('')}</div>` : row(id)).join('')}</div>`).join('')}</div>
     </div>`;
   bind();
+  if (!P.txText) drawPages(p);
   if (CHECK) lazyCrops();
+}
+// A puzzle not read yet has no transcription to show, so the page shows its located pages as their scans
+// (CLAUDE.md: with no straightened image, show the scanned page): each with its role, the box the milestone
+// recorded for it outlined in red, and which milestone recorded it. Nothing is located here.
+const ROLE = {grid: 'grid', clues: 'clues', continuation: 'clues continued', solution: 'solution'};
+function pagesCard(p) {
+  const pages = p.pages || [];
+  return `<div class="card"><h2 style="margin-top:0">Not read yet: the pages as located</h2>
+    <p class="small muted">No transcription yet, so no values to check. These are the ${pages.length} page${pages.length === 1 ? '' : 's'} the puzzle was located on, each with the area its milestone recorded outlined in red; click a page for the full scan.</p>
+    <div class="pages">${pages.map((g, i) => `<figure class="pg"><figcaption><b>${esc(ROLE[g.role] || g.role)}${g.set ? ': ' + esc(g.set) : ''}</b> · leaf ${esc(g.leaf)}${g.folio ? ` (page ${esc(g.folio)})` : ''} <span class="mono small muted">${esc(g.scan)}</span>
+      <div class="small muted">${esc(g.area_from || 'no area recorded')}${g.how ? ' · ' + esc(g.how) : ''}</div></figcaption>
+      <a href="${esc(`${BASE}/scans/${g.scan}/leaf${String(g.leaf).padStart(4, '0')}.jpg`)}" target="_blank" rel="noopener" data-pg="${i}"><span class="small muted">…</span></a></figure>`).join('')}</div></div>`;
+}
+function drawPages(p) {
+  (p.pages || []).forEach((g, i) => {
+    const a = document.querySelector(`[data-pg="${i}"]`);
+    if (!a) return;
+    pageImage(g.scan, g.leaf).then(pg => {
+      const W = (pg.info && pg.info.width) || pg.im.naturalWidth / pg.k, H = (pg.info && pg.info.height) || pg.im.naturalHeight / pg.k;
+      const s = 440 / W, c = document.createElement('canvas');
+      c.className = 'crop'; c.width = 440; c.height = Math.round(H * s);
+      const x = c.getContext('2d'); x.drawImage(pg.im, 0, 0, c.width, c.height);
+      if (g.area) { x.strokeStyle = '#dc2828'; x.lineWidth = 3; x.strokeRect(g.area[0] * s, g.area[1] * s, (g.area[2] - g.area[0]) * s, (g.area[3] - g.area[1]) * s); }
+      a.innerHTML = ''; a.appendChild(c);
+    }).catch(() => { a.textContent = 'the page image is not here'; });
+  });
 }
 const logLine = l => `<li><span class="muted">${esc(l.at)} ${esc(l.step)}</span> ${esc(l.says)}</li>`;
 function bind() {
@@ -610,7 +649,7 @@ async function start() {
     if (!PID) return showIndex();
     P = await load(PID);
     draw();
-    if (OPEN) openCall(OPEN);
+    if (OPEN) { openCall(OPEN); document.getElementById('v-' + OPEN)?.scrollIntoView({block: 'center'}); }
   } catch (e) { $('#main').innerHTML = `<p class="msg bad">${esc(e.message || e)}</p><p><a href="?">All puzzles</a></p>`; }
 }
 start();

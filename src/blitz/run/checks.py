@@ -15,7 +15,7 @@ from pathlib import Path
 from . import folder as F
 from ..check import slots
 
-VERSION = "checks/3"
+VERSION = "checks/4"  # 4: sets-named (each clue set the located pages name is in the transcription)
 _NUM_IN = re.compile(r"(?<![\d,.$/:-])(\d{1,3})(?:\.|\s+)\s*[A-Z\"'][a-z]")
 
 
@@ -153,6 +153,30 @@ def run_checks(x: dict) -> list[dict]:
     return out
 
 
+def _set_key(name: str) -> str:
+    """A set's name for matching: letters only, lower case, without a trailing "clues" ("Easier Clues" → easier)."""
+    k = re.sub(r"[^a-z]", "", name.lower())
+    return k[:-5] if k.endswith("clues") and len(k) > 5 else k
+
+
+def sets_named(pages: list[dict], sets: list[str]) -> dict:
+    """Each clue set the located pages name (puzzle.json pages' `set`) is in the transcription. One named set is
+    the main one, written as plain clue lines; every other must be an alternate set (^<name>) whose name
+    matches it ("Easier Clues" and ^Easier; "Puns and Anagrams" and ^Puns). Which set is main is not guessed
+    from its name ("Hard", "Regular"): any one named set may go unmatched, two may not."""
+    named = list(dict.fromkeys(p["set"] for p in pages if p.get("role") in ("clues", "continuation") and p.get("set")))
+    if len(named) < 2:
+        return {"code": "sets-named", "ok": None, "says": "skipped: the located pages name fewer than two clue sets"}
+    alts = [k for k in (_set_key(a) for a in sets if a) if k]
+    hit = lambda n: any(_set_key(n).startswith(a) or a.startswith(_set_key(n)) for a in alts) if _set_key(n) else False
+    unmatched = [n for n in named if not hit(n)]
+    ok = len(unmatched) <= 1
+    return {"code": "sets-named", "ok": ok,
+            "says": f"the pages name {', '.join(named)}; the transcription has "
+                    + (", ".join("^" + a for a in sets if a) or "no alternate set")
+                    + ("" if ok else f": no clues of {', '.join(unmatched)} beyond the main set")}
+
+
 def run(puzzle: Path) -> dict:
     m = merge(puzzle)
     each, fit = {}, []
@@ -167,8 +191,10 @@ def run(puzzle: Path) -> dict:
     res.append({"code": "answers-fit", "ok": None if skipped else not fit,
                 "says": "skipped: no printed solution" if skipped else
                 "each reading's answers are its own grid's letters" if not fit else "; ".join(fit)})
+    pages = (F.load(puzzle, "puzzle.json") or {}).get("pages") or []
+    res.append(sets_named(pages, list(dict.fromkeys(c["set"] for c in m["clues"].values()))))
     out = {"format": "checks/1", "tool": F.TOOL, "version": VERSION, "made": F.now(),
-           "inputs": F.inputs(puzzle, [f"readings/{n}.xd" for n in m["readings"]] + ["compare.json", "calls.jsonl"]),
+           "inputs": F.inputs(puzzle, [f"readings/{n}.xd" for n in m["readings"]] + ["compare.json", "calls.jsonl", F.PAGES]),
            "of": f"the merge of readings {m['readings'][0]} and {m['readings'][1]} with the calls"
                  + (f" ({len(m['unsettled'])} differences unsettled: reading {m['readings'][0]}'s value stands in)" if m["unsettled"] else ""),
            "passed": sum(1 for c in res if c["ok"] is True), "failed": sum(1 for c in res if c["ok"] is False),
