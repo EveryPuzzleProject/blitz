@@ -218,14 +218,21 @@ function facts(id) {
   const cs = P.calls.filter(c => c.value === id);
   if (cs.some(c => c.who?.kind === 'person' && c.choice !== 'wrong')) out.push(['call', 'call']);
   else if (cs.some(c => c.who?.kind === 'model' && c.settles)) out.push(['model', 'model call']);
-  const taken = new Set(P.calls.map(c => c.site?.id).filter(x => x != null));
-  if (P.site.some(r => r.value === id && !taken.has(r.id))) out.push(['site', 'on the site, not taken in']);
-  if (id.startsWith('clue:')) {
+  if (cs.some(c => c.who?.kind === 'agent' || c.who?.kind === 'local test')) out.push(['nobox', 'agent or test call: settles nothing']);
+  if (pendingRows().some(r => r.value === id)) out.push(['site', 'on the site, not taken in']);
+  if (id.startsWith('clue:') || id.startsWith('header:')) {
     const t = (P.trace?.values || {})[id];
     if (!t) out.push(['nobox', 'not traced']);
     else if (t.tightness !== 'tight') out.push(['nobox', t.tightness === 'page' ? 'page only' : 'loose box']);
   }
   return out;
+}
+// rows of the database not yet in calls.jsonl: a row is known by its source and id (blitz run/calls.py)
+const SOURCE = SITE ? 'supabase:' + new URL(SITE.supabaseUrl).hostname.split('.')[0] : 'local:';
+function pendingRows() {
+  const have = new Set(P.calls.filter(c => c.site && (SITE ? c.site.source === SOURCE : String(c.site.source || '').startsWith('local:')))
+                              .map(c => c.site.id));
+  return P.site.filter(r => !have.has(r.id));
 }
 const badges = id => facts(id).map(([k, t]) => `<span class="b b-${k}">${esc(t)}</span>`).join('');
 
@@ -315,17 +322,13 @@ async function showIndex() {
 
 // ---- the puzzle page ---------------------------------------------------------------------------------------
 let CHECK = params.get('check') === '1', OPEN = params.get('v');
-function numbering(grid) {   // the printed numbers, for drawing the grid (the labels-match check compared them)
-  const out = {}; let n = 0;
-  const blk = (r, c) => r < 0 || c < 0 || r >= grid.length || c >= grid[r].length || grid[r][c] === '#' || grid[r][c] === '_';
-  for (let r = 0; r < grid.length; r++) for (let c = 0; c < grid[r].length; c++) {
-    if (blk(r, c)) continue;
-    if ((blk(r, c - 1) && !blk(r, c + 1)) || (blk(r - 1, c) && !blk(r + 1, c))) out[`${r},${c}`] = ++n;
-  }
+function numbering() {   // the printed numbers as decide recorded them (decision.numbers); none drawn when not recorded
+  const out = {};
+  for (const [rc, n] of Object.entries(P.dec.numbers || {})) { const m = rc.match(/r(\d+)c(\d+)/); out[`${m[1] - 1},${m[2] - 1}`] = n; }
   return out;
 }
 function gridHtml(grid) {
-  const nums = numbering(grid), mk = {differ: 'var(--red)', wrong: 'var(--red)', guess: 'var(--amber)', doubt: 'var(--amber)',
+  const nums = numbering(), mk = {differ: 'var(--red)', wrong: 'var(--red)', guess: 'var(--amber)', doubt: 'var(--amber)',
     solved: 'var(--blue)', typed: 'var(--violet)', call: 'var(--green)', model: 'var(--green)', site: '#d4a400'};
   return `<div class="gwrap"><table class="g" role="grid">${grid.map((row, r) => `<tr>${[...row].map((ch, c) => {
     const id = `cell:r${r + 1}c${c + 1}`, f = facts(id).filter(x => x[0] !== 'nobox');
@@ -363,8 +366,7 @@ function draw() {
   }
   const why = [...(d.held || []).map(x => 'held: ' + x), ...(d.waits || [])];
   const ch = P.checks || {};
-  const taken = new Set(P.calls.map(c => c.site?.id).filter(x => x != null));
-  const pending = P.site.filter(r => !taken.has(r.id));
+  const pending = pendingRows();
   $('#main').innerHTML = `
     <div class="top"><a href="?">All puzzles</a><span class="mono">${esc(P.pid)}</span><span>${esc(p.publication)} · ${esc(p.issue)}</span>
       <span>${(p.pages || []).map(g => `${esc(g.role)}: leaf ${g.leaf}`).join(' · ')}</span></div>
@@ -374,7 +376,8 @@ function draw() {
       <span class="muted small">decide ${esc(d.version || '')} · checks ${ch.passed ?? '?'} passed, ${ch.failed ?? '?'} failed${ch.skipped ? `, ${ch.skipped} skipped` : ''} · ${(P.cmp?.counts?.agreed ?? '?')} of ${(P.cmp?.counts?.values ?? '?')} values agreed</span>
       <span style="flex:1"></span>
       <button id="mode" aria-pressed="${CHECK}">Check mode</button></div>
-    ${why.length ? `<ul class="why">${why.map(w => `<li>${esc(w)}${linkFor(w)}</li>`).join('')}</ul>` : ''}
+    ${why.length ? `<ul class="why">${why.map(w => `<li>${esc(w)}</li>`).join('')}</ul>` : ''}
+    ${(d.waits_on || []).length ? `<p class="small">Open the call on: ${d.waits_on.slice(0, 24).map(x => `<a href="#" data-open="${esc(x.value)}" title="${esc(x.why)}">${esc(label(x.value))}</a>`).join(', ')}</p>` : ''}
     ${pending.length ? `<p class="note">${pending.length} call${pending.length === 1 ? '' : 's'} recorded on ${esc(DB.where)} and not yet taken into calls.jsonl: ${pending.map(r => `<a href="#" data-open="${esc(r.value)}">${esc(label(r.value))}</a> (${esc(r.choice)}, ${esc(r.who || 'a helper')})`).join(', ')}. The puzzle is remade when they are taken in.</p>` : ''}
     <p class="legend small muted">${['differ readings differ', 'guess a reader guessed', 'doubt a reader doubted', 'solved solved, not read', 'typed typed by hand', 'call a call', 'site on the site, not taken in', 'nobox no tight box']
       .map(x => { const [k, ...r] = x.split(' '); return `<span class="b b-${k}">${r.join(' ')}</span>`; }).join(' ')} · click any value to open its call</p>
@@ -385,18 +388,14 @@ function draw() {
       <div class="card"><h2 style="margin-top:0">Headers</h2><div class="vals">${heads.map(row).join('')}</div>
         ${CHECK ? '' : `<h2>Grid <span class="small muted">${esc(t.grid.length ? t.grid[0].length + 'x' + t.grid.length : '')}</span>${badges('grid')}</h2>${gridHtml(t.grid)}`}
         ${t.notes.length ? `<h2>Notes in the transcription</h2><ul class="small">${t.notes.map(n => `<li>${esc(n)}</li>`).join('')}</ul>` : ''}
-        <h2>How it got here</h2><ul class="small calls">${(p.log || []).slice(-10).map(l => `<li><span class="muted">${esc(l.at)} ${esc(l.step)}</span> ${esc(l.says)}</li>`).join('')}</ul></div>
+        <h2>How it got here</h2><ul class="small calls">${(p.log || []).slice(-10).map(logLine).join('')}</ul>
+        ${(p.log || []).length > 10 ? `<details class="small"><summary>The whole log (${p.log.length} lines)</summary><ul class="calls">${p.log.slice(0, -10).map(logLine).join('')}</ul></details>` : ''}</div>
       <div class="card"><h2 style="margin-top:0">Clues</h2>${groups.map(([g, ids]) => `<div class="set">${esc(g)}</div><div class="vals">${ids.map(row).join('')}</div>`).join('')}</div>
     </div>`;
   bind();
   if (CHECK) lazyCrops();
 }
-function linkFor(w) {   // a reason that names a value: a link to its call
-  const m = w.match(/^((?:clue|header|cell):[^\s:]+|grid):/) || w.match(/^(?:check \S+: )?.*?no box on the page for \d+ clue\(s\): (.+)$/);
-  if (!m) return '';
-  const ids = w.includes('no box') ? m[1].split(', ').map(x => 'clue:' + x) : [m[1]];
-  return ' ' + ids.slice(0, 6).map(i => `<a href="#" data-open="${esc(i)}">open the call${ids.length > 1 ? ' on ' + esc(label(i)) : ''}</a>`).join(' ');
-}
+const logLine = l => `<li><span class="muted">${esc(l.at)} ${esc(l.step)}</span> ${esc(l.says)}</li>`;
 function bind() {
   document.querySelectorAll('[data-v]').forEach(e => {
     e.addEventListener('click', ev => { if (ev.target.closest('button, input')) return; openCall(e.dataset.v); });
@@ -455,7 +454,7 @@ async function record(id, call) {
   const tightness = id.startsWith('cell:') ? ((w.cells || []).find(c => c.g === 'solution')?.tightness || 'not traced') : (w ? w.tightness : 'not traced');
   const row = {pid: P.pid, value: id, choice: call.choice, reading: call.reading ?? null, typed: call.typed || null,
                correction: call.correction || null, note: (call.note || '').slice(0, 500), who: name().slice(0, 40),
-               shown: {chosen: call.reading != null ? valueIn(P.readings[call.reading], id) : null, tightness,
+               shown: {value: valueIn(P.tx, id), chosen: call.reading != null ? valueIn(P.readings[call.reading], id) : null, tightness,
                        transcription: P.dec.transcription || null}};
   const r = await DB.insert(row);
   P.site = await DB.rows(P.pid).catch(() => P.site.concat([r]));
@@ -469,8 +468,8 @@ async function openCall(id) {
   const el = $('#call'), [a, b] = P.voting, d = (P.cmp?.differ || []).find(x => x.id === id);
   const va = valueIn(P.readings[a], id), vb = valueIn(P.readings[b], id), cur = valueIn(P.tx, id);
   const w = where(id), dbts = (P.dec.doubts || []).filter(x => x.value === id);
-  const calls = P.calls.filter(c => c.value === id), taken = new Set(P.calls.map(c => c.site?.id).filter(x => x != null));
-  const pend = P.site.filter(r => r.value === id && !taken.has(r.id));
+  const calls = P.calls.filter(c => c.value === id);
+  const pend = pendingRows().filter(r => r.value === id);
   const same = va === vb;
   const model = n => (P.meta[n] || {}).model || '';
   const isCell = id.startsWith('cell:'), isGrid = id === 'grid';
@@ -492,14 +491,14 @@ async function openCall(id) {
     <div class="bar small" style="margin:.4rem 0"><span class="muted" id="pvwhere"></span><span style="flex:1"></span><button id="zout" aria-label="Zoom out">−</button><button id="zin" aria-label="Zoom in">+</button><button id="zfit">Fit</button></div>
     <div class="pv" id="pv"><span class="small muted" style="padding:8px;display:block;color:#fff">loading the page…</span></div>
     ${calls.length || pend.length ? `<h2>Calls on this value</h2><ul class="calls">${calls.map(c => `<li><b>${esc(c.choice)}</b>${c.picked_reading != null ? ' ' + c.picked_reading : ''}${c.chosen != null ? ` “${esc(c.chosen)}”` : ''}${c.correction ? `, correction “${esc(c.correction)}”` : ''}
-        by ${esc(c.who?.kind === 'model' ? 'the model ' + (c.who.model || '') : (c.who?.name || 'a person'))}, ${esc(c.at)}${c.settles ? '' : ` <span class="b b-wrong">${esc(c.waits || 'settles nothing')}</span>`}${c.why ? `<br><span class="muted">${esc(c.why)}</span>` : ''}</li>`).join('')}
+        by ${esc(c.who?.kind === 'model' ? 'the model ' + (c.who.model || '') : (c.who?.name || 'a person') + (c.who?.kind && c.who.kind !== 'person' ? ` (${c.who.kind})` : ''))}, ${esc(c.at)}${c.settles ? '' : ` <span class="b b-wrong">${esc(c.waits || 'settles nothing')}</span>`}${c.why ? `<br><span class="muted">${esc(c.why)}</span>` : ''}</li>`).join('')}
       ${pend.map(r => `<li><span class="b b-site">on the site</span> <b>${esc(r.choice)}</b>${r.reading != null ? ' ' + r.reading : ''}${r.typed ? ` “${esc(r.typed)}”` : ''}${r.correction ? `, correction “${esc(r.correction)}”` : ''} by ${esc(r.who || 'a helper')}, ${esc(r.at)}: not yet taken into calls.jsonl${r.note ? `<br><span class="muted">${esc(r.note)}</span>` : ''}</li>`).join('')}</ul>` : ''}
     <h2>Make the call</h2>
     <div class="acts">
       <div class="row"><label for="who">Your name</label><input type="text" id="who" value="${esc(name())}" placeholder="shown with your call" style="min-width:12em;flex:0"></div>
       <div class="row">${same ? `<button data-pick="${a}">Both readings: “${esc(va ?? 'not written')}”</button>`
         : `<button data-pick="${a}">Reading A: “${esc(va ?? 'not written')}”</button><button data-pick="${b}">Reading B: “${esc(vb ?? 'not written')}”</button>`}</div>
-      ${isGrid ? '' : `<div class="row"><button id="typedbtn">Typed…</button><button id="cannot">Cannot tell</button><button id="misbtn">Misprint…</button><button id="wrongbtn">Wrong…</button></div>
+      ${isGrid ? '' : `<div class="row"><button id="typedbtn">Typed…</button><button id="cannot"${isCell ? ' title="the square becomes ? and the puzzle keeps waiting on it (squares-known)"' : ''}>Cannot tell${isCell ? ' (stays ?, keeps waiting)' : ''}</button><button id="misbtn">Misprint…</button><button id="wrongbtn">Wrong…</button></div>
       <div class="row" id="typedrow" hidden><label>What the page says</label><input type="text" id="typed" value="${esc(cur ?? '')}"><button id="typedrec">Record as typed by hand</button></div>
       <div class="row" id="misrow" hidden><label>As printed</label><input type="text" id="misprinted" value="${esc(cur ?? '')}" title="the value as printed: kept in the transcription"><label>Proposed correction</label><input type="text" id="miscorr" placeholder="what was meant"><button id="misrec">Record misprint</button></div>`}
       <div class="row" id="wrongrow" ${isGrid ? '' : 'hidden'}><label>What is wrong</label><input type="text" id="wrongnote" placeholder="optional"><button id="wrongrec">Record wrong</button></div>
@@ -563,13 +562,8 @@ async function openCall(id) {
     if (ids.length) openCall(ids[(i + 1) % ids.length]);
   });
 }
-function waitingIds() {   // the values decide said the puzzle waits on, in the transcription's order
-  const d = P.dec, out = [...(d.unsettled || []), ...(d.marked_wrong || [])];
-  for (const w of d.waits || []) {
-    const m = w.match(/^((?:clue|header|cell):\S+?|grid):/); if (m) out.push(m[1]);
-    const nb = w.match(/no box on the page for \d+ clue\(s\): (.+)$/); if (nb) out.push(...nb[1].split(', ').map(x => 'clue:' + x));
-  }
-  return [...new Set(out)];
+function waitingIds() {   // the values decide recorded the puzzle waits on (decision.waits_on)
+  return [...new Set((P.dec.waits_on || []).map(x => x.value))];
 }
 function closeCall() {
   $('#call').classList.remove('open'); OPEN = null; setUrl();

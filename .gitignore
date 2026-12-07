@@ -16,3 +16,6 @@ __pycache__/
 
 # The rethink slice 2 screenshots (GAMES pages, OK in public blitz)
 !design/rethink-slice2/*.jpg
+
+# a machine's own preview servers (blitz puzzle serve: see design/rethink-slice2.md)
+.claude/launch.json

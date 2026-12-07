@@ -13,7 +13,13 @@ A person's choices (the call page's buttons):
 
 The site records a call as a row of its `calls` table (site/schema-9-calls.sql); `take_in` appends each row not
 yet taken to its puzzle's calls.jsonl with who and when, and the puzzle is then remade (`blitz puzzle decide`).
-On the local server (`blitz puzzle serve`) the same rows go to a local file standing in for the table.
+A row is known by its source and id (`site: {source, id}`): the live table (`supabase:<project ref>`) and a local
+file (`local:<file name>`) both count ids from 1.
+
+On the local server (`blitz puzzle serve`) the same rows go to a local file standing in for the table. Those rows
+are tests, not a person's word: take_in refuses them unless told `local_ok`, and then records them as
+`kind: "local test"`, or as `kind: "agent"` when an agent made them (`agent`). Only a person's call stands
+(`standing`): a local test's or an agent's is kept in calls.jsonl and shown, and settles nothing.
 """
 from __future__ import annotations
 
@@ -62,13 +68,34 @@ def value_of(c: dict):
 
 # ---- taking in the site's rows ------------------------------------------------------------------------------
 
+def _slot_clues(puzzle: Path) -> set[str]:
+    """`clue:` ids whose slot is in the merged grid: a clue both readers missed can still be called (typed)."""
+    from ..check import slots
+    from .checks import merge
+    try:
+        g = merge(puzzle)["grid"]
+    except Exception:
+        return set()
+    if not g or len({len(r) for r in g}) != 1:
+        return set()
+    return {f"clue:{d}{n}" for d, n in slots(g)}
+
+
+def _transcribed(puzzle: Path) -> dict:
+    from .compare import values
+    t = Path(puzzle) / "transcription.xd"
+    return values(F.parse_xd(t.read_text(encoding="utf-8"))) if t.exists() else {}
+
+
 def _values(puzzle: Path) -> dict[int, dict]:
     from .compare import values
     return {n: values(F.parse_xd((puzzle / "readings" / f"{n}.xd").read_text(encoding="utf-8"))) for n in F.voting(puzzle)}
 
 
-def to_line(puzzle: Path, row: dict, taken_at: str) -> tuple[dict | None, str]:
-    """(the calls.jsonl line for a site row, '') or (None, why it is refused)."""
+def to_line(puzzle: Path, row: dict, taken_at: str, source: str = "", kind: str = "person",
+            agent: str = "") -> tuple[dict | None, str]:
+    """(the calls.jsonl line for a site row, '') or (None, why it is refused). Every row must say which value of
+    the transcription the page showed (`shown.value`); a row made on another version of it is refused."""
     vid, ch = str(row.get("value") or ""), row.get("choice")
     if not VALUE_ID.fullmatch(vid):
         return None, f"value {vid!r} is not a value id"
@@ -78,8 +105,18 @@ def to_line(puzzle: Path, row: dict, taken_at: str) -> tuple[dict | None, str]:
     a, b = F.voting(puzzle)
     if vid == "grid" and ch not in ("reading", "wrong"):
         return None, "the grid's shape takes only a reading or a wrong mark"
-    if not any(vid in v for v in vals.values()) and vid != "grid":
-        return None, f"{vid} is a value of neither reading"
+    shown_all = row.get("shown") or {}
+    if "value" not in shown_all:
+        return None, "the row does not say what value the page showed: make the call again"
+    now_value = _transcribed(puzzle).get(vid)
+    if shown_all["value"] != now_value:
+        return None, (f"the page showed {vid} as {shown_all['value']!r}; the transcription now has {now_value!r}: "
+                      "make the call again")
+    in_reading = any(vid in v for v in vals.values())
+    if not in_reading and vid != "grid":
+        if not (vid in _slot_clues(puzzle) and ch in ("typed", "wrong", "cannot tell")):
+            return None, (f"{vid} is a value of neither reading" + (" (a clue neither reader wrote can be typed)"
+                                                                     if vid in _slot_clues(puzzle) else ""))
     pick, chosen = None, None
     typed = (row.get("typed") or "").strip()
     if ch == "reading" or (ch == "misprint" and row.get("reading") is not None and not typed):
@@ -106,33 +143,49 @@ def to_line(puzzle: Path, row: dict, taken_at: str) -> tuple[dict | None, str]:
             "readings": {str(n): vals[n].get(vid) for n in (a, b)}, "choice": ch, "picked_reading": pick, "chosen": chosen,
             **({"typed": True} if ch == "typed" or (ch == "misprint" and typed) else {}),
             **({"correction": row["correction"].strip()} if ch == "misprint" else {}),
-            "seen": None, "who": {"kind": "person", "name": who[:40], **({"account": row["user_id"]} if row.get("user_id") else {})},
+            "seen": None, "who": ({"kind": "agent", "name": agent} if kind == "agent" else
+                                  {"kind": kind, "name": who[:40], **({"account": row["user_id"]} if row.get("user_id") else {})}),
             "how": "sight", "crop": {"tightness": (row.get("shown") or {}).get("tightness") or "not shown"},
-            "why": (row.get("note") or "").strip(), "settles": ch != "wrong",
+            "why": (row.get("note") or "").strip(), "settles": ch != "wrong" and kind == "person",
             **({"waits": f"marked wrong by {who}" + (f": {row['note'].strip()}" if (row.get("note") or "").strip() else "")}
-               if ch == "wrong" else {}),
-            "site": {"table": "calls", "id": row.get("id")}, "taken_in": taken_at,
-            **({"shown": {"transcription": row["shown"]["transcription"]}} if (row.get("shown") or {}).get("transcription") else {})}
+               if ch == "wrong" else {"waits": f"{'an agent' if kind == 'agent' else 'a local test'}'s call settles nothing: a person's is needed"} if kind != "person" else {}),
+            "site": {"source": source, "id": row.get("id")}, "taken_in": taken_at,
+            "shown": {"value": shown_all["value"], **({"transcription": shown_all["transcription"]} if shown_all.get("transcription") else {})}}
     return line, ""
 
 
-def take_in(puzzles: Path, rows: list[dict]) -> dict:
-    """Append each site row not yet taken (by its site id) to its puzzle's calls.jsonl. Returns
+def taken(puzzle: Path) -> set[tuple[str, object]]:
+    """The (source, id) of every site row already in calls.jsonl."""
+    return {((c.get("site") or {}).get("source", ""), (c.get("site") or {}).get("id")) for c in read(puzzle) if c.get("site")}
+
+
+def take_in(puzzles: Path, rows: list[dict], source: str, local_ok: bool = False, agent: str = "") -> dict:
+    """Append each row of `source` not yet taken (by source and id) to its puzzle's calls.jsonl, in id order.
+    Rows from the local stand-in (`user_id` local) are refused unless local_ok; then they are recorded as a local
+    test's, or an agent's when agent names it, and settle nothing. Returns
     {"taken": {pid: n}, "already": n, "refused": [(pid, id, why)], "no_folder": [pid]}."""
-    taken, refused, no_folder, already = {}, [], [], 0
+    if not source:
+        raise ValueError("take_in needs the rows' source (supabase:<ref> or local:<file>)")
+    taken_, refused, no_folder, already = {}, [], [], 0
     now = F.now()
     for pid in sorted({r.get("pid") for r in rows if r.get("pid")}):
         d = Path(puzzles) / pid
         if not (d / "puzzle.json").exists():
             no_folder.append(pid)
             continue
-        have = {(c.get("site") or {}).get("id") for c in read(d)} - {None}
+        have = taken(d)
         lines = []
-        for r in sorted((r for r in rows if r.get("pid") == pid), key=lambda r: (r.get("at") or "", r.get("id") or 0)):
-            if r.get("id") in have:
+        for r in sorted((r for r in rows if r.get("pid") == pid), key=lambda r: r.get("id") or 0):
+            if (source, r.get("id")) in have:
                 already += 1
                 continue
-            line, why = to_line(d, r, now)
+            local = r.get("user_id") == "local"
+            if local and not local_ok:
+                refused.append((pid, r.get("id"), "a row from the local stand-in: a test, not a person's call "
+                                                  "(take it only with --local-ok, recorded as a test)"))
+                continue
+            kind = ("agent" if agent else "local test") if local else "person"
+            line, why = to_line(d, r, now, source, kind, agent)
             if line is None:
                 refused.append((pid, r.get("id"), why))
                 continue
@@ -141,10 +194,11 @@ def take_in(puzzles: Path, rows: list[dict]) -> dict:
             with (d / "calls.jsonl").open("a", encoding="utf-8", newline="\n") as f:
                 for ln in lines:
                     f.write(json.dumps(ln, ensure_ascii=False) + "\n")
-            F.log(d, "calls", f"{len(lines)} call(s) taken in from the site: "
-                  + ", ".join(f"{ln['value'].split(':', 1)[-1]} {ln['choice']} by {ln['who']['name']}" for ln in lines[:8]))
-            taken[pid] = len(lines)
-    return {"taken": taken, "already": already, "refused": refused, "no_folder": no_folder}
+            F.log(d, "calls", f"{len(lines)} call(s) taken in from {source}: "
+                  + ", ".join(f"{ln['value'].split(':', 1)[-1]} {ln['choice']} by {ln['who']['name']} ({ln['who']['kind']})"
+                              for ln in lines[:8]))
+            taken_[pid] = len(lines)
+    return {"taken": taken_, "already": already, "refused": refused, "no_folder": no_folder}
 
 
 def local_rows(path: Path) -> list[dict]:
@@ -155,7 +209,14 @@ def local_rows(path: Path) -> list[dict]:
     return [json.loads(ln) for ln in p.read_text(encoding="utf-8").splitlines() if ln.strip()]
 
 
-def site_rows() -> list[dict]:
-    """Every row of the site's calls table (needs SUPABASE_URL and SUPABASE_SERVICE_KEY)."""
-    from ..site import _rest_all
-    return _rest_all("calls?select=*&order=id")
+def site_rows() -> tuple[list[dict], str]:
+    """Every row of the site's calls table and its source, supabase:<project ref> (needs SUPABASE_URL and
+    SUPABASE_SERVICE_KEY)."""
+    from urllib.parse import urlparse
+    from ..site import _env, _rest_all
+    url, = _env("SUPABASE_URL")
+    return _rest_all("calls?select=*&order=id"), "supabase:" + (urlparse(url).hostname or url).split(".")[0]
+
+
+def local_source(path: Path) -> str:
+    return "local:" + Path(path).name

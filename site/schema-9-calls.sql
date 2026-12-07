@@ -17,7 +17,7 @@ create table if not exists calls (
   correction text check (char_length(correction) <= 1000),          -- misprint: the proposed correction
   note text not null default '' check (char_length(note) <= 500),
   who text not null default '' check (char_length(who) <= 40),      -- the name they gave on the page
-  shown jsonb not null default '{}',   -- what the page showed: {chosen, tightness, transcription (sha256 decide recorded)}
+  shown jsonb not null default '{}',   -- what the page says it showed: {value, chosen, tightness, transcription}
   user_id uuid not null default auth.uid() references auth.users on delete cascade,
   at timestamptz not null default now()
 );
@@ -29,5 +29,8 @@ create policy "read calls" on calls for select to anon, authenticated using (tru
 drop policy if exists "own calls" on calls;
 create policy "own calls" on calls for insert to authenticated with check (user_id = auth.uid());
 grant select on calls to anon, authenticated;
-grant insert on calls to authenticated;
-revoke update, delete on calls from anon, authenticated;
+-- A client may set only what the person chose and what the page says it showed; the database sets id, user_id (the
+-- signed-in account, checked by the policy above) and at. `shown` is the client's word, checked at take-in against
+-- the transcription (blitz puzzle take-calls refuses a call made on another version of the value).
+revoke insert, update, delete on calls from anon, authenticated;
+grant insert (pid, value, choice, reading, typed, correction, note, who, shown) on calls to authenticated;

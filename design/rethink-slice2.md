@@ -31,7 +31,7 @@ published, and nothing was written to the live database.**
   puzzle: it re-runs checks when only calls.jsonl changed.
 - **The local loop.** `blitz puzzle serve <puzzles> --calls-file <f>` reads the page source and the folders on every
   request. The page reloads itself when either changes, and `<f>` stands in for the calls table. The server never
-  writes a puzzle folder. The config is `.claude/launch.json` (`puzzle-page`).
+  writes a puzzle folder. (A machine's own `.claude/launch.json` can run it; it is not in the repo.)
 
 How decide uses calls (decide/3, checks/3):
 - A person's latest call on a value stands, over the readings and any model's settle. It settles a difference, a
@@ -51,7 +51,7 @@ How decide uses calls (decide/3, checks/3):
 3. A reading changed after collect: the Stale message now says "Restore it, or re-read as a new number". It no
    longer says "re-run compare".
 
-Tests: `tests/test_calls.py` (11), suite 456 passed.
+
 
 ## The six folders (games `claude/rethink-slice2`)
 
@@ -61,26 +61,52 @@ Tests: `tests/test_calls.py` (11), suite 456 passed.
 
 ## The demo: one call, taken in, the puzzle re-decided
 
-1. L044 (Going Places) waited on one value: D15 has no box, because the aligner scored 0.54 at the column top
-   (slice 1).
-2. The builder opened `?p=games1982-05-01-L044&v=clue:D15` on the local server. The call showed "page only" and the
-   page (screenshot 2). I checked the print at the top of the second Down column: both readings match it.
-3. I clicked "Both readings" under the name "Claude (slice-2 builder, demo)" with a note. The row went to the
-   stand-in (`demo-site-calls.jsonl`), and the page showed it as "on the site, not taken in" (screenshot 3).
-4. `blitz puzzle take-calls … --calls-file …` took in 1 call; run again, it took in 0 (already taken).
-5. `blitz puzzle decide` re-ran checks, then gave **ship (clean)**. The transcription gained `Called by a person:
-   D15 (Claude (slice-2 builder, demo), reading 1)` (screenshots 4, 5).
+L044 (Going Places) waits on one value: D15 has no box (the aligner scored 0.54 at the column top, slice 1).
 
-**Caveat:** the page can't tell a person from an agent, so this call is recorded as `kind: person` though an agent
-made it. If the owner would rather make the call himself, drop games commit 2.
+1. The builder (an agent) opened `?p=games1982-05-01-L044&v=clue:D15` on the local server; the call shows "page
+   only" and the page (screenshot 2). The print at the top of the second Down column matches both readings.
+2. "Both readings" put a row in the local stand-in (`demo-site-calls.jsonl`); the page shows it as "on the site,
+   not taken in" (screenshot 3).
+3. `take-calls --calls-file …` refused it: "a row from the local stand-in: a test, not a person's call".
+   `take-calls --calls-file … --local-ok --agent "claude-opus-5-5 (slice-2 builder)"` took it in, recorded as
+   `who: {kind: agent}`, `settles: false`, "an agent's call settles nothing: a person's is needed". Row 1 (made before
+   the review's fixes) was refused: it does not say what value the page showed.
+4. `blitz puzzle decide` re-ran checks, then gave **wait** on D15: an agent's call settles nothing. The call shows on
+   the page with its kind (screenshot 5); a person's call on the live site is what will settle it.
+
+The first demo (before the review of #141) recorded this agent's call as a person's and shipped L044; it is reverted
+on the games branch (a revert commit, not a force-push).
+
+## After the review of #141: what changed
+
+- **B1, ids collide:** a call line records `site: {source, id}` (`supabase:<project ref>` or `local:<file>`); take-in
+  knows a row by both. Test: one local and one live row with id 1 are both taken.
+- **B2, an agent's call as a person's:** rows from the local stand-in are refused unless `--local-ok`, then recorded
+  as `kind: "local test"`, or `"agent"` with `--agent`; only a person's call stands. Demo redone (above).
+- **Should-fix 1:** every call records `shown.value`, and take-in refuses any call whose value differs from the
+  transcription now. A different transcription hash with the same value passes.
+- **Should-fix 2:** the `calls` table grants insert only on the chosen columns, so the database sets `id`, `user_id`
+  and `at`. take-in orders rows by id.
+- **Should-fix 3:** `.claude/launch.json` is no longer in the repo (ignored). Run the server with `uv run blitz puzzle
+  serve <games>/puzzles --calls-file <file>`.
+- **Should-fix 4:** a clue neither reader wrote can be called (typed, cannot tell, wrong) when its slot is in the
+  merged grid.
+- **Minors:**
+  - decide records `waits_on` (`{value, why}`) and the grid's `numbers`; the page links and numbers from those, and
+    no longer parses decide's text or numbers the grid itself.
+  - Headers get the box badge.
+  - The whole log is behind "The whole log".
+  - take-calls reports rows for puzzles outside the folders given.
+  - "Cannot tell" on a square says it stays `?` and keeps waiting.
+- Tests: 462 passed (`tests/test_calls.py`: 17).
 
 ## Screenshots (built-in browser, local server, 1400x900)
 
 | | |
 |---|---|
 | ![](rethink-slice2/1-index.jpg) the puzzles, each with a thumbnail, state and why | ![](rethink-slice2/2-call-D15-before.jpg) the call on L044 D15: page only, the page |
-| ![](rethink-slice2/3-call-D15-recorded.jpg) recorded on the stand-in; buttons | ![](rethink-slice2/4-puzzle-L044-after.jpg) L044 after take-in and decide: ships |
-| ![](rethink-slice2/5-call-D15-after.jpg) the call after: the call in calls.jsonl | ![](rethink-slice2/6-call-L048-D80-tight.jpg) a tight crop: L048 D80, doubts, the model's settle |
+| ![](rethink-slice2/3-call-D15-recorded.jpg) recorded on the stand-in; buttons | ![](rethink-slice2/5-call-D15-agent.jpg) after take-in: an agent's call, settles nothing; L044 waits |
+| ![](rethink-slice2/6-call-L048-D80-tight.jpg) a tight crop: L048 D80, doubts, the model's settle | |
 | ![](rethink-slice2/7-check-grid.jpg) check mode: grid beside the solution crop | ![](rethink-slice2/8-check-clues.jpg) check mode: each value beside its crop, Wrong |
 
 ## What a live publish would take (one step for the main session to ask the owner about)

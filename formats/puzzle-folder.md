@@ -104,9 +104,12 @@ was shown, and the crop's `sha256` for a model), `why`, `settles` (true when the
   take-calls`): `who` `{"kind": "person", "name", "account"}`; `choice` one of `reading` (`picked_reading`),
   `typed` (`"typed": true`), `cannot tell` (a clue or header becomes `[unreadable]`, a square `?`), `misprint`
   (the value as printed, from a reading or typed, and `correction`, the proposed correction for the edition step)
-  or `wrong` (settles nothing: the puzzle waits on the value until a later call); `site`: `{"table": "calls",
-  "id"}`, the row it came from (a row is taken once); `taken_in`: when; `shown.transcription`: the transcription
-  the page showed. The latest person's call on a value stands, over both readings and any model's settle.
+  or `wrong` (settles nothing: the puzzle waits on the value until a later call); `site`: `{"source", "id"}`,
+  the row it came from (`supabase:<project ref>` or `local:<file>`; a row is taken once, by both); `taken_in`:
+  when; `shown`: the value the page showed (`value`, checked at take-in) and the transcription's hash. The latest
+  person's call on a value stands, over both readings and any model's settle.
+- **A local test's or an agent's call** (rows from the local stand-in, taken only with `--local-ok`): `who.kind`
+  `local test` or `agent`, `settles: false`. Kept and shown; it settles nothing.
 
 ## transcription.xd
 

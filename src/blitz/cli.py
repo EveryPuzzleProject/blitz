@@ -828,18 +828,23 @@ def cmd_puzzle(a) -> None:
                 raise SystemExit("site-files needs --out <folder>")
             print(S.bundle(dirs, cache, Path(a.out)))
         else:
-            rows = C.local_rows(Path(a.calls_file)) if a.calls_file else C.site_rows()
+            rows, source = ((C.local_rows(Path(a.calls_file)), C.local_source(Path(a.calls_file))) if a.calls_file
+                            else C.site_rows())
             res = {"taken": {}, "already": 0, "refused": [], "no_folder": []}
             for root in {d.parent for d in dirs.values()}:
-                r = C.take_in(root, [x for x in rows if x.get("pid") in dirs and dirs[x["pid"]].parent == root])
+                r = C.take_in(root, [x for x in rows if x.get("pid") in dirs and dirs[x["pid"]].parent == root], source,
+                              local_ok=a.local_ok, agent=a.agent or "")
                 res["taken"].update(r["taken"])
                 res["already"] += r["already"]
                 res["refused"] += r["refused"]
-            print(f"{sum(res['taken'].values())} call(s) taken in, {res['already']} taken before, {len(res['refused'])} refused")
+            elsewhere = [x for x in rows if x.get("pid") not in dirs]
+            print(f"{source}: {sum(res['taken'].values())} call(s) taken in, {res['already']} taken before, "
+                  f"{len(res['refused'])} refused, {len(elsewhere)} for puzzles not in the folders given"
+                  + (f" ({', '.join(sorted({str(x.get('pid')) for x in elsewhere})[:8])})" if elsewhere else ""))
             for pid, n in res["taken"].items():
                 print(f"  {pid}: {n}: remake it with  blitz puzzle decide {dirs[pid]}")
             for pid, i, why in res["refused"]:
-                print(f"  refused: {pid} site row {i}: {why}")
+                print(f"  refused: {pid} row {i}: {why}")
         return
     for d in map(Path, a.folders):
         records = Path(a.records) if a.records else d.resolve().parents[1] / "pipeline" / "ia"
@@ -1144,6 +1149,9 @@ def main(argv=None) -> None:
     q.add_argument("--calls-file", help="serve: the local file standing in for the site's calls table (default "
                                         "~/.blitz-local/calls.jsonl); take-calls: take from that file, not the site")
     q.add_argument("--out", help="site-files: the folder to write")
+    q.add_argument("--local-ok", action="store_true", help="take-calls: take rows from the local stand-in, recorded as "
+                                                          "a local test's (or --agent's): they settle nothing")
+    q.add_argument("--agent", help="take-calls --local-ok: the agent that made the local rows (recorded as kind agent)")
     q.set_defaults(fn=cmd_puzzle)
     a = p.parse_args(argv)
     try:

@@ -57,6 +57,14 @@ def _fresh(puzzle: Path, a: int, b: int) -> tuple[dict, dict, dict, bool]:
     return cmp_, chk, tr, rechecked
 
 
+def numbers(grid: list[str]) -> dict[str, int]:
+    """{"r1c1": 1, ...}: the printed number of each square that starts an entry (the page draws them)."""
+    from ..check import slots
+    if not grid or len({len(r) for r in grid}) != 1:
+        return {}
+    return {f"r{r}c{c}": n for (_, n), (_, r, c) in slots(grid).items()}
+
+
 def run(puzzle: Path) -> dict:
     p = F.load(puzzle, "puzzle.json")
     a, b = F.voting(puzzle)
@@ -65,7 +73,11 @@ def run(puzzle: Path) -> dict:
     called, wrong = m["called"], m["wrong"]
     xs = {n: F.parse_xd((puzzle / "readings" / f"{n}.xd").read_text(encoding="utf-8")) for n in (a, b)}
     doubts = {n: F.read_doubts(puzzle / "readings" / f"{n}.doubts.tsv") for n in (a, b)}
-    held, waits = [], []
+    held, waits, on = [], [], []   # on: [{value, why}] for each reason that names a value (the page links them)
+
+    def wait_on(vid, why):
+        waits.append(f"{vid}: {why}")
+        on.append({"value": vid, "why": why})
     for n in (a, b):
         waits += [f"reading {n}'s doubts.tsv {x}" for x in F.doubt_problems(xs[n], doubts[n])]
     shape = [f"reading {n}: {d.get('why', '')}" for n in (a, b) for d in doubts[n] if F.doubt_where(d.get("where", "")) == "shape"]
@@ -74,14 +86,14 @@ def run(puzzle: Path) -> dict:
     if not any(pg["role"] == "grid" for pg in p["pages"]):
         held.append("pages: no grid page located")
     for vid in m["unsettled"]:
-        waits.append(f"{vid}: the readings differ ({m['why'].get(vid, 'not adjudicated')})")
+        wait_on(vid, f"the readings differ ({m['why'].get(vid, 'not adjudicated')})")
     for vid, c in wrong.items():
-        waits.append(f"{vid}: {c.get('waits') or 'marked wrong'}")
+        wait_on(vid, c.get("waits") or "marked wrong")
     for n in (a, b):
         for d in doubts[n]:
             w = F.doubt_where(d.get("where", ""))
             if d.get("confidence", "").strip().lower() == "guess" and w not in called:
-                waits.append(f"{w}: reading {n} guessed “{d.get('wrote', '')}” ({d.get('why', '')})")
+                wait_on(w, f"reading {n} guessed “{d.get('wrote', '')}” ({d.get('why', '')})")
     for c in chk["checks"]:
         if c["ok"] is False:
             waits.append(f"check {c['code']}: {c['says']}")
@@ -91,6 +103,7 @@ def run(puzzle: Path) -> dict:
               and f"clue:{k}" not in called]
     if no_box:
         waits.append(f"no box on the page for {len(no_box)} clue(s): {', '.join(no_box[:12])}")
+        on += [{"value": f"clue:{k}", "why": "no box on the page"} for k in no_box]
     final = {**{f"header:{h}": v for h, v in m["headers"].items()},
              **{f"clue:{k}": c["text"] for k, c in m["clues"].items()},
              **{f"cell:r{r + 1}c{c + 1}": ch for r, row in enumerate(m["grid"]) for c, ch in enumerate(row)}}
@@ -130,7 +143,8 @@ def run(puzzle: Path) -> dict:
     out = {"version": VERSION, "decision": decision, "grade": grade if decision == "ship" else None,
            "held": held, "waits": waits, "solved_not_read": solved, "settled_by_model": by_model,
            "called_by_person": sorted(called), "typed": sorted(typed), "misprints": sorted(misprints),
-           "marked_wrong": sorted(wrong), "unsettled": m["unsettled"], "doubts": doubt_rows,
+           "marked_wrong": sorted(wrong), "unsettled": m["unsettled"], "doubts": doubt_rows, "waits_on": on,
+           "numbers": numbers(m["grid"]),
            "transcription": F.text_sha(puzzle / "transcription.xd"),
            "inputs": F.inputs(puzzle, [f"readings/{n}.{e}" for n in (a, b) for e in ("xd", "doubts.tsv")]
                               + ["compare.json", "trace.json", "checks.json", "calls.jsonl"])}
