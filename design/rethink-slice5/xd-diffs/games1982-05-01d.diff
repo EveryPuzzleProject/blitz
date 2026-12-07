@@ -1,0 +1,172 @@
+--- old/xd/games1982-05-01d.xd
++++ new/xd/games1982-05-01d.xd
+@@ -1,14 +1,11 @@
+ Title: Featuring the Odd Letters
++Feature: The World's Most Ornery Crossword
++Difficulty: Hard: ★★★; Easier: ★
+ Author: Merl Reagle
++Byline: by Merl Reagle
+ Date: 1982-05-01
+-Solution: matched
++Source: https://archive.org/details/Games-Magazine-May-June-1982-images/page/n50/mode/2up
+ Solution-Source: https://archive.org/details/Games-Magazine-May-June-1982-images/page/n81/mode/2up
+-Source: https://archive.org/details/games-29-1982-may/page/n46/mode/2up
+-Clue-Source: https://archive.org/details/games-29-1982-may/page/n44/mode/2up https://archive.org/details/games-29-1982-may/page/n46/mode/2up
+-Assembly: hands-off: the harvest's regions, parts linked by assembly (xword-ocr), no person's edits
+-Byline: by Merl Reagle
+-Feature: The World's Most Ornery Crossword Featuring the Odd Letters by Merl Reagle Hard Clues **★
+-Text-Review: AI reviewer (claude-opus-5-5): 28 change(s), listed in the review
+ 
+ 
+ JAMESFIXX##EPOS#JOB#CCCP#
+@@ -39,10 +36,10 @@
+ 
+ 
+ A1. Author of Games for the Superintelligent ~ JAMESFIXX
+-A1 ^Easier: The Complete Book of Running author: 2 wds
++A1 ^Easier: The Complete Book of Running author: 2 wds.
+ A10. Body of poetry ~ EPOS
+ A10 ^Easier: Collection of poems (POSE anag.)
+-A14. Basis of MacLeish's /B ~ JOB
++A14. Basis of MacLeish's JB ~ JOB
+ A14 ^Easier: On-the-___ training
+ A17. Soviet-banner letters ~ CCCP
+ A17 ^Easier: USSR, in Russian letters
+@@ -63,7 +60,7 @@
+ A31. Strewn through ~ AMONG
+ A31 ^Easier: Somewhere in
+ A32. Part of a UPI story ~ DATELINE
+-A32 ^Easier: International 2 wds.
++A32 ^Easier: International ___: 2 wds.
+ A34. Time-out ~ REPRIEVE
+ A34 ^Easier: Respite
+ A36. Salad bowl adjunct ~ CRUET
+@@ -110,7 +107,7 @@
+ A70 ^Easier: Name meaning "peaceful" (RANEES anag.)
+ A71. Canadian NHL member ~ CANUCK
+ A71 ^Easier: Vancouver hockey player
+-A73. Être, en anglais ~ TOBE
++A73. Ètre, en anglais ~ TOBE
+ A73 ^Easier: Hamlet's soliloquy start: 2 wds.
+ A76. Rural depression? ~ VALE
+ A76 ^Easier: Singer Jerry
+@@ -139,7 +136,7 @@
+ A98. Formal headwear ~ OPERAHAT
+ A98 ^Easier: Collapsible chapeau: 2 wds.
+ A102. French soldier ~ POILU
+-A102 ^Easier: French soldier of World War I (OIL UP anag)
++A102 ^Easier: French soldier of World War I (OIL UP anag.)
+ A105. Sound furniture? ~ HIFI
+ A105 ^Easier: Record player: Hyph.
+ A106. Synchronized ~ ATTUNED
+@@ -149,7 +146,7 @@
+ A110. Hammer part ~ PEEN
+ A110 ^Easier: Hammerhead end
+ A111. Whodunit pooch ~ ASTA
+-A111 ^Easier: Nick Charles gop
++A111 ^Easier: Nick Charles' dog
+ A112. Outcast ~ PARIAH
+ A112 ^Easier: Social outcast (HA! A RIP anag.)
+ A115. Bow et al. ~ CLARAS
+@@ -226,7 +223,7 @@
+ D1. F-16 or L-1011 ~ JET
+ D1 ^Easier: Fast airplane
+ D2. Zodiacal types ~ AQUARIANS
+-D2 ^Easier: January 20. February 18 births
++D2 ^Easier: January 20-February 18 births
+ D3. Stream sound ~ MURMURING
+ D3 ^Easier: Cooing
+ D4. "Ulalume" poet's signature ~ EAPOE
+@@ -234,7 +231,7 @@
+ D5. Surgical compound ~ STENT
+ D5 ^Easier: Type of river net (in LAST ENTRY)
+ D6. Kam of Hawaii Five-O ~ FONG
+-D6 ^Easier: Ex-Senator Hiram
++D6 ^Easier: Ex-Senator Hiram ___ of Hawaii
+ D7. Relative of the BMT ~ IRT
+ D7 ^Easier: NYC subway system
+ D8. Noon ~ XII
+@@ -344,7 +341,7 @@
+ D99. Parisienne's name ~ HELENE
+ D99 ^Easier: Miss Curtis of cosmetics
+ D100. "Do me ___" ~ AFAVOR
+-D100 ^Easier: Do(help out): 2 wds.
++D100 ^Easier: Do ___ (help out): 2 wds.
+ D101. Truck weight, e.g. ~ TARE
+ D101 ^Easier: Biblical weed
+ D103. Got heavy ~ LEADENED
+@@ -362,14 +359,14 @@
+ D116. Carrier domain ~ SEA
+ D116 ^Easier: Shark's domain
+ D118. Capitals and small letters, to the printer: Abbr. ~ ULC
+-D118 ^Easier: Opposite of lower right, center: Abbr.
++D118 ^Easier: Opposite of lower right center: Abbr.
+ D119. Bible book: Abbr. ~ ISA
+ D119 ^Easier: "This ___ stick-up!": 2 wds.
+ D120. Like tumblers ~ ACROBATIC
+ D120 ^Easier: Gymnastic
+ D121. Asian double-crosser? ~ MARCOPOLO
+ D121 ^Easier: 13th-century merchant traveler: 2 wds.
+-D124. East U.S. ades ~ TRENTONNJ
++D124. East U.S. address ~ TRENTONNJ
+ D124 ^Easier: Delaware River city and state: 2 wds.
+ D126. Urban Spaniard ~ MADRILENO
+ D126 ^Easier: Resident of Spain's capital
+@@ -402,7 +399,7 @@
+ D151. Equoid ~ HORSY
+ D151 ^Easier: Moo-moo's friend
+ D152. Fully ~ ALLOF
+-D152 ^Easier: "___ a sudden . . .": 2 wds.
++D152 ^Easier: "___ a sudden ...": 2 wds.
+ D154. Gaelic guy ~ CELT
+ D154 ^Easier: Boston cager, in headlines
+ D155. Explorer Johnson et al. ~ OSAS
+@@ -414,45 +411,12 @@
+ D161. Actress Carrie ~ NYE
+ D161 ^Easier: Comedian Louis
+ D163. Mr., in Hindu ~ SRI
+-D163 ^Easier: Lanka
++D163 ^Easier: ___ Lanka
+ D164. Moral stain of yore ~ WEM
+ D164 ^Easier: Blot, old style (MEW anag.)
+ D165. College journ. honorary: Greek letter abbr. ~ SDX
+ D165 ^Easier: Sigma Delta Chi, to members
+ 
+ 
+-Printed with puzzle:
+-Answer Drawer, page 72
+-FOLD THIS PAGE
+-The crossword on this and the next two pages has two inde- pea t , , ,,  ,    s his page back on the dashed line so the clues below face the solving grid on page 45. If you use only the Hard Clues (ap- pearing below, and continuing under the grid), you'll find the puzzle uncommonly challenging. If you need help, or prefer a less severe challenge, open to the Easier Clues (tucked in beneath your fold on page 44). Remember, to peek or not to peek is up to you.
+-
+-Clue sets: two printed for this grid. The Hard set (printed with the grid; printed heading "The World's Most Ornery Crossword Featuring the Odd Letters by Merl Reagle Hard Clues **★") is the clues; the Easier set (printed heading "Easier Clues ★") is the ^Easier line under each clue.
+-
+-Assembly flags:
+-a clue list read twice (Across 1–173 (92 clues)  on leaf 48 repeats the one on leaf 44): the page scanned twice? check
+-Down 1-6 (leaf 44) joined as this list's start by its place: printed inside this puzzle's Across list, its numbers ending where the rest begin
+-two clue sets: the one printed with the grid (Hard) is the clues, the other is ^Easier under each; check
+-
+-OCR review flags:
+-A21: blank-from-image
+-A65: blank-from-image
+-A67: blank-from-image
+-A119: blank-from-image
+-A129: blank-from-image
+-A137: blank-from-image
+-D18: blank-from-image
+-D43: blank-from-image
+-D66: blank-from-image
+-D89: blank-from-image
+-D100: blank-from-image
+-D128: blank-from-image
+-
+-Text step, unsure:
+-title: L7 runs feature, title, byline and set heading together on no crop; title given as 'Featuring the Odd Letters' from that line, feature 'The World's Most Ornery Crossword', byline 'by Merl Reagle'
+-L5: garbled in the middle (fold instructions); no crop to correct it from
+-A32^Easier: 'International 2 wds.' looks like a dropped blank and colon; no crop
+-A111^Easier: 'Nick Charles gop' likely ends in 'dog'; no crop
+-D2^Easier: 'January 20. February 18' probably a dash between dates; no crop
+-D100^Easier: 'Do(help out)' has lost a blank; no crop
+-D124: 'East U.S. ades' is garbled; no crop shows it
+-D163^Easier: 'Lanka' probably printed with a blank before it; no crop
++Solved, not read: Title
++Settled by a model, from sight: A73

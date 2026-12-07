@@ -29,7 +29,7 @@ import tomllib
 
 from .work import Stop
 
-XWORD_OCR = "1.0.0"   # the pinned release: tag v1.0.0 of EveryPuzzleProject/xword-ocr
+XWORD_OCR = "1.0.1"   # the pinned release: tag v1.0.1 of EveryPuzzleProject/xword-ocr
 PROJECTS = Path.home() / "Projects"
 DATA = PROJECTS / "xword-ocr"   # the folder that holds harvests/ and .cache/ (images, artifacts)
 

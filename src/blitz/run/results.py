@@ -1,0 +1,213 @@
+"""The results page's record: `results/<pub>.json` in the publication repo (run-results/1; design/rethink.md section 4,
+formats/batch.md). The results page (src/blitz/results.html) draws it as recorded and computes nothing.
+
+Per batch (`batches/<name>.tsv`, the puzzles in it) and over time (each batch in the order it began, and the whole
+publication):
+
+- **the count**: what the batches' issues printed (issues/<issue>/count.json: in scope, out), and the batch's puzzles
+  by state: counted, located, read, settled, shipped by grade, waiting (and which of those shipped before a call sent
+  them back), held by reason, out;
+- **accuracy** from the audited sample: people's audit marks in calls.jsonl (`via: check`, a `right` or `wrong` mark on
+  a value shown in check mode), with the sample's size; none yet says "no audit yet";
+- **the cost line**, from what the steps recorded, never estimated by the page: the readers' tokens and seconds
+  (readings/<n>.json), the adjudicator's (compare.json `adjudication`), the harvest map's for the batch's issues
+  (issues/<issue>/map.json, shared evenly among the issue's puzzles in scope), and the operating sessions' tokens,
+  hours and owner messages kept as the work goes (`batches/<name>.cost.tsv`); dollars at the stated blended rate; and
+  each per shipped puzzle;
+- **what waits for a person**: each value a puzzle waits on, opening its call (`/review/puzzle/?p=<pid>&v=<value>`);
+  each held puzzle and why; each out not yet confirmed (the count page).
+
+Run once: the file is rewritten only when what it says changes (apart from when it was made).
+"""
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+from . import calls as C
+from . import folder as F
+
+FORMAT = "run-results/1"
+PAGE = "/review/puzzle/?p="
+# Opus 5.5 list prices: $4/M input, $20/M output, $0.20/M cache reads, cache writes 1.25x input. An agent's token total is
+# not split by kind; an agent's turns are mostly cache reads. The same blend the harvest's results use (rethink slice 3).
+BLEND = {"cache read": (0.85, 0.20), "cache write": (0.10, 5.00), "input": (0.02, 4.00), "output": (0.03, 20.00)}
+PER_M = sum(share * price for share, price in BLEND.values())
+RATE_NOTE = (f"dollars = tokens x ${PER_M:.2f}/M, Opus 5.5 list prices blended as "
+             + ", ".join(f"{int(s * 100)}% {k} at ${p}/M" for k, (s, p) in BLEND.items())
+             + " (a token total is not split by kind: an estimate, stated here so the page computes nothing)")
+COST_COLUMNS = ("at", "what", "tokens", "hours", "owner_messages", "dollars", "by", "note")
+
+
+def _tsv(path: Path) -> list[dict]:
+    if not path.exists():
+        return []
+    lines = [ln for ln in path.read_text(encoding="utf-8").replace("\r\n", "\n").split("\n") if ln.strip() and not ln.startswith("#")]
+    if not lines:
+        return []
+    head = lines[0].split("\t")
+    return [dict(zip(head, ln.split("\t"))) for ln in lines[1:]]
+
+
+def batches(repo: Path) -> dict[str, list[str]]:
+    """{batch: [pid, ...]} from batches/<name>.tsv (a `pid` column; formats/batch.md)."""
+    d = Path(repo) / "batches"
+    return {f.stem: [r["pid"] for r in _tsv(f) if r.get("pid")] for f in sorted(d.glob("*.tsv")) if not f.name.endswith(".cost.tsv")}
+
+
+def cost_rows(repo: Path, batch: str) -> list[dict]:
+    return _tsv(Path(repo) / "batches" / f"{batch}.cost.tsv")
+
+
+def _num(v) -> float:
+    try:
+        return float(v)
+    except (TypeError, ValueError):
+        return 0.0
+
+
+def _title(d: Path) -> str:
+    t = d / "transcription.xd"
+    if t.exists():
+        return F.parse_xd(t.read_text(encoding="utf-8"))["headers"].get("Title", "")
+    return (F.load(d, "puzzle.json") or {}).get("title_printed", "")
+
+
+def audit(d: Path) -> dict:
+    """{values, wrong}: the values a person marked in check mode (the latest audit mark on each)."""
+    last = {}
+    for c in C.read(d):
+        if (c.get("who") or {}).get("kind") == "person" and c.get("via") == "check" and c.get("choice") in ("right", "wrong"):
+            last[c["value"]] = c["choice"]
+    return {"values": len(last), "wrong": sum(v == "wrong" for v in last.values())}
+
+
+def puzzle_row(d: Path) -> dict:
+    """One puzzle as the results record carries it: what puzzle.json, its readings and compare.json recorded."""
+    p = F.load(d, "puzzle.json") or {}
+    dec = p.get("decision") or {}
+    reads = [F.load(d, f"readings/{n}.json") or {} for n in F.readings(d)]
+    adj = (F.load(d, "compare.json") or {}).get("adjudication") or {}
+    state = p.get("state")
+    held = dec.get("held") or p.get("held") or []
+    shipped = p.get("shipped") or {}
+    return {"pid": p.get("id", d.name), "issue": p.get("issue"), "title": _title(d), "state": state,
+            "grade": shipped.get("grade") if state == "shipped" else None, "xdid": shipped.get("xdid", ""),
+            "shipped_before": bool(shipped) and state != "shipped",
+            "held": [str(h).split(":", 1)[0] for h in held] if state == "held" else [], "held_why": held if state == "held" else [],
+            "out": p.get("out") if state == "out" else None,
+            "waits_on": dec.get("waits_on") or [] if state == "waiting" else [],
+            "waits": dec.get("waits") or [] if state == "waiting" else [],
+            "model": {"readings": len(reads), "tokens": sum(int(r.get("tokens") or 0) for r in reads) + int(adj.get("tokens") or 0),
+                      "seconds": round(sum(_num(r.get("seconds")) for r in reads) + _num(adj.get("seconds")), 1),
+                      "adjudicator_tokens": int(adj.get("tokens") or 0)},
+            "audit": audit(d)}
+
+
+def issue_count(repo: Path, issue: str) -> dict:
+    idir = Path(repo) / "issues" / str(issue)
+    ct, mp = F.load(idir, "count.json") or {}, F.load(idir, "map.json") or {}
+    c = ct.get("counts") or {}
+    return {"issue": issue, "printed": c.get("printed"), "in_scope": c.get("in_scope"), "out": (c.get("by_state") or {}).get("out"),
+            "map_tokens": int(mp.get("tokens") or 0), "map_seconds": _num(mp.get("seconds")),
+            "counted": bool(ct)}
+
+
+def _dollars(tokens: float) -> float:
+    return round(tokens * PER_M / 1e6, 2)
+
+
+def batch_result(repo: Path, name: str, pids: list[str]) -> dict:
+    repo = Path(repo)
+    rows = [puzzle_row(repo / "puzzles" / pid) for pid in pids if (repo / "puzzles" / pid / "puzzle.json").exists()]
+    missing = [pid for pid in pids if not (repo / "puzzles" / pid / "puzzle.json").exists()]
+    issues = [issue_count(repo, i) for i in sorted({r["issue"] for r in rows if r["issue"]})]
+    states = {s: sum(r["state"] == s for r in rows) for s in F.STATES}
+    grades, held = {}, {}
+    for r in rows:
+        if r["state"] == "shipped":
+            grades[r["grade"] or "?"] = grades.get(r["grade"] or "?", 0) + 1
+        for h in r["held"]:
+            held[h] = held.get(h, 0) + 1
+    # the harvest's map, per issue, shared evenly among the issue's puzzles in scope; this batch carries its puzzles' share
+    in_batch = {i["issue"]: sum(r["issue"] == i["issue"] for r in rows) for i in issues}
+    map_tokens = sum(i["map_tokens"] * in_batch[i["issue"]] / max(1, i["in_scope"] or 1) for i in issues)
+    map_seconds = sum(i["map_seconds"] * in_batch[i["issue"]] / max(1, i["in_scope"] or 1) for i in issues)
+    model_tokens = sum(r["model"]["tokens"] for r in rows)
+    model_seconds = sum(r["model"]["seconds"] for r in rows)
+    ops = cost_rows(repo, name)
+    op_tokens = sum(_num(o.get("tokens")) for o in ops)
+    op_hours = sum(_num(o.get("hours")) for o in ops)
+    owner = sum(_num(o.get("owner_messages")) for o in ops)
+    tokens = model_tokens + map_tokens + op_tokens
+    shipped = states["shipped"]
+    hours = (model_seconds + map_seconds) / 3600 + op_hours
+    per = (lambda v, nd=2: round(v / shipped, nd) if shipped else None)
+    cost = {"model": {"tokens": model_tokens, "seconds": round(model_seconds, 1), "readings": sum(r["model"]["readings"] for r in rows),
+                      "adjudicator_tokens": sum(r["model"]["adjudicator_tokens"] for r in rows),
+                      "from": "readings/<n>.json tokens and seconds; compare.json adjudication"},
+            "harvest_map": {"tokens": round(map_tokens), "seconds": round(map_seconds, 1),
+                            "from": "issues/<issue>/map.json tokens and seconds, shared evenly among each issue's puzzles in scope"},
+            "operating": {"tokens": round(op_tokens), "hours": round(op_hours, 2), "owner_messages": int(owner), "rows": ops,
+                          "from": f"batches/{name}.cost.tsv" if ops else f"batches/{name}.cost.tsv: no rows yet"},
+            "tokens": round(tokens), "hours": round(hours, 2), "owner_messages": int(owner), "dollars": _dollars(tokens),
+            "rate": RATE_NOTE,
+            "per_shipped": {"tokens": per(tokens, 0), "hours": per(hours), "owner_messages": per(owner), "dollars": per(_dollars(tokens))}}
+    audited = sum(r["audit"]["values"] for r in rows)
+    wrong = sum(r["audit"]["wrong"] for r in rows)
+    accuracy = ({"audited_values": audited, "wrong": wrong, "puzzles": sum(bool(r["audit"]["values"]) for r in rows),
+                 "says": f"{wrong} wrong of {audited} values audited"} if audited else
+                {"audited_values": 0, "wrong": 0, "puzzles": 0, "says": "no audit yet"})
+    waits = []
+    for r in rows:
+        if r["state"] == "waiting":
+            named = [{"pid": r["pid"], "title": r["title"], "value": w["value"], "why": w["why"],
+                      "link": f"{PAGE}{r['pid']}&v={w['value']}"} for w in r["waits_on"]]
+            other = [{"pid": r["pid"], "title": r["title"], "value": "", "why": w, "link": f"{PAGE}{r['pid']}"}
+                     for w in r["waits"] if not any(w.startswith(x["value"] + ":") for x in r["waits_on"])
+                     and not w.startswith("no box on the page for")]
+            waits += named + other
+        elif r["state"] == "held":
+            waits += [{"pid": r["pid"], "title": r["title"], "value": "", "why": f"held: {h}", "link": f"{PAGE}{r['pid']}"}
+                      for h in r["held_why"]]
+    line = (f"{len(rows)} puzzles: {shipped} shipped" + (f" ({', '.join(f'{n} {g}' for g, n in sorted(grades.items()))})" if grades else "")
+            + f", {states['waiting']} waiting, {states['held']} held"
+            + (f", {cost['per_shipped']['dollars']:.2f} $ and {cost['per_shipped']['tokens']:,.0f} tokens per shipped puzzle" if shipped else ""))
+    first = min((e.get("at", "") for pid in pids for e in ((F.load(repo / "puzzles" / pid, "puzzle.json") or {}).get("log") or [])[:1]), default="")
+    return {"batch": name, "puzzles": len(rows), "missing": missing, "began": first[:10], "issues": issues,
+            "printed": {"issues": len(issues), "printed": sum(i["printed"] or 0 for i in issues),
+                        "in_scope": sum(i["in_scope"] or 0 for i in issues), "out": sum(i["out"] or 0 for i in issues)},
+            "states": states, "shipped_by_grade": grades, "held_by_reason": held,
+            "reopened": [r["pid"] for r in rows if r["shipped_before"]],
+            "accuracy": accuracy, "cost": cost, "waits": waits, "rows": rows, "line": line}
+
+
+def make(repo: Path) -> dict:
+    repo = Path(repo)
+    pub = json.loads((repo / "rules" / "harvest.json").read_text(encoding="utf-8")).get("publication") if (repo / "rules" / "harvest.json").exists() else repo.name
+    bs = [batch_result(repo, n, pids) for n, pids in batches(repo).items()]
+    bs.sort(key=lambda b: (b["began"], b["batch"]))
+    every = sorted(d.name for d in (repo / "puzzles").iterdir() if (d / "puzzle.json").exists()) if (repo / "puzzles").exists() else []
+    whole = batch_result(repo, "(every puzzle folder)", every)
+    over = [{"batch": b["batch"], "began": b["began"], "puzzles": b["puzzles"], "shipped": b["states"]["shipped"],
+             "waiting": b["states"]["waiting"], "held": b["states"]["held"], "tokens": b["cost"]["tokens"],
+             "dollars": b["cost"]["dollars"], "dollars_per_shipped": b["cost"]["per_shipped"]["dollars"],
+             "owner_messages": b["cost"]["owner_messages"], "accuracy": b["accuracy"]["says"]} for b in bs]
+    return {"format": FORMAT, "publication": pub, "made": F.now(), "tool": F.TOOL,
+            "about": "the results page's record (blitz puzzle results): counts, accuracy, the cost line and what waits, per batch and over time",
+            "batches": bs, "over_time": over,
+            "whole": {k: whole[k] for k in ("puzzles", "states", "shipped_by_grade", "held_by_reason", "reopened", "accuracy", "line")}
+            | {"cost": {k: whole["cost"][k] for k in ("tokens", "hours", "dollars", "per_shipped")}}}
+
+
+def write(repo: Path) -> dict:
+    """results/<pub>.json, rewritten only when it says something new. Returns {path, batches: [{batch, line}], changed}."""
+    repo = Path(repo)
+    r = make(repo)
+    f = repo / "results" / f"{r['publication']}.json"
+    was = F.load(f.parent, f.name)
+    same = was is not None and {k: v for k, v in was.items() if k != "made"} == {k: v for k, v in r.items() if k != "made"}
+    if not same:
+        F.save(f.parent, f.name, r)
+    return {"path": f.relative_to(repo).as_posix(), "changed": not same,
+            "batches": [{"batch": b["batch"], "line": b["line"]} for b in r["batches"]]}

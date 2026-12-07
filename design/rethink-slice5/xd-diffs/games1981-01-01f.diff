@@ -1,0 +1,453 @@
+--- old/xd/games1981-01-01f.xd
++++ new/xd/games1981-01-01f.xd
+@@ -1,14 +1,11 @@
+ Title: Optical Allusions
++Feature: The World's Most Ornery Crossword
++Difficulty: Hard: ★★★; Easier: ★
+ Author: Mike Shenk
++Byline: by Mike Shenk
+ Date: 1981-01-01
+-Solution: matched
++Source: https://archive.org/details/games-21-1981-january/page/n48/mode/2up
+ Solution-Source: https://archive.org/details/Games-Magazine-January-February-1981-images/page/n70/mode/2up
+-Source: https://archive.org/details/games-21-1981-january/page/n48/mode/2up
+-Clue-Source: https://archive.org/details/games-21-1981-january/page/n46/mode/2up https://archive.org/details/games-21-1981-january/page/n48/mode/2up
+-Assembly: hands-off: the harvest's regions, parts linked by assembly (xword-ocr), no person's edits
+-Byline: by Mike Shenk
+-Feature: The World's Most Ornery Crossword
+-Text-Review: AI reviewer (claude-opus-5-5): 23 change(s), listed in the review
+ 
+ 
+ GRADED##MIST##FAUSTS#LEES
+@@ -39,230 +36,394 @@
+ 
+ 
+ A1. Did USDA work ~ GRADED
++A1 ^Easier: Marked test papers
+ A7. Hindrance to navigation ~ MIST
++A7 ^Easier: Hazy drizzle
+ A11. Operas by Gounod and Spohr ~ FAUSTS
+-A17. Summit, Mo. ~ LEES
++A11 ^Easier: Goethe's doctor, and others
++A17. ___ Summit, Mo. ~ LEES
++A17 ^Easier: Marvin and Majors
+ A21. Optical light meter ~ RETINA
++A21 ^Easier: Eye membrane
+ A22. Craters of the Moon locale ~ IDAHO
++A22 ^Easier: Potato state
+ A24. "Far out!" ~ UNREAL
++A24 ^Easier: Not genuine
+ A25. Like some of the rich ~ IDLE
++A25 ^Easier: Not working
+ A26. Pithecanthropi ~ APEMEN
++A26 ^Easier: Near-human creatures
+ A27. Vengeful credo ~ ANEYEFORANEYE
++A27 ^Easier: "___ and a tooth for a tooth": 5 wds.
+ A29. Calcium-rich fertilizer ~ LIME
++A29 ^Easier: Green citrus fruit
+ A30. Princess perturber ~ PEA
++A30 ^Easier: Black-eyed vegetable
+ A31. Ancient Norse poets ~ SCALDS
++A31 ^Easier: Burns
+ A33. Donne's "Death ___ Proud" ~ BENOT
++A33 ^Easier: "Seek the Lord ... though he ___ far": 2 wds.
+ A34. Kind of shoes ~ ELEVATOR
++A34 ^Easier: Alternative to stairs
+ A36. Type of marks for soldiers ~ HASH
++A36 ^Easier: Corned beef dish
+ A38. Wings. ~ ELLS
++A38 ^Easier: "Kay" followers
+ A39. Emptor ~ BUYER
++A39 ^Easier: Purchaser
+ A40. Like Mr. Magoo ~ MYOPIC
++A40 ^Easier: Near-sighted
+ A41. Allegheny county output ~ STEEL
++A41 ^Easier: Stainless ___
+ A43. Voyeurs' viewfinders ~ EYEHOLES
++A43 ^Easier: Mask openings
+ A45. Viewed lewdly ~ LEERED
++A45 ^Easier: Looked slyly
+ A46. Recoil ~ SHY
++A46 ^Easier: Bashful
+ A49. Get one's goat ~ RILE
++A49 ^Easier: Make angry
+ A51. Cheerleaders' work ~ YELLS
++A51 ^Easier: Shouts
+ A52. Mishap that never befell Tommy ~ TILT
++A52 ^Easier: Incline
+ A53. Comic strip Indian ~ REDEYE
++A53 ^Easier: Cheap whiskey
+ A55. Adjective for Taft ~ OBESE
++A55 ^Easier: Plump
+ A57. Sivaism and Shaktism ~ SECTS
++A57 ^Easier: Religious factions
+ A58. Fire ~ FERVOR
++A58 ^Easier: Zeal
+ A60. Them author ~ OATES
++A60 ^Easier: Actor Warren ___
+ A61. Most concise ~ CRISPEST
++A61 ^Easier: Freshest, as celery
+ A63. Monitor ~ KEEPANEYEON
++A63 ^Easier: Watch carefully: 4 wds.
+ A66. Men of La Mancha ~ DONS
++A66 ^Easier: Comedians Adams and Knotts
+ A67. Thirsty, once ~ ADRY
++A67 ^Easier: "Not ___ eye in the house": 2 wds.
+ A68. Wins at mah-jongg ~ WOOS
++A68 ^Easier: Goes a-courting
+ A70. Von ___ Express ~ RYANS
++A70 ^Easier: ___ Hope (TV soap)
+ A71. Hose material ~ NYLON
++A71 ^Easier: Stocking fabric
+ A73. Dundee denial ~ NAE
++A73 ^Easier: Scottish "no"
+ A74. Stripling ~ LAD
++A74 ^Easier: Lass's brother
+ A75. Celebrated ~ FAMOUS
++A75 ^Easier: Renowned
+ A77. Crossword fliers ~ ERNES
++A77 ^Easier: Sea eagles
+ A79. Gothic novel quality ~ EERINESS
++A79 ^Easier: Strangeness
+ A81. Camera accessory ~ FISHEYELENS
++A81 ^Easier: Wide-angle camera attachment: 2 wds.
+ A84. Transfers ~ CEDES
++A84 ^Easier: Yields, as property
+ A86. Gets the point ~ SABES
++A86 ^Easier: Kemo ___ (Tonto's friends)
+ A87. Villain's look ~ SNEER
++A87 ^Easier: Contemptuous smile
+ A88. Aberdeen agreement ~ DAIL
++A88 ^Easier: Scottish "deal" (LAID anag.)
+ A90. Kind of purpose or exhaust ~ DUAL
++A90 ^Easier: Twofold
+ A91. Fine, to Francesca ~ BUENA
++A91 ^Easier: ___ Vista, Virginia
+ A94. There are 22 in a chain ~ YARDS
++A94 ^Easier: Fabric measurements
+ A97. Tent caterpillar ~ EGGER
++A97 ^Easier: Goading one
+ A99. Hammer and Spade ~ PRIVATEEYES
++A99 ^Easier: Detectives: 2 wds.
+ A103. Ocular ~ EYEPIECE
++A103 ^Easier: Telescope part
+ A106. Schnozz ~ SNOOT
++A106 ^Easier: Nose: Sl.
+ A108. Used Carter's '76 election tactic? ~ SMILED
++A108 ^Easier: Beamed happily
+ A109. Road curve ~ ESS
++A109 ^Easier: Between ar and tee
+ A110. Scorpio's mo. ~ NOV
++A110 ^Easier: Autumn month: Abbr.
+ A111. Liquidates ~ SLAYS
++A111 ^Easier: Kills, as a dragon
+ A113. ___ Beach ~ ONTHE
++A113 ^Easier: ___ Waterfront: 2 wds
+ A115. Times ~ ERAS
++A115 ^Easier: Time periods
+ A116. Greek peak ~ OSSA
++A116 ^Easier: Bones (found in a GLOSSARY?)
+ A117. Ann Landers to Abby ~ TWIN
++A117 ^Easier: Minnesota player
+ A119. Door opener, of sorts ~ ELECTRICEYE
++A119 ^Easier: Garage door opener: 2 wds.
+ A122. Interred ~ ENTOMBED
++A122 ^Easier: Buried
+ A124. Relative of jejunal ~ ILEAC
+-A126. Played stagedoor Johnny ~ ADORED
++A124 ^Easier: Intestinal (ALICE anag.)
++A126. Played stage-door Johnny ~ ADORED
++A126 ^Easier: Doted on
+ A127. Rio ___, Argentina ~ NEGRO
++A127 ^Easier: Caucasian's counterpart
+ A129. Abides by ~ OBEYS
++A129 ^Easier: Complies
+ A130. Do electrician's work ~ REWIRE
++A130 ^Easier: Send another telegraph message
+ A132. Herbs of grace ~ RUES
++A132 ^Easier: Regrets
+ A133. Latin spades ~ PALAE
++A133 ^Easier: Old: Prefix (A LEAP anag.)
+ A134. "A London particular" to Dickens ~ AFOG
++A134 ^Easier: In ___ (bewildered): 2 wds.
+ A135. Ms.'s emending mss. at Ms.? ~ EDS
++A135 ^Easier: McMahon and Sullivan
+ A136. Cry from the house ~ ENCORE
++A136 ^Easier: "More! More!"
+ A138. All seriousness aside ~ JOKINGLY
++A138 ^Easier: In a jesting manner
+ A140. Corroded ~ EATEN
++A140 ^Easier: Eroded, with "away"
+ A144. Newsbriefs' kin ~ RECAPS
++A144 ^Easier: News summaries
+ A145. Dehisced ~ GAPED
++A145 ^Easier: Stared open-mouthed
+ A146. Ambitions ~ AIMS
++A146 ^Easier: Goals
+ A148. Goalie's feat ~ SAVE
++A148 ^Easier: Rescue
+ A149. Mine gas ~ FIREDAMP
++A149 ^Easier: Combustible gas (PRIME FAD anag.)
+ A152. Acted as an ancillary ~ AIDED
++A152 ^Easier: Lent a hand
+ A153. Pontius Pilate, for one ~ JUDEAN
++A153 ^Easier: Ancient Palestinian
+ A155. Trim the blades ~ MOW
++A155 ^Easier: Cut the lawn
+ A156. Author Walker, et al. ~ IRAS
++A156 ^Easier: Gershwin and Levin
+ A157. Shepherds, often ~ SEEINGEYEDOGS
++A157 ^Easier: Guides for the blind: 3 wds.
+ A160. King Kong and Dracula, e.g. ~ REMAKE
++A160 ^Easier: Film again
+ A162. Jam ~ JIVE
++A162 ^Easier: Jazzy jargon
+ A163. Corrigenda ~ ERRATA
++A163 ^Easier: Printer's mistakes
+ A164. Aquiline abode ~ EYRIE
++A164 ^Easier: Eagle's nest
+ A165. Mexican agaves ~ AMOLES
++A165 ^Easier: Soap plants (SALOME anag.)
+ A166. Crystal-gazer's phrase ~ ISEE
++A166 ^Easier: "I call them as ___ them": 2 wds.
+ A167. Exhibits impudence ~ SASSES
++A167 ^Easier: Talks back to
+ A168. Like peacock plumes ~ EYED
++A168 ^Easier: Ogled
+ A169. Like Washington (the man, not the city) ~ HONEST
++A169 ^Easier: Adjective for Abe
+ 
+ D1. Board meeting props ~ GRAPHS
++D1 ^Easier: Charts
+ D2. Déjà vu, maybe? ~ REPEAT
++D2 ^Easier: Say again
+ D3. Sergeant's command ~ ATEASE
++D3 ^Easier: Relaxed: 2 wds.
+ D4. Lackluster ~ DIM
++D4 ^Easier: Poorly lit
+ D5. Chemical endings ~ ENES
++D5 ^Easier: Hydrocarbons: Suffix (SEEN anag.)
+ D6. Kind of marathon ~ DANCE
++D6 ^Easier: Imitate Astaire
+ D7. Imagination ~ MINDSEYE
++D7 ^Easier: Envisioning faculty: 2 wds.
+ D8. Mid-month event ~ IDES
++D8 ^Easier: March 15, to Caesar
+ D9. "___ when" ~ SAY
++D9 ^Easier: Declare
+ D10. Archer's goal ~ THEBULLSEYE
++D10 ^Easier: Target center: 2 wds.
+ D11. Tempestuousness ~ FUROR
++D11 ^Easier: Excited uproar
+ D12. Med. sch. subj. ~ ANAT
++D12 ^Easier: Body structure: Abbr.
+ D13. Ode subject ~ URN
++D13 ^Easier: Large coffee dispenser
+ D14. Be in congruence ~ SEEEYETOEYE
++D14 ^Easier: Agree 100%: 4 wds.
+ D15. "Old Rough and Ready" ~ TAYLOR
+-D16. Box office surprise. ~ SLEEPER
++D15 ^Easier: Burton's ex
++D16. Box office surprise ~ SLEEPER
++D16 ^Easier: Dozing one
+ D17. Blueblossom ~ LILAC
++D17 ^Easier: Fragrant flower
+ D18. Rewrite ~ EDIT
++D18 ^Easier: Work on a manuscript
+ D19. Son of Elsie the Cow ~ ELMO
++D19 ^Easier: Early Tarzan player Lincoln
+ D20. Cassandra ~ SEER
++D20 ^Easier: Crystal gazer
+ D23. "Four beasts full ___": Revelations ~ OFEYES
++D23 ^Easier: Pair ___ (peepers): 2 wds.
+ D27. Confederate ~ ALLY
++D27 ^Easier: Partner in war
+ D28. Babies' shoe sizes ~ ONES
++D28 ^Easier: Singles
+ D32. Downwind ~ ALEE
++D32 ^Easier: On the sheltered side
+ D35. Type of tape ~ VIDEO
++D35 ^Easier: Audio's counterpart
+ D37. Leo's charge against Luther ~ HERESY
++D37 ^Easier: Religious dissent
+ D39. Frightened filly, perhaps ~ BOLTER
++D39 ^Easier: Runaway, in a way
+ D40. Douglas, of Being There ~ MELVYN
++D40 ^Easier: Actor ___ Douglas
+ D42. Sylvester P. Pussycat's trademark ~ LISP
++D42 ^Easier: Speech problem
+ D44. Kin of "shucks" ~ HECK
++D44 ^Easier: "What the ___ do we care"
+ D45. Italian bread ~ LIRE
++D45 ^Easier: Italian money
+ D46. Hold in highest reverence ~ SETONESEYESBY
++D46 ^Easier: Respect highly: 4 wds.
+ D47. Cowardly carnivores ~ HYENAS
++D47 ^Easier: "Laughing" animals
+ D48. Sycophant's replies ~ YESSES
++D48 ^Easier: Affirmative answers
+ D50. Extra space ~ LEEWAY
++D50 ^Easier: Plenty of room: Sl.
+ D52. Suffered stage fright ~ TENSEDUP
++D52 ^Easier: Became rigid: 2 wds.
+ D54. June honoree ~ DAD
++D54 ^Easier: Mom and ___
+ D55. Predestine ~ ORDAIN
++D55 ^Easier: Appoint to the ministry
+ D56. Panoramas ~ BIRDSEYEVIEWS
++D56 ^Easier: Scenes seen from above: 2 wds.
+ D57. Milkmaid's aid ~ STOOL
++D57 ^Easier: Barside seat
+ D58. Struck out ~ FANNED
++D58 ^Easier: Used a hand-held cooler
+ D59. "Hamlet" and "Horatio," e.g. ~ ROLES
++D59 ^Easier: Actor's parts
+ D61. ___ tongue molding ~ CALFS
++D61 ^Easier: ___-foot jelly
+ D62. Several ~ SOME
++D62 ^Easier: ___ Like It Hot
+ D64. Place for a pique-nique ~ PARC
++D64 ^Easier: French recreation area (CARP anag.)
+ D65. Writer Ephron ~ NORA
++D65 ^Easier: Asta's mistress
+ D69. Shoe material ~ SUEDE
++D69 ^Easier: Velvety leather
+ D72. Fixed a pen ~ NIBBED
++D72 ^Easier: Sharpened a pen point
+ D75. Wheel inventor ~ FERRIS
++D75 ^Easier: ___ wheel (carnival attraction)
+ D76. Mississippi menaces ~ SNAGS
++D76 ^Easier: Stocking mishaps
+ D78. Desiccates ~ SEARS
+-D80. New, in Nürnberg ~ NEUE
++D78 ^Easier: Roebuck's partner
++D80. New,in Nürnberg ~ NEUE
++D80 ^Easier: New, to a Dutchman
+ D82. Jalopy ~ HEAP
++D82 ^Easier: Pile
+ D83. Neapolitan noblemen ~ SIGNORES
++D83 ^Easier: Sirs: It. (ROSE SING anag.)
+ D85. Schlich and sleech ~ SLIME
++D85 ^Easier: Gooey mud
+ D89. Nikita's successor ~ LEONID
++D89 ^Easier: Soviet president Brezhnev
+ D92. Headlands, old style ~ NESSES
++D92 ^Easier: Crime fighter Elliot, et al.
+ D93. Damascus name ~ ASSAD
++D93 ^Easier: Syrian President Hafez al-___ (is he AS UNHAPPY?)
+ D95. Strike out ~ DELE
++D95 ^Easier: Strike from print
+ D96. La ___ (Milan opera house) ~ SCALA
++D96 ^Easier: Stairway: It. (part of an ESCALATOR?)
+ D98. Campus recruiting grp. ~ ROTC
++D98 ^Easier: College military training: Abbr.
+ D100. Greenlet ~ VIREO
++D100 ^Easier: Preacher bird (I ROVE anag.)
+ D101. King of comedy ~ ALAN
++D101 ^Easier: Alda or Arkin
+ D102. "Ridicule is the best ___ truth": Chesterfield ~ TESTOF
++D102 ^Easier: Stand the ___ time: 2 wds.
+ D103. Choate ~ ENTIRE
++D103 ^Easier: Complete
+ D104. Ululated ~ YOWLED
++D104 ^Easier: Wailed
+ D105. Dose deliverers, of sorts ~ EYEDROPPERS
++D105 ^Easier: Small medicine dispensers
+ D107. Amateur astronomer's viewer ~ THENAKEDEYE
++D107 ^Easier: With ___ (unaided by lenses): 3 wds.
+ D112. Hunts everywhere ~ SCOURS
++D112 ^Easier: Cleans with steel wool
+ D114. Lens cover? ~ EYELID
++D114 ^Easier: Facial blinker
+ D116. Ohmic symbols ~ OMEGAS
++D116 ^Easier: Final Greek letters
+ D118. Bombay barber ~ NAI
++D118 ^Easier: Hindu caste (IAN anag.)
+ D120. Olive or hazel ~ TREE
++D120 ^Easier: Squirrel's home
+ D121. Humorist Pierce ~ EGAN
++D121 ^Easier: The French Connection cop Eddie
+ D123. Heckelphone ~ OBOE
++D123 ^Easier: Reed instrument
+ D125. "Apostles' ___" ~ CREED
++D125 ^Easier: Rocky's opponent Apollo
+ D128. Made a second sounding ~ REGAUGED
++D128 ^Easier: Measured again
+ D131. Houses ~ ENCASES
++D131 ^Easier: Seals in a box
+ D133. Robin Williams role ~ POPEYE
++D133 ^Easier: Olive Oyl's hero
+ D134. "___! I fondly dream": Milton ~ AYME
++D134 ^Easier: Author Marcel (who gets partial PAYMENT?)
+ D137. Rather's The ___ Never Blinks ~ CAMERA
++D137 ^Easier: Photographer's equipment
+ D138. Wear out ~ JADE
++D138 ^Easier: Green gemstone
+ D139. Milliner's merchandise ~ LIDS
++D139 ^Easier: Pot covers
+ D141. Sonora snack ~ TAMALE
++D141 ^Easier: Mexican meat pie
+ D142. Summons the spirits ~ EVOKES
++D142 ^Easier: Elicits
+ D143. Hawaii, of the states ~ NEWEST
++D143 ^Easier: Most recent
+ D144. Sit through a second show ~ RESEE
++D144 ^Easier: View anew
+ D145. Thick-stemmed ~ GIGAS
++D145 ^Easier: Giant: Gr. (IS GAG anag.)
+ D147. Isaac's mother ~ SARAH
++D147 ^Easier: British actress Miles
+ D149. Suva's land ~ FIJI
++D149 ^Easier: Pacific island group
+ D150. Eye colorer ~ IRIS
++D150 ^Easier: Ornamental flower
+ D151. Enthusiastic notice ~ RAVE
++D151 ^Easier: Talk deliriously
+ D152. Pot builder ~ ANTE
++D152 ^Easier: Poker stake
+ D153. Dijon delight ~ JOIE
++D153 ^Easier: ___ de vivre
+ D154. Aronnax's captor ~ NEMO
++D154 ^Easier: Verne's Captain
+ D158. Airspeed abbr. ~ IAS
++D158 ^Easier: Institute for Advanced Studies: Abbr.
+ D159. Carry Nation, e.g. ~ DRY
++D159 ^Easier: Towel off
+ D161. Hiroshima, ___ Amour ~ MON
+-
+-
+-Printed with puzzle:
+-Answer Drawer, page 69
+-FOLD THIS PAGE
+-The crossword on this and the next two pages has two independent
+-sets of clues: "Hard" and "Easier." First, fold this page back on the dashed line so the clues below face the
+-solving grid on page 47. If you use only the Hard Clues (appearing below, and continuing under the grid), you'll find the
+-puzzle uncommonly challenging. If you need help, or prefer a less severe challenge, open to the Easier Clues (tucked
+-
+-Assembly flags:
+-a clue list read twice (Across 1–169 (95 clues) on leaf 47 repeats the one on leaf 47): the page scanned twice? check
+-Down 1-6 (leaf 46) joined as this list's start by its place: printed inside this puzzle's Across list, its numbers ending where the rest begin; it would also fill the Down list of the grid 5x5 on leaf 26 and the grid 5x5 on leaf 44: check
+-
+-OCR review flags:
+-A70: blank-from-image
+-A113: blank-from-image
+-A127: blank-from-image
+-A162: number-missing
+-D9: blank-from-image
+-D23: low-ocr-score, blank-from-image
+-D61: blank-from-image
+-D96: blank-from-image
+-D102: blank-from-image
+-D125: blank-from-image
+-D134: blank-from-image
+-D137: blank-from-image
+-D161: blank-from-image
+-
+-Text step, unsure:
+-A17: LEES for 'Summit, Mo.': the printed clue is probably '___ Summit, Mo.' with the blank dropped, but no crop shows it
+-A88: 'Aberdeen agreement' does not fit DAIL; no crop shows the printed clue
+-title: title, byline and feature are all run together in L12 with the instructions' end; values given from it
++D161 ^Easier: Day after Sunday: Abbr.
++
++
++Settled by a model, from sight: D80

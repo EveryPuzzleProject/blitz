@@ -1,0 +1,33 @@
+--- old/xd/games1981-01-01.xd
++++ new/xd/games1981-01-01.xd
+@@ -1,12 +1,10 @@
+-Title: Communing with the Spirits *
++Title: Communing with the Spirits
++Difficulty: ★
+ Author: John Meux
++Byline: by John Meux
+ Date: 1981-01-01
+-Byline: by John Meux
+-Solution: matched
++Source: https://archive.org/details/games-21-1981-january/page/n30/mode/2up
+ Solution-Source: https://archive.org/details/games-21-1981-january/page/n71/mode/2up
+-Source: https://archive.org/details/games-21-1981-january/page/n30/mode/2up
+-Assembly: hands-off: the harvest's regions, parts linked by assembly (xword-ocr), no person's edits
+-Text-Review: AI reviewer (claude-fable-5-1): 5 change(s), listed in the review
+ 
+ 
+ CAST#SMASH#SCOW
+@@ -107,13 +105,3 @@
+ D63. New Deal agency: Abbr. ~ NRA
+ D64. Animal lair ~ DEN
+ D65. Pigpen ~ STY
+-
+-
+-OCR review flags:
+-A23: blank-from-image
+-A32: blank-from-image
+-A70: blank-from-image
+-D12: blank-from-image
+-D28: blank-from-image
+-D44: number-missing, blank-from-image
+-D51: low-ocr-score, blank-from-image

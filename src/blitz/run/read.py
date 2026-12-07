@@ -36,12 +36,16 @@ ROLE_WORDS = {"grid": "the page with the puzzle's grid", "clues": "a page with c
 
 def task_text(p: dict, names: dict[str, str]) -> str:
     lines = ["Files in this folder:"]
+    pages: dict[str, list[dict]] = {}
     for pg in p["pages"]:
-        n = names[f"{pg['scan']}/{pg['leaf']}"]
-        lines.append(f"  {n}.jpg       {ROLE_WORDS.get(pg['role'], pg['role'])}, {LONG_SIDE} px on the long side")
+        pages.setdefault(names[f"{pg['scan']}/{pg['leaf']}"], []).append(pg)
+    for n, pgs in pages.items():  # each page once, with every role it has for this puzzle
+        lines.append(f"  {n}.jpg       " + "; and ".join(ROLE_WORDS.get(pg["role"], pg["role"]) for pg in pgs)
+                     + f", {LONG_SIDE} px on the long side")
         lines.append(f"  {n}_full.jpg  the same page at full scan resolution")
-        if pg.get("area"):
-            lines.append(f"  {n}_where.jpg a small copy of the page with the puzzle's area outlined in red")
+        if any(pg.get("area") for pg in pgs):
+            lines.append(f"  {n}_where.jpg a small copy of the page with the puzzle's area"
+                         + ("s" if sum(bool(pg.get("area")) for pg in pgs) > 1 else "") + " outlined in red")
     lines += ["", "Which puzzle is meant:"]
     grid = next((pg for pg in p["pages"] if pg["role"] == "grid"), None)
     if grid:
@@ -68,21 +72,24 @@ def prepare(puzzle: Path, task: Path, cache: Path) -> dict:
     p = F.load(puzzle, "puzzle.json")
     task.mkdir(parents=True, exist_ok=True)
     (task / "work").mkdir(exist_ok=True)
-    names, hashes = {}, {}
-    for pg in p["pages"]:
+    names, hashes, areas = {}, {}, {}
+    for pg in p["pages"]:  # a page with two roles (the grid, and where the clues continue) is one image with both areas
+        areas.setdefault(f"{pg['scan']}/{pg['leaf']}", (pg, []))[1].extend([pg["area"]] if pg.get("area") else [])
+    for key, (pg, boxes) in areas.items():
         name = page_name(pg, p["pages"])
-        names[f"{pg['scan']}/{pg['leaf']}"] = name
+        names[key] = name
         src = image_of(cache, pg)
         shutil.copyfile(src, task / f"{name}_full.jpg")
         hashes[name] = F.sha(src)
         im = Image.open(src).convert("RGB")
         k = LONG_SIDE / max(im.size)
         im.resize((round(im.width * k), round(im.height * k)), Image.LANCZOS).save(task / f"{name}.jpg", quality=90)
-        if pg.get("area"):
+        if boxes:
             k2 = 1000 / max(im.size)
             small = im.resize((round(im.width * k2), round(im.height * k2)), Image.LANCZOS)
-            x0, y0, x1, y1 = (v * k2 for v in pg["area"])
-            ImageDraw.Draw(small).rectangle([x0 - 4, y0 - 4, x1 + 4, y1 + 4], outline=(255, 0, 0), width=4)
+            for box in boxes:
+                x0, y0, x1, y1 = (v * k2 for v in box)
+                ImageDraw.Draw(small).rectangle([x0 - 4, y0 - 4, x1 + 4, y1 + 4], outline=(255, 0, 0), width=4)
             small.save(task / f"{name}_where.jpg", quality=85)
     (task / "task.txt").write_text(task_text(p, names), encoding="utf-8")
     shutil.copyfile(F.READER_RULES, task / "READ.md")

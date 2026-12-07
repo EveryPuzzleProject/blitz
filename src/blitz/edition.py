@@ -541,12 +541,14 @@ def _key(ins: dict) -> str:
     return sha256(json.dumps(ins, sort_keys=True, ensure_ascii=False))
 
 
-def run(repo: Path, pub: str, plan: dict | None = None, today: str = "") -> dict:
+def run(repo: Path, pub: str, plan: dict | None = None, today: str = "", only: set | frozenset | None = None) -> dict:
     """Every shipped puzzle's edition, the record of what each was made from, and the manifest, from the repo alone:
     xd/, provenance, the ledger (the publish mark, the owner's declines) and the as-shipped files. `plan`: the ship plan
     being made, whose marks are the freshest (blitz ship takes the review site's records into the ledger before it
-    calls this, so nothing here rests on data the repo doesn't hold). Returns a summary: {made, remade, unchanged, held,
-    differ, kinds, holds, removed, sources, published_by_batch, rows}."""
+    calls this, so nothing here rests on data the repo doesn't hold). `only`: the xdids to make (a puzzle shipped from
+    its folder, src/blitz/run/ship.py): every other puzzle's edition, record entry and manifest row is kept exactly as it
+    was. Returns a summary: {made, remade, unchanged, held, differ, kinds, holds, removed, sources, published_by_batch,
+    rows}."""
     from .ship import PROOF_PAGE, _header, fingerprint, ledger, provenance, rule_of
     repo, today = Path(repo), today or date.today().isoformat()
     if not (repo / "provenance.jsonl").exists():
@@ -566,6 +568,12 @@ def run(repo: Path, pub: str, plan: dict | None = None, today: str = "") -> dict
     made, rows, before = {}, {}, read_manifest(repo)
     version = code_version()
     for xdid in sorted(set(files) | set(prov)):
+        if only is not None and xdid not in only:  # another puzzle: left exactly as the last run left it
+            if xdid in before:
+                rows[xdid] = before[xdid]
+            if xdid in old:
+                made[xdid] = old[xdid]
+            continue
         row, f = prov.get(xdid), files.get(xdid)
         mrow = {"xdid": xdid, "batch": (row or {}).get("batch", ""), "shipped_at": ((row or {}).get("shipped") or {}).get("at", ""),
                 "proof_url": PROOF_PAGE + row["pid"] if row and row.get("pid") else "", "record_url": pages.get(xdid, "")}

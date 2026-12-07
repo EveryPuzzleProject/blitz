@@ -818,81 +818,9 @@ def cmd_harvest(a) -> None:
 
 
 def cmd_puzzle(a) -> None:
-    """The run for one puzzle: each step on each folder named (a batch is a loop)."""
-    from .run import adjudicate, checks, compare, decide, locate, read, trace
-    from .run import folder as F
+    from .run import cli as R
 
-    home = Path.home() / "Projects" / "xword-ocr" / ".cache"
-    cache, store = Path(a.cache or home / "ia"), Path(a.store or home / "artifacts")
-    if a.step in ("serve", "site-files", "take-calls"):
-        from .run import calls as C, serve as S
-        dirs = S.puzzle_dirs([Path(x) for x in a.folders])
-        if a.step == "serve":
-            S.serve(dirs, cache, Path(a.calls_file or Path.home() / ".blitz-local" / "calls.jsonl"), a.port,
-                    [Path(h) for h in (a.harvest or [])])
-        elif a.step == "site-files":
-            if not a.out:
-                raise SystemExit("site-files needs --out <folder>")
-            print(S.bundle(dirs, cache, Path(a.out)))
-        else:
-            rows, source = ((C.local_rows(Path(a.calls_file)), C.local_source(Path(a.calls_file))) if a.calls_file
-                            else C.site_rows())
-            res = {"taken": {}, "already": 0, "refused": [], "no_folder": []}
-            for root in {d.parent for d in dirs.values()}:
-                r = C.take_in(root, [x for x in rows if x.get("pid") in dirs and dirs[x["pid"]].parent == root], source,
-                              local_ok=a.local_ok, agent=a.agent or "")
-                res["taken"].update(r["taken"])
-                res["already"] += r["already"]
-                res["refused"] += r["refused"]
-            elsewhere = [x for x in rows if x.get("pid") not in dirs]
-            print(f"{source}: {sum(res['taken'].values())} call(s) taken in, {res['already']} taken before, "
-                  f"{len(res['refused'])} refused, {len(elsewhere)} for puzzles not in the folders given"
-                  + (f" ({', '.join(sorted({str(x.get('pid')) for x in elsewhere})[:8])})" if elsewhere else ""))
-            for pid, n in res["taken"].items():
-                print(f"  {pid}: {n}: remake it with  blitz puzzle decide {dirs[pid]}")
-            for pid, i, why in res["refused"]:
-                print(f"  refused: {pid} row {i}: {why}")
-        return
-    for d in map(Path, a.folders):
-        records = Path(a.records) if a.records else d.resolve().parents[1] / "pipeline" / "ia"
-        if a.step == "locate":
-            was = F.load(d, "puzzle.json")
-            if was is not None and not a.force:
-                raise SystemExit(f"{d}: puzzle.json exists (state {was.get('state')}); locate --force replaces it, keeping its log")
-            p = locate.from_packet(Path(a.packet), a.pid or d.name, a.pub, records, store, a.batch or "")
-            d.mkdir(parents=True, exist_ok=True)
-            if was is not None:
-                p["log"] = (was.get("log") or []) + [{"at": F.now(), "step": "locate", "tool": F.TOOL,
-                    "says": f"--force: replaced puzzle.json (it was {was.get('state')}"
-                            + (f", decision {was['decision'].get('decision')}" if isinstance(was.get("decision"), dict) else "")
-                            + f", {len(was.get('pages') or [])} pages)"}] + p.get("log", [])
-            F.save(d, "puzzle.json", p)
-            print(f"{d}: located, {len(p['pages'])} pages")
-        elif a.step == "read":
-            info = read.prepare(d, Path(a.task), cache)
-            print(f"{a.task}: {len(info['pages'])} pages, rules {info['rules']}")
-        elif a.step == "collect":
-            m = read.collect(d, Path(a.task), a.reading, a.model, a.tokens, a.seconds, a.role, supersedes=a.supersedes)
-            print(f"{d}: reading {m['reading']} by {m['model']}")
-        elif a.step == "compare":
-            c = compare.run(d)["counts"]
-            print(f"{d.name}: {c['agreed']} of {c['values']} values agreed, {c['differ']} differ")
-        elif a.step == "trace":
-            c = trace.run(d, records, store, cache, a.xword_ocr)["counts"]
-            print(f"{d.name}: clues {c['clues']}, headers {c['headers']}, squares {c['squares']}")
-        elif a.step == "adjudicate":
-            if a.collect:
-                print(f"{d.name}: {adjudicate.collect(d, Path(a.task), a.model, a.tokens, a.seconds)}")
-            else:
-                print(f"{d.name}: {adjudicate.prepare(d, Path(a.task), cache)}")
-        elif a.step == "checks":
-            c = checks.run(d)
-            print(f"{d.name}: {c['passed']} passed, {c['failed']} failed, {c['skipped']} skipped")
-        elif a.step == "decide":
-            o = decide.run(d)
-            print(f"{d.name}: {o['decision']}" + (f" ({o['grade']})" if o["grade"] else ""))
-            for w in o["held"] + o["waits"][:20]:
-                print(f"  {w}")
+    R.main(a)
 
 
 def main(argv=None) -> None:
@@ -1133,40 +1061,8 @@ def main(argv=None) -> None:
     q = sub.add_parser("site-close", help="take puzzles off the public review site")
     q.add_argument("puzzles", nargs="+")
     q.set_defaults(fn=cmd_site_close)
-    q = sub.add_parser("puzzle", help="the run for one puzzle (formats/puzzle-folder.md): locate, read, collect, compare, trace, adjudicate, checks, decide; serve, site-files, take-calls")
-    q.add_argument("step", choices=["locate", "read", "collect", "compare", "trace", "adjudicate", "checks", "decide",
-                                    "serve", "site-files", "take-calls"],
-                   help="serve: the puzzle page and the call on a local server; site-files: the page's files for R2; "
-                        "take-calls: the site's calls into each puzzle's calls.jsonl (then decide remakes it)")
-    q.add_argument("folders", nargs="+", help="puzzle folders (puzzles/<pid>/ in the publication repo)")
-    q.add_argument("--packet", help="locate: the old run's proof packet of the puzzle")
-    q.add_argument("--pid", help="locate: the puzzle's id (default: the folder's name)")
-    q.add_argument("--pub", default="games", help="locate: the publication")
-    q.add_argument("--batch", help="locate: a batch the puzzle is in")
-    q.add_argument("--task", help="read, collect, adjudicate: the task folder")
-    q.add_argument("--reading", type=int, help="collect: the reading's number")
-    q.add_argument("--model", help="collect, adjudicate --collect: the model that did the work")
-    q.add_argument("--role", default="reader", choices=["reader", "extra"], help="collect: reader (votes) or extra (compared, no vote)")
-    q.add_argument("--tokens", type=int, help="collect: tokens the agent used")
-    q.add_argument("--seconds", type=float, help="collect: the agent's wall-clock seconds")
-    q.add_argument("--collect", action="store_true", help="adjudicate: read the adjudicator's answers.tsv")
-    q.add_argument("--supersedes", type=int, help="collect: a re-read takes this voting reading's place")
-    q.add_argument("--force", action="store_true", help="locate: replace an existing puzzle.json (its log is kept)")
-    q.add_argument("--records", help="the publication's pipeline/ia stage records (default: <folder>/../../pipeline/ia)")
-    q.add_argument("--xword-ocr", help="trace: the checkout of the pinned xword-ocr (default $XWORD_OCR, else "
-                                       "~/Projects/xword-ocr; it must be the release src/blitz/toolset.py pins)")
-    q.add_argument("--store", help="xword-ocr's artifact store (default ~/Projects/xword-ocr/.cache/artifacts)")
-    q.add_argument("--cache", help="the page images, <scan>/leafNNNN.jpg (default ~/Projects/xword-ocr/.cache/ia)")
-    q.add_argument("--port", type=int, default=8765, help="serve: the local port")
-    q.add_argument("--calls-file", help="serve: the local file standing in for the site's calls table (default "
-                                        "~/.blitz-local/calls.jsonl); take-calls: take from that file, not the site")
-    q.add_argument("--out", help="site-files: the folder to write")
-    q.add_argument("--local-ok", action="store_true", help="take-calls: take rows from the local stand-in, recorded as "
-                                                          "a local test's (or --agent's): they settle nothing")
-    q.add_argument("--agent", help="take-calls --local-ok: the agent that made the local rows (recorded as kind agent)")
-    q.add_argument("--harvest", action="append", help="serve: a publication repo whose count page and harvest results "
-                                                      "to serve too (/review/count/, /review/results/); repeatable")
-    q.set_defaults(fn=cmd_puzzle)
+    from .run import cli as R
+    R.add_parser(sub, cmd_puzzle)
     q = sub.add_parser("harvest", help="the harvest (design/rethink.md 2b; formats/issue-folder.md): scan, pages, map-task, "
                                        "map-collect, count, pair, results")
     q.add_argument("step", choices=["scan", "pages", "map-task", "map-collect", "count", "pair", "results"])
