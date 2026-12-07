@@ -33,7 +33,7 @@ review site, written to the site's database, or changed in gxd.
     are reused, so a release changes no existing file. A re-scan of GAMES 1982-12 on 1.0 writes back nothing
     and leaves both record files byte-identical (after the fix described under "Found and fixed").
   - **Release notes.** RELEASES.md holds the 1.0.0 notes.
-- **The pin in blitz** (`src/blitz/toolset.py`, branch `claude/xword-ocr-1.0-pin`, PR EveryPuzzleProject/blitz#145).
+- **The pin in blitz** (`src/blitz/toolset.py`, branch `claude/xword-ocr-1.0-pin`, PR EveryPuzzleProject/blitz#146).
   - `XWORD_OCR = "1.0.0"`. `blitz puzzle trace` and `blitz harvest scan|pair` run the checkout given by
     `--xword-ocr`, else `$XWORD_OCR`, else `~/Projects/xword-ocr`.
   - They refuse a checkout whose version is not the pin. `BLITZ_XWORD_OCR_UNPINNED=1` overrides this while a
@@ -129,13 +129,13 @@ The per-puzzle table is in xword-ocr RELEASES.md.
 
 | repo | what changed | PR |
 |---|---|---|
-| blitz | `toolset.py` (the pin, 0.x); `run/trace.py` (calls the tool); the CLI's `--xword-ocr` for puzzle and harvest and `--xword-ocr-0x` for sync; `harvest/cli.py`; `sync.py` (old commands via 0.x); messages in `ship.py` (triage) and `sitebatch.py` (watch); MAINTAINING.md (every old command, the checkouts); CLAUDE.md; site/README.md; formats/README.md; tools/collegian/scan.py | EveryPuzzleProject/blitz#145 |
+| blitz | `toolset.py` (the pin, 0.x); `run/trace.py` (calls the tool); the CLI's `--xword-ocr` for puzzle and harvest and `--xword-ocr-0x` for sync; `harvest/cli.py`; `sync.py` (old commands via 0.x); messages in `ship.py` (triage) and `sitebatch.py` (watch); MAINTAINING.md (every old command, the checkouts); CLAUDE.md; site/README.md; formats/README.md; tools/collegian/scan.py | EveryPuzzleProject/blitz#146 |
 | games | fixes.toml comments (docs/fixing.md, checkpoint); editorial.md (textstep) | EveryPuzzleProject/games#52 |
 | judge | CLAUDE.md (where the tools are, 0.x) | EveryPuzzleProject/judge#9 |
-| collegian | fixes.toml comments (collegian-run2.md, pubrules); manager/README.md (the run worktree, watch) | EveryPuzzleProject/collegian#9 |
-| newyorkworld | fixes.toml comments (fixing.md, pubrules, linkedends); docs/SENTINEL-BATCH.md (the harvest command) | EveryPuzzleProject/newyorkworld#6 |
-| bostonglobe | fixes.toml comments (fixing.md) | EveryPuzzleProject/bostonglobe#4 |
-| tools | `epp scans restore`'s next-step message (relink via 0.x) | EveryPuzzleProject/tools#3 |
+| collegian | fixes.toml comments (collegian-run2.md, pubrules); manager/README.md (the run worktree, watch) | EveryPuzzleProject/collegian#11 |
+| newyorkworld | fixes.toml comments (fixing.md, pubrules, linkedends); docs/SENTINEL-BATCH.md (the harvest command) | EveryPuzzleProject/newyorkworld#40 |
+| bostonglobe | fixes.toml comments (fixing.md) | EveryPuzzleProject/bostonglobe#8 |
+| tools | `epp scans restore`'s next-step message (relink via 0.x) | EveryPuzzleProject/tools#2 |
 
 **Left as they are on purpose:**
 - **Dated records** (blitz design/*.md, the manager reports): they describe what ran then, with the commands
