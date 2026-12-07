@@ -1,0 +1,13 @@
+GRID  candidate 15x15  key 15x15  key letter squares 180
+  letters that differ: 0   left unknown by candidate: 0   shape (letter vs no square): 0   '#' vs '_' only: 0
+
+CLUES  key 88 (88 with text)  candidate 88  in both 88
+  exact 80   whitespace/punctuation/case/quotes only 8   differs in words 0
+  missing from candidate (0): 
+  extra in candidate (0): 
+
+HEADERS that differ: 1
+  title [words]
+    candidate: No. 36
+    key:       Judge's Crossword Puzzle No. 36
+  (not compared: clue-source, date, number, solution-source, source; --all-headers to include)

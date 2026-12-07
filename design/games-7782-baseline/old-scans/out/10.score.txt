@@ -1,0 +1,15 @@
+GRID  candidate 12x12  key 12x12  key letter squares 71
+  letters that differ: 0   left unknown by candidate: 0   shape (letter vs no square): 0   '#' vs '_' only: 0
+
+CLUES  key 29 (27 with text)  candidate 27  in both 27
+  exact 27   whitespace/punctuation/case/quotes only 0   differs in words 0
+  unclued in the key, not scored: 1-2; 33-34
+  missing from candidate (0): 
+  extra in candidate (0): 
+  answers (~) that differ (1): 5-25:FUROR/FURORE
+
+HEADERS that differ: 1
+  title [words]
+    candidate: FUN'S "EASTER" CROSS-WORD PUZZLE
+    key:       FUN's Cross-Word Puzzle
+  (not compared: copyright, date, description, number, solution-source, source; --all-headers to include)

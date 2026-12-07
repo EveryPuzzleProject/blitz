@@ -1,0 +1,15 @@
+Task: transcribe ONE crossword puzzle from the page images in this folder, following the conventions given with this task.
+
+Source: pages of a humour magazine. The scans are old and poor in places.
+
+Files:
+  p1.jpg  /  p1_full.jpg  - clue page: p1.jpg is a copy for reading (long side at most about 2400 px); p1_full.jpg is the original scan.
+  p2.jpg  /  p2_full.jpg  - grid page: p2.jpg is a copy for reading (long side at most about 2400 px); p2_full.jpg is the original scan.
+  sol.jpg  /  sol_full.jpg  - printed solution page (same pair of copies).
+
+Which puzzle is meant:
+  p1: The clues for the puzzle are in the lower right of this page, under a heading beginning 'Key to ...' (in this magazine that word names the list of clues, not the answers), then 'Horizontal' and 'Vertical'.
+  p2: The puzzle's empty grid is the large grid on this page, with its number at the top left. A reader has pencilled some letters into it: those are not printed and are not part of the puzzle. The small printed filled-in grid at the bottom of this page is the answer to an earlier puzzle: ignore it. The contributor's credit is printed to the left of that small grid.
+  sol: a page from the next issue. This puzzle's solution is the small printed filled-in grid at the bottom centre, captioned as the answer to the puzzle numbered on p2. The large grid at the top of this page (pencilled in by a reader) is a different puzzle: ignore it.
+
+Take the grid's letters from the printed solution.

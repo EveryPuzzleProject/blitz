@@ -26,8 +26,12 @@ number is an estimate or rests on an assumption, it says so.
   no grid or clue errors found, all four held puzzles read, about $2 and three minutes each.
   It records no crops, so it is not a replacement as it stands. It does change what the
   refactor should be.
+- **The same held on old scans** (six New York World 1914, six Judge): no grid or clue-word
+  errors, misprints kept as printed, and its stated doubts were honest. And each clue can
+  be traced to its place on the page from the OCR we already record, with no layout stages.
 - **Recommendation:** do not start GAMES 1983-85 on the current tools, and do not finish the
-  old refactor as planned either. Run a short reader-first pilot (below), then decide.
+  old refactor as planned either. Redesign around a model reading the page, with the puzzle
+  as the unit, and prove it on one fresh GAMES year (section 6).
 
 ## 1. What came out
 
@@ -178,6 +182,75 @@ puzzle, about $24 for all twelve at the same assumed prices.
 - Per-puzzle cost is higher than the pipeline's per-puzzle cost. It is only cheaper once
   the cost of building and running the pipeline is counted.
 
+## 4b. The same test on old scans
+
+Twelve more puzzles, same method (seed 1924): six from the New York World's Fun supplement,
+1914 (poor newsprint scans, diamond and X-shaped grids, clues labelled by square pairs) and
+six from Judge, 1925-37 (clean microfilm, crowded pages). All twelve had a printed solution
+in the sample. This time each reader also had to list every value it was unsure of, with
+how sure it was and whether it decided by sight or by context.
+
+**Result, against the page.**
+
+| | Model reading the page | Reviewed file |
+|---|---|---|
+| Grid letters wrong | 0 | 2 |
+| Clue text wrong (words) | 0 | 0 |
+| Clue text wrong (punctuation) | 2 | 1 |
+| Clue labels wrong | 0 | 2 |
+| Answer string not matching its own grid | 1 | 0 |
+
+- 931 clues compared: 920 identical, 11 differing only in punctuation or quote style.
+- A sample of 276 values where both readings agreed (180 from the World, 96 from Judge) was
+  checked against the page: 275 confirmed, none wrong, one label that no one can read from
+  the scan.
+- Nothing was left unreadable. Printed misprints were kept as printed every time, including
+  a misprinted answer-key letter and five misprinted clue labels.
+
+**Were its doubts honest?** Of 57 doubts listed: 51 were in fact right, 1 wrong (a hyphen
+taken for a smudge), 3 cannot be settled by anyone from the scan, 2 were conventions. Both
+values marked as a guess are among the three that cannot be settled. Three problems were
+not flagged: two punctuation marks, and one answer string that disagreed with the reader's
+own grid, which a mechanical check catches. Two values were in effect solved rather than
+read (a blotted solution letter, an ambiguous label); both were disclosed as guesses from
+context.
+
+**Limits.** The six World reference files were themselves read by model agents from the same
+scans, which is why the agreement sample went back to the page. The checker is a model. No
+puzzle in the sample lacked a printed solution, so "read, don't solve" was only lightly
+tested. These are twelve puzzles.
+
+## 4c. Crop boxes without layout analysis
+
+Can each clue of a transcription be traced to its place on the page using only the page OCR
+we already record? The test aligned each clue's text to the OCR's text lines; no regions,
+parts or assembly. A sample of the resulting crops was looked at.
+
+| | GAMES 1980-82 | Judge 1925-37 | New York World 1914 |
+|---|---|---|---|
+| Clues | 2,369 | 534 | 288 |
+| Confident box | 98.6% | 84% (about 97% with one scoring fix) | 77% |
+| Doubtful box | 1.1% | 13% | 5% |
+| No box | 0.3% | 2% | 17% |
+| At least a loose box (the column between aligned neighbours) | | 99.8% | 95% |
+| Confident boxes showing the wrong clue, of those looked at | 0 of 40 | 0 of 15 | 0 of 15 |
+| OCR text agrees with the transcription | 98.9% | 97% | 71% |
+
+- It takes seconds per puzzle and needs only the recorded OCR, the transcription and which
+  pages the puzzle is on.
+- Where it fails, it fails to no box or a partial box, not to a confident wrong one.
+- The grid needs the existing grid finder; OCR alone falls a cell short on two sides.
+- **OCR as a second witness** works on GAMES and Judge. On the World it does not: of 40
+  disagreements looked at across all three sources, the transcription was right in all 40.
+  On poor scans the OCR can show a person where to look but cannot check the text.
+- The fixes that reached these numbers on GAMES were tuned on the same twelve puzzles, so
+  those figures are optimistic.
+
+**What this means for crops.** Tracing a value back to the page is cheap once the text is
+right: tight on good scans, loose on bad ones. That is enough for the case crops were
+wanted for (a reader's doubt, a disagreement, a bug report: open that value beside the scan
+and make a call). It does not have to be a crop for every element, built before ship.
+
 ## 5. The state of blitz and xword-ocr
 
 From an independent read of both codebases and their history:
@@ -230,27 +303,41 @@ Three readings of the evidence, and what each implies:
    the result (numbering, answer lengths, grid against the printed key, two independent
    readings compared), and show it for review.
 
-**Recommendation: test the third before investing in the first.** A pilot of about a week:
+**Recommendation: design for the third, and prove it on a fresh batch before retiring
+anything.** Sections 4b and 4c were run after this recommendation was first written, and
+they answered the two questions it left open: the reader holds up on old scans, and tracing
+a clue to the page does not need the layout stages. What remains untested is everything
+around the reader: finding the puzzles and their pages, puzzles with no printed solution,
+and a person's audit of a sample.
 
-- One fresh GAMES year (1983), counted first so there is a denominator.
-- Harvest as now, to find pages. Then a reader per puzzle, a second independent reader,
-  a mechanical diff and the existing checks.
-- The one new piece: provenance. The reader names a box on the page for each clue and the
-  grid, the tools cut the crops, and the packet is built from those, so the proof page
-  works unchanged. If the reader cannot place boxes well enough, that is the finding, and
-  the pilot falls back to locating each clue's text with the existing OCR.
-- Measure the same things as this report: yield against the count, errors on an audited
-  sample, tokens, hours, messages from the owner.
-- Whatever the result, adopt the second reading (packet as contract, per-publication code)
-  and the version pinning, since both hold in either future.
+The owner's direction for the rethink (2026-12-06):
 
-If the pilot holds up, the refactor becomes smaller and different: a thin run driver around
-a reader, and xword-ocr slimmed to harvest and image tools. If it does not, the planned
-refactor goes ahead with better evidence for where its limits are.
+- Agent-forward, producing auditable artifacts that trace back to the source.
+- The puzzle is the main unit: its own record, state, tool versions and history. A batch
+  is a grouping for reporting and publishing; nothing runs or goes stale at batch level.
+- xword-ocr is versioned, so finished work is not rebuilt when the tools change.
+- Per-publication code is acceptable where it gets a publication's pages to the same
+  artifacts.
+- Crops serve doubts, disagreements and bug reports: a way back to a view where a person
+  can make a call. They are not a precondition for every element.
+
+What the evidence here adds to that:
+
+- Two independent readings and a mechanical comparison, with the checks we have (numbering,
+  answer lengths, each answer against the grid, grid against the printed key), are the
+  guard against invented text. A reader's listed doubts are worth collecting: they were
+  honest in the test.
+- Letters that are solved and not read must be marked as such, always.
+- OCR is a second witness on good scans and only a locator on poor ones.
+- Count the crosswords in an issue before running it, so yield has a denominator.
+- A cost line per batch (tokens, hours, owner messages, against puzzles shipped), kept as
+  the work goes, not reconstructed afterwards.
+
+The first run of the new design should be one fresh GAMES year, measured the same way as
+this report, with a sample audited by a person.
 
 **Decisions for the owner:**
 
-- Whether to run the pilot before anything else.
 - How xd should hold squares that are not one letter in one entry (circles outside
   entries, pictures, digits, rebus): five withdrawals and two of the four held puzzles turn
   on it.
@@ -269,3 +356,9 @@ refactor goes ahead with better evidence for where its limits are.
   transcription and notes (`out/`), the scorer, and the adjudication (`judge/`). The page
   scans and crops are not in the repo. The sample was drawn with seed 8082, the agreement
   sample with seed 1982. Per-reader tokens came from the readers' transcripts.
+- Old-scan test: `games-7782-baseline/old-scans/` (rules and conventions given to the
+  readers, each transcription with its doubts file, the scorer, the rulings and the
+  agreement sample). Sample seed 1924, agreement sample seed 1914.
+- Crop boxes: `games-7782-baseline/boxes/` (the alignment and verification scripts, the samples
+  looked at and the old-scan summary; the boxes themselves and the crops are not in the
+  repo).

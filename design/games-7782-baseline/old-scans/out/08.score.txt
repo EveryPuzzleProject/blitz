@@ -1,0 +1,13 @@
+GRID  candidate 15x15  key 15x15  key letter squares 172
+  letters that differ: 0   left unknown by candidate: 0   shape (letter vs no square): 0   '#' vs '_' only: 0
+
+CLUES  key 80 (80 with text)  candidate 80  in both 79
+  exact 79   whitespace/punctuation/case/quotes only 0   differs in words 0
+  missing from candidate (1): A13
+  extra in candidate (1): A12
+
+HEADERS that differ: 1
+  byline [minor]
+    candidate: Submitted by Geo. R. Beecher, Columbus, O.
+    key:       Submitted by Geo. R. Beecher, Columbus, O
+  (not compared: date, number, solution-source, source; --all-headers to include)

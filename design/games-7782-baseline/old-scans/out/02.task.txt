@@ -1,0 +1,13 @@
+Task: transcribe ONE crossword puzzle from the page images in this folder, following the conventions given with this task.
+
+Source: a clipping of a page of a newspaper's Sunday humour supplement (the puzzle only). The scans are old and poor in places.
+
+Files:
+  p1.jpg  /  p1_full.png  - puzzle page: p1.jpg is a copy for reading (long side at most about 2400 px); p1_full.png is the original scan.
+  sol.jpg  /  sol_full.png  - printed solution page (same pair of copies).
+
+Which puzzle is meant:
+  p1: The puzzle is the diamond-shaped crossword with its numbered list of clues below it.
+  sol: the page carrying this puzzle's printed solution, from the following week. The solution is the filled-in diamond grid in the centre, under the heading about last week's puzzles; its centre carries the same number that is printed in the centre of the puzzle's grid. Ignore everything else on the page.
+
+Take the grid's letters from the printed solution.
