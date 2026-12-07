@@ -397,7 +397,7 @@ def run(puzzle: Path, records: Path, store: Path, legacy: Path) -> dict:
     clue_ids = [f"clue:{k}" for k in order]
     count = lambda ids: {t: sum(1 for i in ids if res[i]["tightness"] == t) for t in ("tight", "loose", "page")}
     out = {"format": "trace/1", "tool": F.TOOL, "version": VERSION, "made": F.now(), "readings": ns,
-           "inputs": F.inputs(puzzle, [f"readings/{n}.xd" for n in ns]),
+           "inputs": F.inputs(puzzle, [f"readings/{n}.xd" for n in ns] + [F.PAGES]),
            "pages": src, "counts": {"clues": count(clue_ids), "headers": count([i for i in res if i.startswith("header:")]),
                                     "squares": {k: v["tightness"] for k, v in squares.items()}},
            "seconds": round(time.perf_counter() - t0, 2),

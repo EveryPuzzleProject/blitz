@@ -1,0 +1,194 @@
+"""The puzzle page and the call (src/blitz/puzzle.html, design/rethink.md section 4) over puzzle folders.
+
+- `files(...)`: the files the page reads, in the layout it reads them from: `index.json` (the puzzles, their
+  state and why, as decide recorded them), `<pid>/<file>` (the folder's files, as they are), and
+  `scans/<scan>/leafNNNN.jpg` with `leafNNNN.json` (the page image and its full-scan size: boxes are in
+  full-scan pixels, so a smaller copy is drawn to scale). `bundle` writes them to a folder, for R2.
+- `serve`: a local, auto-reloading server: the page (read from src/blitz/puzzle.html on every request), the
+  files straight from the puzzle folders and the page-image cache, and `/api/calls`, a local file standing in
+  for the site's `calls` table (site/schema-9-calls.sql). Nothing here writes to a puzzle folder: calls reach
+  calls.jsonl only through `blitz puzzle take-calls`.
+"""
+from __future__ import annotations
+
+import json
+import mimetypes
+import re
+import threading
+from datetime import datetime, timezone
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import parse_qs, unquote, urlparse
+
+from . import folder as F
+
+PAGE = Path(__file__).resolve().parents[1] / "puzzle.html"
+FOLDER_FILES = re.compile(r"(puzzle\.json|compare\.json|checks\.json|trace\.json|calls\.jsonl|transcription\.xd|"
+                          r"readings/\d+\.(xd|doubts\.tsv|json))")
+LEAF = re.compile(r"scans/([\w.-]+)/leaf(\d{4})\.(jpg|json)")
+
+
+def puzzle_dirs(roots: list[Path]) -> dict[str, Path]:
+    """{pid: folder} for each puzzle folder named, or under a `puzzles/` folder named."""
+    out = {}
+    for r in map(Path, roots):
+        for d in ([r] if (r / "puzzle.json").exists() else sorted(x for x in r.iterdir() if (x / "puzzle.json").exists())):
+            out[d.name] = d
+    return out
+
+
+def index(dirs: dict[str, Path]) -> dict:
+    """The list of puzzles the page opens with: what puzzle.json and transcription.xd record, nothing worked out."""
+    rows = []
+    for pid, d in sorted(dirs.items()):
+        p = F.load(d, "puzzle.json") or {}
+        dec = p.get("decision") or {}
+        t = d / "transcription.xd"
+        title = F.parse_xd(t.read_text(encoding="utf-8"))["headers"].get("Title", "") if t.exists() else ""
+        rows.append({"id": pid, "publication": p.get("publication"), "issue": p.get("issue"), "title": title,
+                     "state": p.get("state"), "decision": dec.get("decision"), "grade": dec.get("grade"),
+                     "waits": dec.get("waits") or [], "held": dec.get("held") or [],
+                     "pages": [{"scan": pg["scan"], "leaf": pg["leaf"], "role": pg["role"], "area": pg.get("area")} for pg in p.get("pages") or []],
+                     "files": [f for f in ("puzzle.json", "compare.json", "checks.json", "trace.json", "calls.jsonl", "transcription.xd")
+                               if (d / f).exists()] + [f"readings/{f.name}" for f in sorted((d / "readings").glob("*")) if f.is_file()]})
+    return {"format": "puzzle-index/1", "made": F.now(), "puzzles": rows}
+
+
+def leaf_info(cache: Path, scan: str, leaf: int) -> dict | None:
+    from PIL import Image
+    f = Path(cache) / scan / f"leaf{leaf:04d}.jpg"
+    if not f.exists():
+        return None
+    with Image.open(f) as im:
+        return {"scan": scan, "leaf": leaf, "width": im.width, "height": im.height}
+
+
+def bundle(dirs: dict[str, Path], cache: Path, out: Path, width: int = 2400) -> dict:
+    """The page's files in a folder (for R2's `puzzles/` prefix): index.json, each folder's files, and each page
+    image the folders name, at most `width` pixels wide, with its full-scan size."""
+    from PIL import Image
+    out = Path(out)
+    out.mkdir(parents=True, exist_ok=True)
+    (out / "index.json").write_text(json.dumps(index(dirs), indent=1, ensure_ascii=False) + "\n", encoding="utf-8", newline="\n")
+    leaves, n = set(), 0
+    for pid, d in dirs.items():
+        for f in d.rglob("*"):
+            rel = f.relative_to(d).as_posix()
+            if f.is_file() and FOLDER_FILES.fullmatch(rel):
+                (out / pid / rel).parent.mkdir(parents=True, exist_ok=True)
+                (out / pid / rel).write_bytes(f.read_bytes())
+                n += 1
+        leaves |= {(pg["scan"], pg["leaf"]) for pg in (F.load(d, "puzzle.json") or {}).get("pages") or []}
+    missing = []
+    for scan, leaf in sorted(leaves):
+        info = leaf_info(cache, scan, leaf)
+        if info is None:
+            missing.append(f"{scan}/leaf{leaf:04d}")
+            continue
+        (out / "scans" / scan).mkdir(parents=True, exist_ok=True)
+        with Image.open(Path(cache) / scan / f"leaf{leaf:04d}.jpg") as im:
+            im = im.convert("RGB")
+            if im.width > width:
+                im = im.resize((width, round(im.height * width / im.width)), Image.LANCZOS)
+            im.save(out / "scans" / scan / f"leaf{leaf:04d}.jpg", "JPEG", quality=82, optimize=True)
+        (out / "scans" / scan / f"leaf{leaf:04d}.json").write_text(json.dumps(info) + "\n", encoding="utf-8")
+    return {"puzzles": len(dirs), "files": n, "pages": len(leaves) - len(missing), "missing": missing}
+
+
+# ---- the local server ---------------------------------------------------------------------------------------
+
+class LocalCalls:
+    """A local file standing in for the site's `calls` table: one row a line, ids counted up, `at` set here."""
+
+    def __init__(self, path: Path):
+        self.path, self.lock = Path(path), threading.Lock()
+
+    def rows(self, pid: str | None = None) -> list[dict]:
+        if not self.path.exists():
+            return []
+        rows = [json.loads(ln) for ln in self.path.read_text(encoding="utf-8").splitlines() if ln.strip()]
+        return [r for r in rows if pid is None or r.get("pid") == pid]
+
+    def insert(self, row: dict) -> dict:
+        keep = ("pid", "value", "choice", "reading", "typed", "correction", "note", "who", "shown")
+        with self.lock:
+            rows = self.rows()
+            r = {"id": max([x.get("id", 0) for x in rows] + [0]) + 1, **{k: row.get(k) for k in keep},
+                 "user_id": "local", "at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")}
+            self.path.parent.mkdir(parents=True, exist_ok=True)
+            with self.path.open("a", encoding="utf-8", newline="\n") as f:
+                f.write(json.dumps(r, ensure_ascii=False) + "\n")
+        return r
+
+
+def stamp(dirs: dict[str, Path], calls: LocalCalls) -> dict:
+    """What changed, for the page's auto-reload: the page's own source, and the data it draws."""
+    m = lambda f: f.stat().st_mtime if f.exists() else 0
+    data = max([m(calls.path)] + [m(f) for d in dirs.values() for f in d.rglob("*") if f.is_file()])
+    return {"page": m(PAGE), "data": data}
+
+
+def serve(dirs: dict[str, Path], cache: Path, calls_file: Path, port: int = 8765) -> None:
+    calls = LocalCalls(calls_file)
+
+    class H(BaseHTTPRequestHandler):
+        def log_message(self, *a):
+            pass
+
+        def send(self, code: int, body: bytes, ctype: str = "application/json; charset=utf-8") -> None:
+            self.send_response(code)
+            self.send_header("Content-Type", ctype)
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def json(self, obj, code: int = 200) -> None:
+            self.send(code, json.dumps(obj, ensure_ascii=False).encode("utf-8"))
+
+        def do_GET(self):
+            u = urlparse(self.path)
+            path = unquote(u.path)
+            if path in ("/", "/review/puzzle"):
+                self.send_response(302)
+                self.send_header("Location", "/review/puzzle/" + (f"?{u.query}" if u.query else ""))
+                self.end_headers()
+                return
+            if path == "/review/puzzle/":
+                return self.send(200, PAGE.read_bytes(), "text/html; charset=utf-8")
+            if path == "/api/version":
+                return self.json(stamp(dirs, calls))
+            if path == "/api/calls":
+                return self.json(calls.rows((parse_qs(u.query).get("pid") or [None])[0]))
+            if path == "/files/index.json":
+                return self.json(index(dirs))
+            m = LEAF.fullmatch(path[len("/files/"):]) if path.startswith("/files/") else None
+            if m:
+                scan, leaf, ext = m.group(1), int(m.group(2)), m.group(3)
+                if ext == "json":
+                    info = leaf_info(cache, scan, leaf)
+                    return self.json(info) if info else self.json({"error": "no such page image"}, 404)
+                f = Path(cache) / scan / f"leaf{leaf:04d}.jpg"
+                return self.send(200, f.read_bytes(), "image/jpeg") if f.exists() else self.json({"error": "no such page image"}, 404)
+            m = re.fullmatch(r"/files/([\w.-]+)/(.+)", path)
+            if m and m.group(1) in dirs and FOLDER_FILES.fullmatch(m.group(2)):
+                f = dirs[m.group(1)] / m.group(2)
+                if f.exists():
+                    ctype = mimetypes.guess_type(f.name)[0] or "text/plain"
+                    return self.send(200, f.read_bytes(), ctype + "; charset=utf-8" if "json" in ctype or "text" in ctype else ctype)
+            return self.json({"error": "not found"}, 404)
+
+        def do_POST(self):
+            if urlparse(self.path).path != "/api/calls":
+                return self.json({"error": "not found"}, 404)
+            try:
+                row = json.loads(self.rfile.read(int(self.headers.get("Content-Length") or 0)) or b"{}")
+            except ValueError:
+                return self.json({"error": "not JSON"}, 400)
+            if row.get("pid") not in dirs or not row.get("value") or not row.get("choice"):
+                return self.json({"error": "a call needs pid (a puzzle here), value and choice"}, 400)
+            return self.json(calls.insert(row), 201)
+
+    srv = ThreadingHTTPServer(("127.0.0.1", port), H)
+    print(f"http://127.0.0.1:{port}/review/puzzle/  ({len(dirs)} puzzles; calls go to {calls_file})", flush=True)
+    srv.serve_forever()

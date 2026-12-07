@@ -191,7 +191,12 @@ def test_adjudication_after_checks_is_refused_until_checks_rerun(tmp_path):
     with pytest.raises(decide.Stale):
         decide.run(d)
     checks.run(d)
+    # a model's settle with no line in calls.jsonl does not count (review of #140, minor 2)
     out = decide.run(d)
+    assert out["decision"] == "wait" and any("calls.jsonl has no such call" in w for w in out["waits"])
+    (d / "calls.jsonl").write_text(json.dumps({"value": "clue:A1", "who": {"kind": "model", "model": "m3"},
+                                               "chosen": None, "settles": True}) + "\n", encoding="utf-8")
+    out = decide.run(d)  # only calls.jsonl changed since checks: decide re-runs checks first
     assert out["decision"] == "wait" and any("labels-match" in w for w in out["waits"])
     assert formats.check_puzzle_folder(d) == []
 

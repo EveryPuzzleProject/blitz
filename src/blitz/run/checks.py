@@ -1,7 +1,8 @@
 """Checks: the mechanical checks on the puzzle as the readings and calls make it. Writes checks.json.
 
 The puzzle checked is the merge (merge()): the two readings' agreed values, each differing value as it was
-settled, and reading 1's value where a difference still waits (marked unsettled). Each check is pass,
+settled, every person's standing call (calls.jsonl), and reading 1's value where a difference still waits
+(marked unsettled). Each check is pass,
 fail or skipped (with why); a fail sends the puzzle to a person at decide. The same checks are also run
 on each reading on its own and reported, so a fault can be told from a difference.
 """
@@ -14,44 +15,79 @@ from pathlib import Path
 from . import folder as F
 from ..check import slots
 
-VERSION = "checks/2"
+VERSION = "checks/3"
 _NUM_IN = re.compile(r"(?<![\d,.$/:-])(\d{1,3})(?:\.|\s+)\s*[A-Z\"'][a-z]")
 
 
+def _set(headers: dict, grid: list[list[str]], clues: dict, order: list[str], vid: str, v, xs: dict) -> None:
+    """Make value vid v in the merge (None: the value is not there). xs: the voting readings, parsed, for a clue
+    one reading lacks and for a grid taken whole."""
+    kind, _, where = vid.partition(":")
+    if kind == "header":
+        if v is None:
+            headers.pop(where, None)
+        else:
+            headers[where] = v
+    elif kind == "cell":
+        r, c = map(int, re.match(r"r(\d+)c(\d+)", where).groups())
+        if r - 1 < len(grid) and c - 1 < len(grid[r - 1]):
+            grid[r - 1][c - 1] = v if v is not None else "?"
+    elif kind == "grid":
+        grid[:] = [list(row) for row in v]
+    elif kind == "clue":
+        if v is None:
+            if where in clues:
+                clues.pop(where)
+                order.remove(where)
+        elif where in clues:
+            clues[where]["text"] = v
+        else:
+            src = next((x["clues"][where] for x in xs.values() if where in x["clues"]), None)
+            m = re.fullmatch(r"([AD])(\d+)(?:\^(.+))?", where)
+            clues[where] = dict(src) if src else {"dir": m.group(1), "num": int(m.group(2)), "set": m.group(3) or "", "answer": ""}
+            clues[where]["text"] = v
+            order.append(where)
+
+
 def merge(puzzle: Path) -> dict:
-    """{headers, grid, clues, order, unsettled: [value ids], readings}: the puzzle as the readings and calls make it."""
+    """{headers, grid, clues, order, unsettled, why, called, wrong, readings}: the puzzle as the readings and calls
+    make it. A model's settle counts only with its line in calls.jsonl; a person's standing call (calls.standing)
+    sets its value over both readings and any model's settle; a `wrong` mark sets nothing and is listed."""
+    from . import calls as C
     cmp_ = F.load(puzzle, "compare.json")
     a, b = cmp_["readings"]
-    xa = F.parse_xd((puzzle / "readings" / f"{a}.xd").read_text(encoding="utf-8"))
-    xb = F.parse_xd((puzzle / "readings" / f"{b}.xd").read_text(encoding="utf-8"))
+    xs = {n: F.parse_xd((puzzle / "readings" / f"{n}.xd").read_text(encoding="utf-8")) for n in (a, b)}
+    xa = xs[a]
     headers, grid = dict(xa["headers"]), [list(r) for r in xa["grid"]]
     clues, order = {k: dict(v) for k, v in xa["clues"].items()}, list(xa["order"])
-    unsettled = []
+    unsettled, why = [], {}
     for d in cmp_["differ"]:
         s = d.get("settled") or {}
         if "value" not in s:
             unsettled.append(d["id"])
+            why[d["id"]] = s.get("waits") or (d.get("route") or {}).get("why") or "not adjudicated"
             continue
-        v, (kind, _, where) = s["value"], d["id"].partition(":")
-        if kind == "header":
+        if s.get("by") == "adjudicator" and not C.model_settle_has_call(puzzle, d["id"], s):
+            unsettled.append(d["id"])
+            why[d["id"]] = "compare.json says a model settled it, but calls.jsonl has no such call"
+            continue
+        _set(headers, grid, clues, order, d["id"], s["value"], xs)
+    called, wrong = {}, {}
+    for vid, c in C.standing(puzzle).items():
+        sets, v = C.value_of(c)
+        if not sets:
+            wrong[vid] = c
+            continue
+        if vid == "grid":
+            n = c.get("picked_reading")
+            v = xs[n]["grid"] if n in xs else None
             if v is None:
-                headers.pop(where, None)
-            else:
-                headers[where] = v
-        elif kind == "cell":
-            r, c = map(int, re.match(r"r(\d+)c(\d+)", where).groups())
-            grid[r - 1][c - 1] = v
-        elif kind == "clue":
-            if v is None:
-                clues.pop(where, None)
-                order.remove(where)
-            elif where in clues:
-                clues[where]["text"] = v
-            else:
-                clues[where] = dict(xb["clues"][where])
-                at = xb["order"].index(where)
-                prev = next((k for k in reversed(xb["order"][:at]) if k in clues and k != where), None)
-                order.insert(order.index(prev) + 1 if prev in order else 0, where)
+                continue
+        _set(headers, grid, clues, order, vid, v, xs)
+        called[vid] = c
+        if vid in unsettled:
+            unsettled.remove(vid)
+            why.pop(vid, None)
     rows = ["".join(r) for r in grid]
     sl = slots(rows) if rows and len({len(r) for r in rows}) == 1 else {}
     for k in order:
@@ -60,7 +96,8 @@ def merge(puzzle: Path) -> dict:
             c["answer"] = sl[(c["dir"], c["num"])][0]
     order.sort(key=lambda k: (clues[k]["dir"], clues[k]["num"], clues[k]["set"] != "", clues[k]["set"]))
     return {"headers": {h: headers[h] for h in list(F.HEADERS) + [h for h in headers if h not in F.HEADERS] if h in headers},
-            "grid": rows, "clues": clues, "order": order, "unsettled": unsettled, "readings": [a, b]}
+            "grid": rows, "clues": clues, "order": order, "unsettled": unsettled, "why": why,
+            "called": called, "wrong": wrong, "readings": [a, b]}
 
 
 def run_checks(x: dict) -> list[dict]:
@@ -131,7 +168,7 @@ def run(puzzle: Path) -> dict:
                 "says": "skipped: no printed solution" if skipped else
                 "each reading's answers are its own grid's letters" if not fit else "; ".join(fit)})
     out = {"format": "checks/1", "tool": F.TOOL, "version": VERSION, "made": F.now(),
-           "inputs": F.inputs(puzzle, [f"readings/{n}.xd" for n in m["readings"]] + ["compare.json"]),
+           "inputs": F.inputs(puzzle, [f"readings/{n}.xd" for n in m["readings"]] + ["compare.json", "calls.jsonl"]),
            "of": f"the merge of readings {m['readings'][0]} and {m['readings'][1]} with the calls"
                  + (f" ({len(m['unsettled'])} differences unsettled: reading {m['readings'][0]}'s value stands in)" if m["unsettled"] else ""),
            "passed": sum(1 for c in res if c["ok"] is True), "failed": sum(1 for c in res if c["ok"] is False),

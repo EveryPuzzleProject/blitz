@@ -59,9 +59,25 @@ def save(folder: Path, name: str, data) -> Path:
 
 # ---- what a step was made from ------------------------------------------------------------------
 
-def inputs(folder: Path, names: list[str]) -> dict[str, str]:
+PAGES = "puzzle.json#pages"   # an input that is a part of a file: puzzle.json's pages (trace reads only them)
+OPTIONAL = ("calls.jsonl",)     # inputs that may not exist yet: recorded as null, stale once they appear
+
+
+def input_sha(folder: Path, name: str) -> str | None:
+    """The hash an input is recorded by: a text file's (LF), puzzle.json's pages as canonical JSON, or None for
+    an optional file not there."""
+    if name == PAGES:
+        p = load(folder, "puzzle.json") or {}
+        return sha(json.dumps(p.get("pages"), sort_keys=True, ensure_ascii=False).encode("utf-8"))
+    f = Path(folder) / name
+    if name in OPTIONAL and not f.exists():
+        return None
+    return text_sha(f)
+
+
+def inputs(folder: Path, names: list[str]) -> dict[str, str | None]:
     """{name: text hash} of the files a step read, recorded in its output as `inputs`."""
-    return {n: text_sha(Path(folder) / n) for n in names}
+    return {n: input_sha(folder, n) for n in names}
 
 
 def stale(folder: Path, name: str, data: dict | None = None) -> list[str]:
@@ -71,13 +87,21 @@ def stale(folder: Path, name: str, data: dict | None = None) -> list[str]:
         return [f"{name}: missing"]
     if "inputs" not in data:
         return [f"{name}: records no inputs (made before they were recorded: re-run its step)"]
+    return [f"{name}: {x}" for x in changed_inputs(folder, data["inputs"])]
+
+
+def changed_inputs(folder: Path, recorded: dict) -> list[str]:
+    """What changed among recorded inputs: '<n> is gone', '<n> appeared since', '<n> changed since it was made'."""
     out = []
-    for n, h in data["inputs"].items():
-        f = Path(folder) / n
-        if not f.exists():
-            out.append(f"{name}: {n} is gone")
-        elif text_sha(f) != h:
-            out.append(f"{name}: {n} changed since it was made")
+    for n, h in recorded.items():
+        f = Path(folder) / ("puzzle.json" if n == PAGES else n)
+        if h is None:
+            if f.exists():
+                out.append(f"{n} appeared since it was made")
+        elif not f.exists():
+            out.append(f"{n} is gone")
+        elif input_sha(folder, n) != h:
+            out.append(f"{n} changed since it was made")
     return out
 
 
