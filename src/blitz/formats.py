@@ -12,8 +12,8 @@ Two kinds of line come back:
 - note: the file is a valid older form, or lacks something today's writers always write.
 
 So far: the proof packet (formats/proof-packet.md), the annotated xd (formats/annotated-xd.md), the
-assembly record (formats/assembly-record.md) and the grades in the ship record and the provenance rows
-(formats/ship-record.md).
+assembly record (formats/assembly-record.md), the grades in the ship record and the provenance rows
+(formats/ship-record.md), and the puzzle folder (formats/puzzle-folder.md).
 """
 
 from __future__ import annotations
@@ -406,7 +406,7 @@ def check(paths: list[Path], artifacts: Path | None = None) -> dict:
     records (its assembly/ folder, or one issue's file), a batch's ship record (ship.json, or a file of
     pipeline/ship/) or a publication's provenance.jsonl (their grades). artifacts: the store the records' outputs are in
     (xword-ocr .cache/artifacts), to check those too."""
-    lines, counts, n, nx, na, ns = [], {}, 0, 0, 0, 0
+    lines, counts, n, nx, na, ns, nf = [], {}, 0, 0, 0, 0, 0
     for path in map(Path, paths):
         graded = check_ship_record(path) if is_ship_record(path) else check_provenance_grades(path) if path.name == "provenance.jsonl" and path.is_file() else None
         if graded is not None:  # a batch's ship record, or a publication's provenance rows: their grades
@@ -414,6 +414,14 @@ def check(paths: list[Path], artifacts: Path | None = None) -> dict:
             for level, text in graded:
                 lines.append((path.name, level, text))
                 counts[(level, _kind(text))] = counts.get((level, _kind(text)), 0) + 1
+            continue
+        folders = puzzle_folders(path)
+        if folders:  # puzzles/<pid>/ folders (formats/puzzle-folder.md)
+            nf += len(folders)
+            for d in folders:
+                for level, text in check_puzzle_folder(d):
+                    lines.append((d.name, level, text))
+                    counts[(level, _kind(text))] = counts.get((level, _kind(text)), 0) + 1
             continue
         records = assembly_files(path)
         if records:
@@ -436,7 +444,7 @@ def check(paths: list[Path], artifacts: Path | None = None) -> dict:
             for level, text in res:
                 lines.append((name, level, text))
                 counts[(level, _kind(text))] = counts.get((level, _kind(text)), 0) + 1
-    return {"packets": n, "xds": nx, "assemblies": na, "ship_records": ns, "problems": sum(1 for _, lv, _ in lines if lv == "problem"),
+    return {"packets": n, "xds": nx, "assemblies": na, "ship_records": ns, "puzzle_folders": nf, "problems": sum(1 for _, lv, _ in lines if lv == "problem"),
             "notes": sum(1 for _, lv, _ in lines if lv == "note"), "by_text": counts, "lines": lines}
 
 
@@ -1093,4 +1101,120 @@ def check_provenance_grades(f: Path) -> list[tuple[str, str]]:
         _grade_lists(g, f"{name}: grade", out)
     if without:
         out.append(("note", f"{without} row(s) from before the grades"))
+    return out
+
+
+# ---- the puzzle folder (formats/puzzle-folder.md) ------------------------------------------------
+
+PUZZLE_FOLDER = "puzzle-folder"
+FOLDER_STATES = ("counted", "located", "read", "settled", "shipped", "waiting", "held", "out")
+PAGE_ROLES = ("grid", "clues", "continuation", "solution")
+PUZZLE_JSON = {"format": STR, "id": STR, "publication": STR, "issue": STR, "kind": STR, "pages": LIST, "state": STR, "log": LIST}
+PAGE = {"source": STR, "scan": STR, "leaf": (int,), "role": STR, "how": STR}
+READING_JSON = {"reading": (int,), "role": STR, "model": STR, "rules": STR, "pages": OBJ, "made": STR, "tool": STR, "xd": STR}
+DOUBT_HEAD = ("where", "wrote", "confidence", "how", "alternative", "why")
+VALUE_ID = re.compile(r"(header:[A-Za-z][\w-]*|grid|cell:r\d+c\d+|clue:[AD]\d+(\^[A-Za-z][\w-]*)?)")
+TIGHTNESS = ("tight", "loose", "page")
+
+
+def is_puzzle_folder(path: Path) -> bool:
+    return (path / "puzzle.json").is_file()
+
+
+def puzzle_folders(path: Path) -> list[Path]:
+    """Puzzle folders at or directly under a path (a puzzles/ folder)."""
+    if path.is_dir() and is_puzzle_folder(path):
+        return [path]
+    if path.is_dir() and not is_packet(path):
+        return sorted(d for d in path.iterdir() if d.is_dir() and is_puzzle_folder(d))
+    return []
+
+
+def check_puzzle_folder(d: Path) -> list[tuple[str, str]]:
+    """Problems and notes for one puzzles/<pid>/ folder against formats/puzzle-folder.md."""
+    out: list = []
+    p = _load(d / "puzzle.json", out)
+    if p is None:
+        return out
+    _fields(p, PUZZLE_JSON, "puzzle.json", out)
+    if p.get("format", f"{PUZZLE_FOLDER}/1") != f"{PUZZLE_FOLDER}/1":
+        out.append(("problem", f"puzzle.json: format {p.get('format')} is not one this check reads ({PUZZLE_FOLDER}/1)"))
+    if p.get("id") and p["id"] != d.name:
+        out.append(("problem", "puzzle.json: id is not the folder's name"))
+    if p.get("state") not in FOLDER_STATES:
+        out.append(("problem", f"puzzle.json: state {p.get('state')!r} is not one of the states"))
+    for k, pg in enumerate(p.get("pages") or []):
+        if not isinstance(pg, dict):
+            out.append(("problem", f"puzzle.json: pages[{k}] is not an object"))
+            continue
+        _fields(pg, PAGE, f"puzzle.json pages[{k}]", out)
+        if pg.get("role") not in PAGE_ROLES:
+            out.append(("problem", f"puzzle.json: pages[{k}] role {pg.get('role')!r} is not one of {', '.join(PAGE_ROLES)}"))
+        if pg.get("area") is not None and not _box(pg["area"]):
+            out.append(("problem", f"puzzle.json: pages[{k}] area is not [x0, y0, x1, y1]"))
+    for k, ln in enumerate(p.get("log") or []):
+        if not isinstance(ln, dict) or not all(isinstance(ln.get(f), str) for f in ("at", "step", "says")):
+            out.append(("problem", f"puzzle.json: log[{k}] lacks at, step or says"))
+    rd = d / "readings"
+    nums = sorted(int(f.stem) for f in rd.glob("*.xd") if f.stem.isdigit()) if rd.is_dir() else []
+    for n in nums:
+        for ext in (".doubts.tsv", ".json"):
+            if not (rd / f"{n}{ext}").exists():
+                out.append(("problem", f"readings/{n}{ext}: missing beside readings/{n}.xd"))
+        m = _load(rd / f"{n}.json", []) if (rd / f"{n}.json").exists() else None
+        if m is not None:
+            _fields(m, READING_JSON, f"readings/{n}.json", out)
+            if m.get("role") not in ("reader", "extra"):
+                out.append(("problem", f"readings/{n}.json: role {m.get('role')!r} is not reader or extra"))
+            if m.get("xd") and m["xd"] != "sha256:" + hashlib.sha256((rd / f"{n}.xd").read_bytes()).hexdigest():
+                out.append(("problem", f"readings/{n}.xd: changed since it was collected (its hash is not readings/{n}.json's)"))
+        dt = rd / f"{n}.doubts.tsv"
+        if dt.exists():
+            head = dt.read_text(encoding="utf-8").split("\n", 1)[0].strip().split("\t")
+            if tuple(h.strip() for h in head) != DOUBT_HEAD:
+                out.append(("problem", f"readings/{n}.doubts.tsv: header is not {' '.join(DOUBT_HEAD)}"))
+            for i, ln in enumerate(dt.read_text(encoding="utf-8").splitlines()[1:], 2):
+                cells = ln.split("\t")
+                if ln.strip() and (len(cells) < 4 or cells[2].strip().lower() not in ("likely", "guess")
+                                   or cells[3].strip().lower() not in ("sight", "context")):
+                    out.append(("problem", f"readings/{n}.doubts.tsv line {i}: confidence or how is not one of likely/guess, sight/context"))
+        text = (rd / f"{n}.xd").read_text(encoding="utf-8")
+        _rows([r for r in re.split(r"\n{3,}", text.replace("\r\n", "\n").strip())[1].split("\n") if r]
+              if len(re.split(r"\n{3,}", text.strip())) > 1 else [], f"readings/{n}.xd grid", None, out)
+    if p.get("state") in ("read", "settled", "shipped", "waiting") and len(nums) < 2:
+        out.append(("problem", f"puzzle.json: state {p['state']} with {len(nums)} reading(s)"))
+    c = _load(d / "compare.json", out) if (d / "compare.json").exists() else None
+    if c is not None:
+        for k, x in enumerate(c.get("differ") or []):
+            if not isinstance(x, dict) or not VALUE_ID.fullmatch(str(x.get("id", ""))):
+                out.append(("problem", f"compare.json: differ[{k}] id is not a value id"))
+                continue
+            s = x.get("settled")
+            if s is not None and not (isinstance(s, dict) and ("waits" in s or ("value" in s and s.get("by")))):
+                out.append(("problem", f"compare.json: {x['id']} settled is neither a value with its by nor a waits"))
+    t = _load(d / "trace.json", out) if (d / "trace.json").exists() else None
+    if t is not None:
+        for vid, v in (t.get("values") or {}).items():
+            if v.get("tightness") not in TIGHTNESS:
+                out.append(("problem", f"trace.json: {vid} tightness {v.get('tightness')!r}"))
+            elif v["tightness"] != "page" and not all(_box(b.get("box")) for b in v.get("boxes") or [{}]):
+                out.append(("problem", f"trace.json: {vid} is {v['tightness']} with no box"))
+    ch = _load(d / "checks.json", out) if (d / "checks.json").exists() else None
+    if ch is not None and not all(isinstance(x, dict) and x.get("ok") in (True, False, None) and x.get("code") for x in ch.get("checks") or []):
+        out.append(("problem", "checks.json: a check without code or ok"))
+    if (d / "calls.jsonl").exists():
+        for i, ln in enumerate((d / "calls.jsonl").read_text(encoding="utf-8").splitlines(), 1):
+            try:
+                call = json.loads(ln)
+            except ValueError:
+                out.append(("problem", f"calls.jsonl line {i}: not JSON"))
+                continue
+            if not VALUE_ID.fullmatch(str(call.get("value", ""))) or not isinstance(call.get("who"), dict) or "settles" not in call:
+                out.append(("problem", f"calls.jsonl line {i}: lacks value, who or settles"))
+    decided = isinstance(p.get("decision"), dict)
+    if p.get("state") in ("settled", "waiting", "held", "shipped") and decided and not (d / "transcription.xd").exists():
+        out.append(("problem", "transcription.xd: missing, though decide has run"))
+    if (d / "transcription.xd").exists() and decided and p["decision"].get("transcription") != \
+            "sha256:" + hashlib.sha256((d / "transcription.xd").read_bytes()).hexdigest():
+        out.append(("problem", "transcription.xd: changed since decide wrote it"))
     return out

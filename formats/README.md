@@ -9,6 +9,7 @@ hold, and a check that reads them (`blitz check-format`). The design this belong
 | Page folder: `pages.tsv` and images | fetch to xword-ocr | xword-ocr `docs/sources.md` | not yet |
 | **Assembly record**: one issue's parts linked into puzzles, with what it was made from and how long it took | xword-ocr's assembly to every step after it | [assembly-record.md](assembly-record.md) | `blitz check-format` |
 | Issue census: every grid, key and clue list with its fate | xword-ocr to blitz | xword-ocr `docs/census.md` | not yet |
+| **Puzzle folder**: one puzzle's record (`puzzles/<pid>/`): its pages, readings, comparison, boxes, checks, calls and transcription | the run's steps (`blitz puzzle`) to each other and to the puzzle and results pages | [puzzle-folder.md](puzzle-folder.md); the design is `design/rethink.md` | `blitz check-format` |
 | **Proof packet**: one puzzle's folder | xword-ocr (and `blitz hand-packets`) to the proof page, review, ship | [proof-packet.md](proof-packet.md) | `blitz check-format` |
 | Triage record, decisions ledger | inside blitz | `design/ship.md`; xword-ocr `docs/ship-gate.md` | not yet |
 | **Ship record**: every puzzle of a batch with its status, its queue and its grade | blitz ship to the batch page and any reader | [ship-record.md](ship-record.md) for the grades, the digest and the stubs; `design/ship.md` for the rest | `blitz check-format` (the grade fields) |
