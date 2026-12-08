@@ -36,7 +36,10 @@ PER_M = sum(share * price for share, price in BLEND.values())
 RATE_NOTE = (f"dollars = tokens x ${PER_M:.2f}/M, Opus 5.5 list prices blended as "
              + ", ".join(f"{int(s * 100)}% {k} at ${p}/M" for k, (s, p) in BLEND.items())
              + " (a token total is not split by kind: an estimate, stated here so the page computes nothing)")
-COST_COLUMNS = ("at", "what", "tokens", "hours", "owner_messages", "dollars", "by", "note")
+COST_COLUMNS = ("at", "kind", "what", "tokens", "hours", "owner_messages", "dollars", "by", "note")
+# kind: operating (running the batch: counted per shipped puzzle) or development (building the tools it ran on: shown
+# on its own line, never in the per-puzzle figures). A row with no kind is operating.
+COST_KINDS = ("operating", "development")
 
 
 def _tsv(path: Path) -> list[dict]:
@@ -135,12 +138,15 @@ def batch_result(repo: Path, name: str, pids: list[str]) -> dict:
     map_seconds = sum(i["map_seconds"] * in_batch[i["issue"]] / max(1, i["in_scope"] or 1) for i in issues)
     model_tokens = sum(r["model"]["tokens"] for r in rows)
     model_seconds = sum(r["model"]["seconds"] for r in rows)
-    ops = cost_rows(repo, name)
+    every = cost_rows(repo, name)
+    ops = [o for o in every if (o.get("kind") or "operating").strip() != "development"]
+    dev = [o for o in every if (o.get("kind") or "").strip() == "development"]
+    row_dollars = lambda o: _num(o.get("dollars")) if str(o.get("dollars") or "").strip() else _dollars(_num(o.get("tokens")))
     op_tokens = sum(_num(o.get("tokens")) for o in ops)
     op_hours = sum(_num(o.get("hours")) for o in ops)
     owner = sum(_num(o.get("owner_messages")) for o in ops)
     # a row's own dollars (worked out from its session's token kinds) stand; a row without them takes the blend
-    op_dollars = sum(_num(o.get("dollars")) if str(o.get("dollars") or "").strip() else _dollars(_num(o.get("tokens"))) for o in ops)
+    op_dollars = sum(row_dollars(o) for o in ops)
     dollars = round(_dollars(model_tokens + map_tokens) + op_dollars, 2)
     tokens = model_tokens + map_tokens + op_tokens
     shipped = states["shipped"]
@@ -148,11 +154,16 @@ def batch_result(repo: Path, name: str, pids: list[str]) -> dict:
     per = (lambda v, nd=2: round(v / shipped, nd) if shipped else None)
     cost = {"model": {"tokens": model_tokens, "seconds": round(model_seconds, 1), "readings": sum(r["model"]["readings"] for r in rows),
                       "adjudicator_tokens": sum(r["model"]["adjudicator_tokens"] for r in rows), "dollars": _dollars(model_tokens),
-                      "from": "readings/<n>.json tokens and seconds; compare.json adjudication"},
-            "harvest_map": {"tokens": round(map_tokens), "seconds": round(map_seconds, 1), "dollars": _dollars(map_tokens),
+                      "hours": round(model_seconds / 3600, 2), "from": "readings/<n>.json tokens and seconds; compare.json adjudication"},
+            "harvest_map": {"tokens": round(map_tokens), "seconds": round(map_seconds, 1), "hours": round(map_seconds / 3600, 2), "dollars": _dollars(map_tokens),
                             "from": "issues/<issue>/map.json tokens and seconds, shared evenly among each issue's puzzles in scope"},
             "operating": {"tokens": round(op_tokens), "hours": round(op_hours, 2), "owner_messages": int(owner), "rows": ops, "dollars": round(op_dollars, 2),
                           "from": f"batches/{name}.cost.tsv" if ops else f"batches/{name}.cost.tsv: no rows yet"},
+            "development": {"tokens": round(sum(_num(o.get("tokens")) for o in dev)), "hours": round(sum(_num(o.get("hours")) for o in dev), 2),
+                            "owner_messages": int(sum(_num(o.get("owner_messages")) for o in dev)),
+                            "dollars": round(sum(row_dollars(o) for o in dev), 2), "rows": dev,
+                            "from": f"batches/{name}.cost.tsv, kind development: building the tools, kept out of the totals "
+                                    "and the per-puzzle figures" if dev else "no development rows"},
             "tokens": round(tokens), "hours": round(hours, 2), "owner_messages": int(owner), "dollars": dollars,
             "rate": RATE_NOTE + "; an operating row's own dollars, where it gives them, stand",
             "per_shipped": {"tokens": per(tokens, 0), "hours": per(hours), "owner_messages": per(owner), "dollars": per(dollars)}}

@@ -26,7 +26,7 @@ from pathlib import Path
 from . import folder as F
 from .checks import merge, run as run_checks
 
-VERSION = "decide/3"
+VERSION = "decide/4"
 
 
 class Stale(RuntimeError):
@@ -140,9 +140,10 @@ def run(puzzle: Path) -> dict:
     # what the puzzle page draws: each doubt by the value it names (as decide reads it), and the calls that stand
     doubt_rows = [{"value": F.doubt_where(d.get("where", "")), "reading": n, **{k: d.get(k, "") for k in F.DOUBT_COLUMNS}}
                   for n in (a, b) for d in doubts[n]]
+    proposed = proposals(final, doubts, called)
     out = {"version": VERSION, "decision": decision, "grade": grade if decision == "ship" else None,
            "held": held, "waits": waits, "solved_not_read": solved, "settled_by_model": by_model,
-           "called_by_person": sorted(called), "typed": sorted(typed), "misprints": sorted(misprints),
+           "called_by_person": sorted(called), "typed": sorted(typed), "misprints": sorted(misprints), "misprints_proposed": proposed,
            "marked_wrong": sorted(wrong), "unsettled": m["unsettled"], "doubts": doubt_rows, "waits_on": on,
            "numbers": numbers(m["grid"]),
            "transcription": F.text_sha(puzzle / "transcription.xd"),
@@ -155,3 +156,44 @@ def run(puzzle: Path) -> dict:
           + {"ship": f"passes: ships as {grade}", "wait": f"waits for a person on {len(waits)} value(s)",
              "hold": f"held: {'; '.join(held)}"}[decision], state=state)
     return out
+
+
+def _span(printed: str, meant: str) -> tuple[str, str]:
+    """The smallest run of whole space-separated words where two values differ: ('New,in', 'New, in')."""
+    a, b = printed.split(" "), meant.split(" ")
+    i = 0
+    while i < min(len(a), len(b)) and a[i] == b[i]:
+        i += 1
+    j = 0
+    while j < min(len(a), len(b)) - i and a[-1 - j] == b[-1 - j]:
+        j += 1
+    return " ".join(a[i:len(a) - j]), " ".join(b[i:len(b) - j])
+
+
+def proposals(final: dict, doubts: dict, called: dict) -> list[dict]:
+    """A reader's suspected misprint, as a proposed correction for the edition step (design/rethink.md section 2,
+    "Misprints"; ship hands it on in provenance `corrections`). The transcription keeps the value as printed. A doubt
+    proposes when the value ships as that reader says it is printed and the reader gives what was meant: its `why`
+    says "misprint" (READ.md), or the two differ only in spacing (a typographic fault such as a missing space, which
+    the corpus rule of 2026-11-06 corrects). A person's call on the value stands instead of any proposal."""
+    out = {}
+    for n, ds in doubts.items():
+        for d in ds:
+            vid = F.doubt_where(d.get("where", "")) or ""
+            now = final.get(vid)
+            if not vid.startswith(("clue:", "header:")) or vid in called or now is None:
+                continue
+            wrote, alt, why = str(d.get("wrote") or ""), str(d.get("alternative") or ""), str(d.get("why") or "")
+            if "misprint" in why.lower() and wrote == now and alt and alt != now:
+                meant = alt
+            elif wrote != alt and "".join(wrote.split()) == "".join(alt.split()) and now in (wrote, alt):
+                meant = alt if now == wrote else wrote
+                if len(meant.split()) < len(now.split()):   # only a missing space: never take one out
+                    continue
+            else:
+                continue
+            pr, me = _span(now, meant)
+            if vid not in out:
+                out[vid] = {"value": vid, "printed": pr, "meant": me, "by": f"reading {n}", "why": why}
+    return [out[v] for v in sorted(out)]
+

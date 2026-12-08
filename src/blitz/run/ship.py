@@ -79,9 +79,27 @@ def added_headers(p: dict) -> list[dict]:
     return out
 
 
+# decide's notes on how values were settled (run/decide.py): provenance, kept in the folder, provenance.jsonl
+# (`decision`) and on the puzzle page, never in the shipped xd, whose notes carry only printed text and the edition's
+# misprint corrections (memory: what goes in gxd Notes). A person's misprint call reaches the edition as a correction.
+PROVENANCE_NOTES = ("Solved, not read:", "Settled by a model, from sight:", "Called by a person:", "Typed by hand:",
+                    "Left unreadable by a person:", "Misprint, as printed:")
+
+
+def without_provenance(text: str) -> str:
+    """The xd with decide's provenance lines taken out of its notes block (and the block, when nothing else is in it)."""
+    blocks = text.rstrip("\n").split("\n\n\n")
+    if len(blocks) < 4:   # header, grid, clues, notes
+        return text
+    kept = [ln for ln in blocks[-1].split("\n") if not ln.startswith(PROVENANCE_NOTES)]
+    blocks = blocks[:-1] + (["\n".join(kept)] if any(ln.strip() for ln in kept) else [])
+    return "\n\n\n".join(blocks) + "\n"
+
+
 def xd_text(transcription: str, headers: list[dict]) -> str:
-    """The transcription with the added headers after its own (a header it has already is left as it is)."""
-    text = transcription.replace("\r\n", "\n")
+    """The transcription with the added headers after its own (a header it has already is left as it is), without
+    decide's provenance notes (PROVENANCE_NOTES)."""
+    text = without_provenance(transcription.replace("\r\n", "\n"))
     head, sep, rest = text.partition("\n\n\n")
     have = {ln.split(":", 1)[0].strip() for ln in head.split("\n") if ":" in ln}
     extra = [f"{h['header']}: {h['value']}" for h in headers if h["header"] not in have]
@@ -165,13 +183,18 @@ def blitz_version() -> str:
 
 
 def marks(puzzle: Path) -> list[dict]:
-    """The edition's corrections from people's misprint calls (calls.jsonl): the value as printed and the correction
-    proposed, in the edition step's shape (src/blitz/edition.py corrected())."""
+    """The edition's corrections, in the edition step's shape (src/blitz/edition.py corrected()): people's misprint
+    calls (calls.jsonl), and the readers' suspected misprints decide recorded as proposals (decision
+    `misprints_proposed`; a person's call on the value stands instead). The xd keeps the value as printed."""
     from . import calls as C
     key = lambda vid: ("meta:" + vid.split(":", 1)[1].lower()) if vid.startswith("header:") else vid
-    return [{"key": key(v), "printed": str(c.get("chosen") or ""), "meant": str(c.get("correction") or ""),
-             "by": (c.get("who") or {}).get("name", "a person"), "kind": "person"}
-            for v, c in sorted(C.standing(puzzle).items()) if c.get("choice") == "misprint"]
+    people = [{"key": key(v), "printed": str(c.get("chosen") or ""), "meant": str(c.get("correction") or ""),
+               "by": (c.get("who") or {}).get("name", "a person"), "kind": "person"}
+              for v, c in sorted(C.standing(puzzle).items()) if c.get("choice") == "misprint"]
+    dec = (F.load(puzzle, "puzzle.json") or {}).get("decision") or {}
+    readers = [{"key": key(x["value"]), "printed": x["printed"], "meant": x["meant"], "by": f"{x['by']}'s doubt: {x['why']}",
+                "kind": "proposed by a reader"} for x in dec.get("misprints_proposed") or []]
+    return people + readers
 
 
 def provenance_row(puzzle: Path, p: dict, xdid: str, batch: str, text: str, at: str, tools: dict, headers: list[dict]) -> dict:

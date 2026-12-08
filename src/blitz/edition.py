@@ -576,7 +576,7 @@ def run(repo: Path, pub: str, plan: dict | None = None, today: str = "", only: s
             continue
         row, f = prov.get(xdid), files.get(xdid)
         mrow = {"xdid": xdid, "batch": (row or {}).get("batch", ""), "shipped_at": ((row or {}).get("shipped") or {}).get("at", ""),
-                "proof_url": PROOF_PAGE + row["pid"] if row and row.get("pid") else "", "record_url": pages.get(xdid, "")}
+                "proof_url": (row.get("proof_url") or PROOF_PAGE + row["pid"]) if row and row.get("pid") else "", "record_url": pages.get(xdid, "")}
         if not f:  # withdrawn: the row keeps its last values; its edition file goes
             last = before.get(xdid) or {}
             said = taken_out_why(records, (row or {}).get("pid", ""), rule)  # from the ledger, so the repo alone gives it again

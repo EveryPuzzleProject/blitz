@@ -203,10 +203,12 @@ function facts(id) {
   for (const x of dbts) out.push([x.confidence === 'guess' ? 'guess' : 'doubt', `${x.confidence === 'guess' ? 'guess' : 'doubt'} (${x.reading})`]);
   if (has('solved_not_read')) out.push(['solved', 'solved, not read']);
   if (has('typed')) out.push(['typed', 'typed by hand']);
+  for (const x of (d.misprints_proposed || []).filter(x => x.value === id))   // decide's record: the edition corrects it, with a note
+    out.push(['doubt', `misprint? the edition reads '${x.meant}' for '${x.printed}' (${x.by})`]);
   const cs = P.calls.filter(c => c.value === id);
   if (cs.some(c => c.who?.kind === 'person' && !['wrong', 'right'].includes(c.choice))) out.push(['call', 'call']);
-  if (cs.some(c => c.who?.kind === 'person' && c.choice === 'right')) out.push(['right', 'checked right']);
   else if (cs.some(c => c.who?.kind === 'model' && c.settles)) out.push(['model', 'model call']);
+  if (cs.some(c => c.who?.kind === 'person' && c.choice === 'right')) out.push(['right', 'checked right']);
   if (cs.some(c => c.who?.kind === 'agent' || c.who?.kind === 'local test')) out.push(['agent', 'agent or test call: settles nothing']);
   if (pendingRows().some(r => r.value === id)) out.push(['site', 'on the site, not taken in']);
   if (id.startsWith('clue:') || id.startsWith('header:')) {
@@ -446,7 +448,7 @@ function shippedLine(p) {
   const now = p.state === 'shipped' ? 'Shipped' : 'Shipped before; a call since has it waiting, and the shipped xd and edition stand until it ships again';
   return `<p class="small"><b>${now}</b> as <span class="mono">${esc(s.xdid)}</span> (${esc(s.xdid_from || '')}) on ${esc((s.at || '').slice(0, 10))}, batch ${esc(s.batch)}, grade ${esc(s.grade || '')} ·
     the edition: ${esc(e.status || 'not made')}${(e.held || []).length ? ` (held: ${esc(e.held.join(', '))})` : ''} · manifest: ${esc(m.status || '')}${m.why ? ` <span class="muted">(${esc(m.why)})</span>` : ''}
-    ${(p.ships || []).length ? ` · shipped ${p.ships.length + 1} times` : ''} <span class="muted">· ${esc(Object.entries(s.tools || {}).map(([k, v]) => `${k} ${v}`).join(', '))}</span></p>`;
+    ${(p.ships || []).length ? ` · shipped ${p.ships.length + 1} times` : ''} <span class="muted">· ${esc(Object.entries(s.tools || {}).map(([k, v]) => String(v).startsWith(k) ? v : `${k} ${v}`).join(', '))}</span></p>`;
 }
 const logLine = l => `<li><span class="muted">${esc(l.at)} ${esc(l.step)}</span> ${esc(l.says)}</li>`;
 function bind() {

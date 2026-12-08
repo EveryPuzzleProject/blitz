@@ -116,8 +116,9 @@ def test_results_record_counts_cost_and_waits(tmp_path):
     F.save(d, "readings/1.json", {**m, "tokens": 1000, "seconds": 60})
     (repo / "batches").mkdir()
     (repo / "batches" / "b1.tsv").write_text(f"pid\tadded\tby\tnote\n{PID}\t2026-12-07\tt\t\n", encoding="utf-8")
-    (repo / "batches" / "b1.cost.tsv").write_text("at\twhat\ttokens\thours\towner_messages\tdollars\tby\tnote\n"
-                                                  "2026-12-07\tship\t500\t0.5\t1\t\tt\t\n", encoding="utf-8")
+    (repo / "batches" / "b1.cost.tsv").write_text("at\tkind\twhat\ttokens\thours\towner_messages\tdollars\tby\tnote\n"
+                                                  "2026-12-07\toperating\tship\t500\t0.5\t1\t\tt\t\n"
+                                                  "2026-12-07\tdevelopment\tbuild ship\t9000\t3\t0\t20.00\tt\t\n", encoding="utf-8")
     SH.ship(d, repo, batch="b1", pub="tst")
     out = results.write(repo)
     r = json.loads((repo / out["path"]).read_text(encoding="utf-8"))
@@ -125,6 +126,7 @@ def test_results_record_counts_cost_and_waits(tmp_path):
     assert b["states"]["shipped"] == 1 and b["shipped_by_grade"] == {"clean": 1}
     assert b["cost"]["model"]["tokens"] == 1000 and b["cost"]["tokens"] == 1500 and b["cost"]["owner_messages"] == 1
     assert b["cost"]["per_shipped"]["tokens"] == 1500 and b["accuracy"]["says"] == "no audit yet"
+    assert b["cost"]["development"]["dollars"] == 20.0 and b["cost"]["development"]["tokens"] == 9000   # apart, not per puzzle
     assert results.write(repo)["changed"] is False   # run once
     C.take_in(d.parent, [shown_now(d, row(1, "clue:A3", "wrong", note="Buzzer is Buzzar"))], "supabase:test")
     decide.run(d)
@@ -144,3 +146,34 @@ def test_an_audit_mark_counts_for_accuracy_and_reopens_nothing(tmp_path):
     assert "clue:A3" not in C.standing(d)   # an audit mark is never a standing call
     b = results.make(repo)["batches"][0]
     assert b["accuracy"]["audited_values"] == 2 and b["accuracy"]["wrong"] == 1
+
+
+def test_misprints_become_proposals_and_provenance_stays_out_of_the_xd(tmp_path):
+    """Review of slice 5: a reader's suspected misprint and a missing space become proposed corrections the edition
+    applies with a note; decide's provenance notes stay out of the shipped xd; the manifest links the puzzle page."""
+    clues = CLUES.replace("A1. Feline", "A1. Felin").replace("D2. Digit on a foot", "D2. Digiton a foot")
+    dbt = ("A1\tFelin\tlikely\tsight\tFeline\tmisprint? an e dropped\n"
+           "D2\tDigiton a foot\tlikely\tsight\tDigit on a foot\tno space printed\n"
+           "A3\tBuzzer\tlikely\tcontext\t\tsolved from the crossings\n")
+    d0 = make(tmp_path, HEAD + GRID + clues, HEAD + GRID + clues, dbt)
+    d = d0.parent / PID
+    shutil.move(str(d0), str(d))
+    p = F.load(d, "puzzle.json")
+    p["id"] = PID
+    F.save(d, "puzzle.json", p)
+    dec = run_all(d)
+    assert dec["decision"] == "ship"
+    assert [(x["value"], x["printed"], x["meant"]) for x in dec["misprints_proposed"]] == [
+        ("clue:A1", "Felin", "Feline"), ("clue:D2", "Digiton", "Digit on")]
+    assert "Solved, not read: A3" in (d / "transcription.xd").read_text(encoding="utf-8")
+    repo = tmp_path
+    (repo / "xd").mkdir()
+    (repo / "provenance.jsonl").write_text("", encoding="utf-8")
+    SH.ship(d, repo, batch="b1", pub="tst")
+    xd = (repo / "xd" / "tst2000-01-01.xd").read_text(encoding="utf-8")
+    assert "A1. Felin ~ CAT" in xd and "Solved, not read" not in xd and not xd.rstrip().endswith("\n\n")
+    ed = (repo / "edition" / "tst2000-01-01.xd").read_text(encoding="utf-8")
+    assert "A1. Feline ~ CAT" in ed and "D2. Digit on a foot ~ TOE" in ed and "corrected to 'Feline'" in ed
+    prov = json.loads((repo / "provenance.jsonl").read_text(encoding="utf-8").splitlines()[-1])
+    assert {c["kind"] for c in prov["corrections"]} == {"proposed by a reader"}
+    assert edition.read_manifest(repo)["tst2000-01-01"]["proof_url"] == SH.PROOF + PID

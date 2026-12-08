@@ -164,11 +164,12 @@ function states(b) {
 function costLine(c) {
   const p = c.per_shipped || {};
   return `<table><tr><th></th><th>tokens</th><th>hours</th><th>owner messages</th><th>$</th><th>from</th></tr>
-    <tr><td>readers and adjudicator</td><td class="n">${fmt(c.model.tokens)}</td><td class="n">${fmt(c.model.seconds / 3600, 2)}</td><td></td><td class="n">${fmt(c.model.dollars, 2)}</td><td class="small muted">${esc(c.model.from)} (${c.model.readings} readings)</td></tr>
-    <tr><td>harvest map, its share</td><td class="n">${fmt(c.harvest_map.tokens)}</td><td class="n">${fmt(c.harvest_map.seconds / 3600, 2)}</td><td></td><td class="n">${fmt(c.harvest_map.dollars, 2)}</td><td class="small muted">${esc(c.harvest_map.from)}</td></tr>
+    <tr><td>readers and adjudicator</td><td class="n">${fmt(c.model.tokens)}</td><td class="n">${fmt(c.model.hours, 2)}</td><td></td><td class="n">${fmt(c.model.dollars, 2)}</td><td class="small muted">${esc(c.model.from)} (${c.model.readings} readings)</td></tr>
+    <tr><td>harvest map, its share</td><td class="n">${fmt(c.harvest_map.tokens)}</td><td class="n">${fmt(c.harvest_map.hours, 2)}</td><td></td><td class="n">${fmt(c.harvest_map.dollars, 2)}</td><td class="small muted">${esc(c.harvest_map.from)}</td></tr>
     <tr><td>operating sessions</td><td class="n">${fmt(c.operating.tokens)}</td><td class="n">${fmt(c.operating.hours, 2)}</td><td class="n">${fmt(c.operating.owner_messages)}</td><td class="n">${fmt(c.operating.dollars, 2)}</td><td class="small muted">${esc(c.operating.from)}</td></tr>
     <tr><th>all</th><th class="n">${fmt(c.tokens)}</th><th class="n">${fmt(c.hours, 2)}</th><th class="n">${fmt(c.owner_messages)}</th><th class="n">${fmt(c.dollars, 2)}</th><td></td></tr>
     <tr><th>per shipped puzzle</th><th class="n">${fmt(p.tokens)}</th><th class="n">${fmt(p.hours, 2)}</th><th class="n">${fmt(p.owner_messages, 2)}</th><th class="n">${fmt(p.dollars, 2)}</th><td></td></tr></table>
+    ${c.development && c.development.rows.length ? `<div class="small" style="margin-top:4px">Apart from the above: <b>development</b> (building the tools this batch ran on), ${fmt(c.development.tokens)} tokens, ${fmt(c.development.hours, 2)} hours, ${fmt(c.development.owner_messages)} owner messages, $${fmt(c.development.dollars, 2)} <span class="muted">(${esc(c.development.from)})</span></div>` : ""}
     <div class="muted small note">${esc(c.rate)}</div>`;
 }
 function waitsList(b) {

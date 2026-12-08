@@ -52,6 +52,8 @@ def add_parser(sub, fn) -> None:
                                         "~/.blitz-local/calls.jsonl); take-calls, ship: take from that file, not the site")
     q.add_argument("--no-calls", action="store_true", help="ship: take no calls in first (say so: the site may hold calls)")
     q.add_argument("--dry-run", action="store_true", help="ship: say what would ship and how its xd would differ; write nothing")
+    q.add_argument("--allow-dirty", action="store_true", help="ship: ship from a blitz checkout with uncommitted changes "
+                   "(its stamp then names no commit the code is in: for tests only)")
     q.add_argument("--out", help="site-files: the folder to write, laid out as the R2 bucket (puzzles/, results/)")
     q.add_argument("--local-ok", action="store_true", help="take-calls, ship: take rows from the local stand-in, recorded as "
                                                           "a local test's (or --agent's): they settle nothing")
@@ -101,6 +103,10 @@ def _batch_of(repo: Path, pid: str) -> str:
 def cmd_ship(a, dirs: dict[str, Path]) -> None:
     from . import decide, ship as SH
     from . import folder as F
+    stamp = SH.blitz_version()
+    if stamp.endswith(".dirty") and not (a.dry_run or a.allow_dirty):
+        raise SystemExit(f"ship: blitz has uncommitted changes ({stamp}): commit them first, so the ship's stamp names "
+                         "the code that shipped (or --allow-dirty, for tests)")
     if a.no_calls:
         print("calls: none taken in (--no-calls): calls made on the site since the last take-in are not seen")
     else:
