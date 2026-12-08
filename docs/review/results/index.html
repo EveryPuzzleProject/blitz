@@ -52,6 +52,7 @@ details summary { cursor: pointer; color: var(--blue) }
 .ev { margin: 6px 0 12px; padding: 8px 10px; background: var(--sheet); border: 1px solid var(--rule); border-radius: 4px; max-width: 1060px }
 .ev .q { font-weight: 600; margin-bottom: 4px }
 .ev .imgs { display: flex; gap: 12px; align-items: flex-start; flex-wrap: wrap; margin: 6px 0 }
+.th { display: inline-block; vertical-align: middle; margin-right: 6px } .th canvas { border: 1px solid var(--rule); max-height: 96px }
 .ev canvas { display: block; border: 1px solid var(--rule); background: #fff; max-width: 100% }
 .ev table { font-size: .85rem }
 </style>
@@ -189,11 +190,26 @@ function costLine(c) {
 }
 function waitsList(b) {
   if (!(b.waits || []).length) return `<p class="muted small">Nothing waits for a person.</p>`;
-  return `<ul class="items">${b.waits.map(w => `<li><a href="${esc(callLink(w.link))}">${esc(w.pid)}${w.value ? " · " + esc(w.value.split(":").slice(1).join(":") || w.value) : ""}</a> ${esc(w.title || "")} <span class="muted">${esc(w.why)}</span></li>`).join("")}</ul>`;
+  return `<ul class="items">${b.waits.map((w, i) => `<li>${w.thumb && b.waits.findIndex(x => x.pid === w.pid) === i ? `<span class="th" data-th="${esc(JSON.stringify(w.thumb))}"></span>` : ""}<a href="${esc(callLink(w.link))}">${esc(w.pid)}${w.value ? " · " + esc(w.value.split(":").slice(1).join(":") || w.value) : ""}</a> ${esc(w.title || "")} <span class="muted">${esc(w.why)}</span></li>`).join("")}</ul>`;
 }
 function unconfirmedList(b) {   // a reader's letter correction, applied in the edition with no person confirming it
   if (!(b.unconfirmed || []).length) return `<p class="muted small">None.</p>`;
   return `<ul class="items">${b.unconfirmed.map(w => `<li><a href="${esc(callLink(w.link))}">${esc(w.pid)} · ${esc(w.value.split(":").slice(1).join(":") || w.value)}</a> ${esc(w.title || "")} <span class="mono">${esc(w.printed)} → ${esc(w.meant)}</span> <span class="muted">${esc(w.by)}; ${esc(w.state)}</span></li>`).join("")}</ul>`;
+}
+function auditSection(b) {   // the batch's audit as blitz puzzle results recorded it (run/audit.py): the sample, the marks, the score
+  const a = b.audit;
+  if (!a) return `<p class="muted small">No audit sample drawn (blitz puzzle audit-sample).</p>`;
+  const f = a.lines.by_fault || {};
+  return `<div class="small">Drawn with seed <b>${esc(a.seed)}</b> (${esc(a.sample)}, ${esc((a.made || '').slice(0, 10))}): ${a.drawn.lines} clue lines of ${fmt(a.population.lines)} on ${a.population.puzzles} shipped puzzles, and ${a.drawn.grids} grids of ${a.population.puzzles_with_grid}. <span class="muted">${esc(a.how)}</span></div>
+    <table><tr><th></th><th>marked</th><th>wrong</th><th>rate and 95% bound</th></tr>
+      <tr><td>clue lines</td><td class="n">${a.lines.marked} of ${a.drawn.lines}</td><td class="n">${a.lines.wrong}</td><td>${esc(a.lines.says)}</td></tr>
+      <tr><td>· not adjudicated</td><td class="n">${a.not_adjudicated.marked}</td><td class="n">${a.not_adjudicated.wrong}</td><td>${esc(a.not_adjudicated.says)}</td></tr>
+      <tr><td>· settled by a model adjudicator (decision 3)</td><td class="n">${a.adjudicated.marked} of ${a.adjudicated.drawn}</td><td class="n">${a.adjudicated.wrong}</td><td>${esc(a.adjudicated.says)}</td></tr>
+      <tr><td>grids</td><td class="n">${a.grids.marked} of ${a.grids.drawn}</td><td class="n">${a.grids.wrong}</td><td>${esc(a.grids.says)}</td></tr></table>
+    <div class="small">Wrong lines by kind (as the baseline scored): ${Object.entries(f).map(([k, n]) => `${esc(k)} ${n}`).join(' · ')}. Against ${esc(a.lines.against)}: <b>${esc(a.lines.verdict)}</b>.</div>
+    ${(a.wrong_lines || []).length ? `<ul class="items">${a.wrong_lines.map(w => `<li><a href="${esc(callLink('/review/puzzle/?p=' + w.pid + '&v=' + w.value))}">${esc(w.pid)} · ${esc(w.value.slice(5))}</a> <span class="muted">${esc(w.fault)}${w.adjudicated ? ', adjudicated' : ''}: ${esc(w.note || '')} (${esc(w.who || '')})</span></li>`).join('')}</ul>` : ''}
+    <details open><summary class="small">The puzzles to check (${a.puzzles.length}): each opens in check mode with only its drawn values</summary>
+      <table><tr><th>puzzle</th><th>lines drawn</th><th>marked</th><th>wrong</th><th>grid</th></tr>${a.puzzles.map(q => `<tr><td><a href="${esc(callLink(q.link))}">${esc(q.pid)}</a></td><td class="n">${q.lines}</td><td class="n">${q.marked}</td><td class="n">${q.wrong}</td><td>${q.grid ? esc(q.grid_mark || 'to check') : ''}</td></tr>`).join('')}</table></details>`;
 }
 let SB = null, AM_PUBLISHER = false, PUBLIVE = {};
 async function publisher() {
@@ -241,6 +257,7 @@ function drawRun(r) {
       ${(r.over_time || []).map(o => `<tr><td><a href="#b-${esc(o.batch)}">${esc(o.batch)}</a></td><td>${esc(o.began)}</td><td class="n">${o.puzzles}</td><td class="n">${o.shipped}</td><td class="n">${o.waiting}</td><td class="n">${o.held}</td><td class="n">${fmt(o.tokens)}</td><td class="n">${fmt(o.dollars, 2)}</td><td class="n">${fmt(o.dollars_per_shipped, 2)}</td><td class="n">${fmt(o.owner_messages)}</td><td>${esc(o.accuracy)}</td></tr>`).join("")}</table>` : ""}
     ${bs.map(b => `<h3 id="b-${esc(b.batch)}">Batch ${esc(b.batch)}</h3><div class="small">${esc(b.line)}</div>
       ${states(b)}
+      <div class="small" id="audit-${esc(b.batch)}" style="margin-top:6px"><b>The audit</b></div>${auditSection(b)}
       <div class="small"><b>Accuracy</b>: ${b.accuracy.audited_values ? `${b.accuracy.wrong} wrong of ${b.accuracy.audited_values} values audited on ${b.accuracy.puzzles} puzzle(s) (the audit marks in check mode)` : "no audit yet"}</div>
       ${editionLine(b)}
       <div class="small" style="margin-top:6px"><b>The cost line</b></div>${costLine(b.cost)}
@@ -268,6 +285,12 @@ async function main() {
       <details ${l.items.length <= 12 ? "open" : ""}><summary>show</summary><ul class="items">${l.items.map(i => `<li>${i.link ? `<a href="${esc(i.link)}">${esc(i.text)}</a>` : esc(i.text)}${i.note ? ` <span class="muted">${esc(i.note)}</span>` : ""}${i.confirm ? confirmed(res, i.confirm) : ""}${i.confirm && i.confirm.field === "clue_pages+" ? `<div class="ev" data-ev="${esc(JSON.stringify(i.confirm))}"><span class="muted small">…</span></div>` : ""}</li>`).join("")}</ul></details>`).join("")}
   `).join("");
   document.querySelectorAll("[data-ev]").forEach(el => evidence(el, JSON.parse(el.dataset.ev)));
+  // each waiting or held puzzle's thumbnail: its grid page, cut to the area its milestone recorded (puzzle.json pages)
+  document.querySelectorAll("[data-th]").forEach(async el => {
+    const t = JSON.parse(el.dataset.th);
+    try { const pg = await leafImage(t.scan, t.leaf); el.appendChild(draw(pg, t.area || [0, 0, pg.W, pg.H], [], 72)); el.title = `${t.scan} leaf ${t.leaf}: ${t.from}`; }
+    catch (e) { el.textContent = "no image"; }
+  });
   if (SITE) document.querySelectorAll('a[href*="/count/"]').forEach(x => {   // the count page is the local server's only
     const t = document.createElement("span"); t.textContent = x.textContent; t.title = "the count page is on the local server"; x.replaceWith(t); });
   if (SITE) {   // a puzzle whose folder is not on the site (R2 puzzles/index.json) is named, not linked: no link leads nowhere

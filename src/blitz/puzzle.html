@@ -176,9 +176,9 @@ const label = id => id === 'grid' ? 'the grid’s shape' : id.startsWith('header
 
 let P = null;   // the puzzle as its files record it
 async function load(pid) {
-  const [puzzle, cmp, checks, trace, callsText, tx] = await Promise.all([
+  const [puzzle, cmp, checks, trace, callsText, tx, audit] = await Promise.all([
     get(`${pid}/puzzle.json`), get(`${pid}/compare.json`), get(`${pid}/checks.json`), get(`${pid}/trace.json`),
-    get(`${pid}/calls.jsonl`, 'text'), get(`${pid}/transcription.xd`, 'text')]);
+    get(`${pid}/calls.jsonl`, 'text'), get(`${pid}/transcription.xd`, 'text'), get(`${pid}/audit.json`)]);
   if (!puzzle) throw new Error(`No puzzle ${pid} here.`);
   const idx = await get('index.json');
   const files = ((idx?.puzzles || []).find(p => p.id === pid) || {}).files || [];
@@ -189,7 +189,7 @@ async function load(pid) {
   let site = [];
   try { site = await DB.rows(pid); } catch (e) { site = []; }
   const voting = puzzle.voting || cmp?.readings || nums.slice(0, 2);
-  return {pid, puzzle, cmp, checks, trace, calls, site, tx: parseXd(tx), txText: tx, readings, meta, voting,
+  return {pid, puzzle, cmp, checks, trace, calls, site, tx: parseXd(tx), txText: tx, readings, meta, voting, audit,
           dec: puzzle.decision || {}, extra: nums.filter(n => !voting.includes(n))};
 }
 
@@ -314,7 +314,29 @@ async function showIndex() {
 }
 
 // ---- the puzzle page ---------------------------------------------------------------------------------------
-let CHECK = params.get('check') === '1', OPEN = params.get('v');
+let CHECK = params.get('check') === '1', OPEN = params.get('v'), ALL = params.get('all') === '1';
+// the audit sample drawn for this puzzle (audit.json, blitz puzzle audit-sample): in check mode only its values are shown
+// and marked, unless every value is asked for (all=1). A sample drawn on another transcription is shown as stale.
+const auditOn = () => CHECK && P.audit && !ALL;
+const inAudit = id => !P.audit || ALL || (P.audit.values || []).includes(id) || (id === 'grid' && P.audit.grid);
+const FAULTS = [['words', 'a wrong word'], ['punctuation', 'punctuation'], ['missing', 'missing (printed, not in the transcription)'],
+  ['header', 'a header'], ['grid', 'a grid square'], ['other', 'other']];
+function wrongBox(id) {
+  return `<span class="wrbox" hidden><select aria-label="What kind of error">${FAULTS.map(([k, t]) => `<option value="${k}"${k === (id === 'grid' || id.startsWith('cell:') ? 'grid' : id.startsWith('header:') ? 'header' : 'words') ? ' selected' : ''}>${esc(t)}</option>`).join('')}</select>
+    <input type="text" placeholder="What is wrong (optional)" aria-label="What is wrong"> <button data-wrong-rec="${esc(id)}">Record wrong</button></span>`;
+}
+function auditCard() {
+  const a = P.audit;
+  if (!CHECK || !a) return '';
+  const stale = a.transcription && a.transcription !== P.dec.transcription;
+  const marked = new Set(P.calls.filter(c => c.via === 'check' && c.who?.kind === 'person').map(c => c.value));
+  const ids = [...(a.values || []), ...(a.grid ? ['grid'] : [])];
+  return `<div class="card note"><b>The audit of ${esc(a.batch)}</b> (seed ${esc(a.seed)}, <span class="mono small">${esc(a.sample)}</span>):
+    ${(a.values || []).length} clue line${(a.values || []).length === 1 ? '' : 's'}${a.grid ? ' and the grid' : ''} of this puzzle were drawn.
+    Check each against its crop and mark it Right or Wrong; on Wrong, say what kind of error. ${ids.filter(i => marked.has(i)).length} of ${ids.length} marked and taken in so far.
+    ${stale ? '<br><b>The transcription changed since this sample was drawn</b>: the values shown are today’s.' : ''}
+    <a href="?${new URLSearchParams({p: P.pid, check: '1', ...(ALL ? {} : {all: '1'})}).toString()}">${ALL ? 'Show only the drawn values' : 'Show every value'}</a></div>`;
+}
 function numbering() {   // the printed numbers as decide recorded them (decision.numbers); none drawn when not recorded
   const out = {};
   for (const [rc, n] of Object.entries(P.dec.numbers || {})) { const m = rc.match(/r(\d+)c(\d+)/); out[`${m[1] - 1},${m[2] - 1}`] = n; }
@@ -350,15 +372,18 @@ function row(id, pair) {
   const k = alt && pair ? '↳ ' + c.set : label(id).replace(/^.*\^/, '^');
   return `<div class="v${alt && pair ? ' alt' : ''}${OPEN === id ? ' on' : ''}" tabindex="0" data-v="${esc(id)}" id="v-${esc(id)}"><span class="k">${esc(k)}</span>
     <span class="t">${v === null ? '<span class="muted">(not in the transcription)</span>' : esc(v)}${c?.answer ? `<span class="ans">${esc(c.answer)}</span>` : ''}${badges(id)}${pair ? traceTag(id) : ''}</span>
-    ${CHECK ? `<div class="crop" data-crop="${esc(id)}"><span class="small muted">…</span></div>
-      <div class="wr"><button data-right="${esc(id)}" title="Checked against the scan: right (an audit mark; it changes nothing)">Right</button> <button data-wrong="${esc(id)}">Wrong</button><span class="wrbox" hidden><input type="text" placeholder="What is wrong (optional)" aria-label="What is wrong"> <button data-wrong-rec="${esc(id)}">Record wrong</button></span></div>` : ''}</div>`;
+    ${CHECK && inAudit(id) ? `<div class="crop" data-crop="${esc(id)}"><span class="small muted">…</span></div>
+      <div class="wr">${markButtons(id)}</div>` : ''}</div>`;
+}
+function markButtons(id) {
+  return `<button data-right="${esc(id)}" title="Checked against the scan: right (an audit mark; it changes nothing)">Right</button> <button data-wrong="${esc(id)}">Wrong</button>${wrongBox(id)}`;
 }
 function draw() {
   const p = P.puzzle, d = P.dec, t = P.tx;
   document.title = `${t.headers.Title || P.pid}: the puzzle`;
   const ids = valueIds();
-  const heads = ids.filter(i => i.startsWith('header:'));
-  const clueIds = ids.filter(i => i.startsWith('clue:'));
+  const heads = ids.filter(i => i.startsWith('header:') && (!auditOn() || inAudit(i)));
+  const clueIds = ids.filter(i => i.startsWith('clue:') && (!auditOn() || inAudit(i) || ((P.audit.values || []).some(v => v.startsWith(i + '^')))));
   // An alternate set (xd's "A1 ^Easier: ..." lines) goes on the row of the clue with the same number, so the
   // pairing the transcription records shows at a glance; one with no such clue stays unpaired, as a doubt.
   // Nothing is matched by text: the number in the transcription is the pairing. Whether each set has a clue
@@ -395,8 +420,10 @@ function draw() {
     ${pending.length ? `<p class="note">${pending.length} call${pending.length === 1 ? '' : 's'} recorded on ${esc(DB.where)} and not yet taken into calls.jsonl: ${pending.map(r => `<a href="#" data-open="${esc(r.value)}">${esc(label(r.value))}</a> (${esc(r.choice)}, ${esc(r.who || 'a helper')})`).join(', ')}. The puzzle is remade when they are taken in.</p>` : ''}
     <p class="legend small muted">${['differ readings differ', 'guess a reader guessed', 'doubt a reader doubted', 'solved solved, not read', 'typed typed by hand', 'call a call', 'site on the site, not taken in', 'nobox no tight box']
       .map(x => { const [k, ...r] = x.split(' '); return `<span class="b b-${k}">${r.join(' ')}</span>`; }).join(' ')} · click any value to open its call</p>
-    ${CHECK ? `<div class="card"><h2 style="margin-top:0">The grid against the printed solution</h2>
-      <p class="small muted">Look for any square that differs. Click a square to open its call; “Wrong” there records it.</p>
+    ${auditCard()}
+    ${CHECK && inAudit('grid') ? `<div class="card"><h2 style="margin-top:0">The grid against the printed solution</h2>
+      <p class="small muted">Look for any square that differs. Mark the whole grid Right or Wrong here (on Wrong, name the squares in the note); click a square to open its call.</p>
+      <div class="wr">${markButtons('grid')}</div>
       <div class="cols" style="margin-top:6px"><div>${gridHtml(t.grid)}</div><div id="solcrop" class="small muted">…</div></div></div>` : ''}
     ${P.txText ? '' : pagesCard(p)}
     <div class="cols">
@@ -467,7 +494,8 @@ function bind() {
     try { await record(b.dataset.right, {choice: 'right', via: 'check'}); b.textContent = 'Recorded right'; } catch (e) { b.textContent = 'Not recorded: ' + e.message; b.disabled = false; }
   }));
   document.querySelectorAll('[data-wrong-rec]').forEach(b => b.addEventListener('click', async () => {
-    const id = b.dataset.wrongRec, note = b.previousElementSibling.value.trim();
+    const id = b.dataset.wrongRec, text = b.previousElementSibling.value.trim();
+    const fault = b.parentElement.querySelector('select')?.value || 'other', note = `[${fault}]${text ? ' ' + text : ''}`;
     b.disabled = true;
     try { await record(id, {choice: 'wrong', note, via: 'check'}); b.textContent = 'Recorded'; } catch (e) { b.textContent = 'Not recorded: ' + e.message; b.disabled = false; }
   }));
@@ -505,6 +533,7 @@ function setUrl() {
   const q = new URLSearchParams();
   if (PID) q.set('p', PID);
   if (CHECK) q.set('check', '1');
+  if (ALL) q.set('all', '1');
   if (OPEN) q.set('v', OPEN);
   history.replaceState(null, '', '?' + q.toString());
 }

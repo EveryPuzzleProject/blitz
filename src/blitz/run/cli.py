@@ -9,6 +9,7 @@ steps, as the harvest's do (src/blitz/harvest/cli.py).
     ship        settled puzzles into xd/, provenance.jsonl, their editions and shipped.tsv (run/ship.py); the site's
                 calls are taken in first, and a puzzle with new calls is decided again
     results     the results page's record, results/<pub>.json (run/results.py)
+    audit-sample  draw a batch's audit: random clue lines and grids of its shipped puzzles, seed recorded (run/audit.py)
     serve       the puzzle page, the call and the results page on a local server; site-files: their files for R2
     take-calls  the site's calls into each puzzle's calls.jsonl
 """
@@ -17,7 +18,7 @@ from __future__ import annotations
 from pathlib import Path
 
 STEPS = ["locate", "read", "collect", "compare", "trace", "adjudicate", "checks", "decide", "ship", "results",
-         "serve", "site-files", "take-calls"]
+         "audit-sample", "serve", "site-files", "take-calls"]
 
 
 def add_parser(sub, fn) -> None:
@@ -57,6 +58,13 @@ def add_parser(sub, fn) -> None:
     q.add_argument("--out", help="site-files: the folder to write, laid out as the R2 bucket (puzzles/, results/)")
     q.add_argument("--local-ok", action="store_true", help="take-calls, ship: take rows from the local stand-in, recorded as "
                                                           "a local test's (or --agent's): they settle nothing")
+    q.add_argument("--person", help="take-calls --local-ok: the person who made the local server's check-mode marks "
+                                    "(right and wrong, via check: the owner's audit on the local server); only those rows "
+                                    "are recorded as that person's, every other local row stays a local test's")
+    q.add_argument("--seed", type=int, help="audit-sample: the seed (recorded)")
+    q.add_argument("--lines", type=int, default=600, help="audit-sample: clue lines to draw")
+    q.add_argument("--grids", type=int, default=10, help="audit-sample: grids to draw")
+    q.add_argument("--again", action="store_true", help="audit-sample: draw anew over a sample already drawn")
     q.add_argument("--agent", help="take-calls --local-ok: the agent that made the local rows (recorded as kind agent)")
     q.add_argument("--harvest", action="append", help="serve: a publication repo whose count page, harvest results and run "
                                                       "results to serve too (/review/count/, /review/results/); repeatable")
@@ -72,7 +80,7 @@ def _take_calls(a, dirs: dict[str, Path]) -> dict:
     for root in {d.parent for d in dirs.values()}:
         mine = [x for x in rows if x.get("pid") in dirs and dirs[x["pid"]].parent == root]
         before = {pid: len(C.read(dirs[pid])) for pid in {x["pid"] for x in mine}}
-        r = C.take_in(root, mine, source, local_ok=a.local_ok, agent=a.agent or "")
+        r = C.take_in(root, mine, source, local_ok=a.local_ok, agent=a.agent or "", person=getattr(a, "person", "") or "")
         res["taken"].update(r["taken"])
         for pid in r["taken"]:
             # an audit mark (`right`, check mode) reopens nothing; every other call does
@@ -147,6 +155,17 @@ def main(a) -> None:
 
     home = Path.home() / "Projects" / "xword-ocr" / ".cache"
     cache, store = Path(a.cache or home / "ia"), Path(a.store or home / "artifacts")
+    if a.step == "audit-sample":
+        from . import audit as AU, results as RS
+        if a.seed is None or not a.batch:
+            raise SystemExit("audit-sample needs --batch and --seed (the seed is recorded)")
+        for repo in map(Path, a.folders):
+            pids = RS.batches(repo).get(a.batch)
+            if pids is None:
+                raise SystemExit(f"{repo}: no batches/{a.batch}.tsv")
+            out = AU.draw(repo, a.batch, pids, a.seed, a.lines, a.grids, again=a.again)
+            print(f"{repo}: {out['path']}: seed {out['seed']}, drawn {out['drawn']}" + ("" if out["changed"] else " (unchanged)"))
+        return
     if a.step == "results":
         from . import results as RS
         for repo in map(Path, a.folders):

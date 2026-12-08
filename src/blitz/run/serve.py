@@ -23,7 +23,7 @@ from urllib.parse import parse_qs, unquote, urlparse
 from . import folder as F
 
 PAGE = Path(__file__).resolve().parents[1] / "puzzle.html"
-FOLDER_FILES = re.compile(r"(puzzle\.json|compare\.json|checks\.json|trace\.json|calls\.jsonl|transcription\.xd|"
+FOLDER_FILES = re.compile(r"(puzzle\.json|audit\.json|compare\.json|checks\.json|trace\.json|calls\.jsonl|transcription\.xd|"
                           r"readings/\d+\.(xd|doubts\.tsv|json))")
 LEAF = re.compile(r"scans/([\w.-]+)/leaf(\d{4})\.(jpg|json)")
 
@@ -49,7 +49,7 @@ def index(dirs: dict[str, Path]) -> dict:
                      "state": p.get("state"), "decision": dec.get("decision"), "grade": dec.get("grade"),
                      "waits": dec.get("waits") or [], "held": dec.get("held") or [],
                      "pages": [{"scan": pg["scan"], "leaf": pg["leaf"], "role": pg["role"], "area": pg.get("area")} for pg in p.get("pages") or []],
-                     "files": [f for f in ("puzzle.json", "compare.json", "checks.json", "trace.json", "calls.jsonl", "transcription.xd")
+                     "files": [f for f in ("puzzle.json", "compare.json", "checks.json", "trace.json", "calls.jsonl", "transcription.xd", "audit.json")
                                if (d / f).exists()] + [f"readings/{f.name}" for f in sorted((d / "readings").glob("*")) if f.is_file()]})
     return {"format": "puzzle-index/1", "made": F.now(), "puzzles": rows}
 

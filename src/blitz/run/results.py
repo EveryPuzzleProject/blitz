@@ -24,6 +24,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+from . import audit as AU
 from . import calls as C
 from . import folder as F
 
@@ -107,7 +108,16 @@ def puzzle_row(d: Path) -> dict:
             "model": {"readings": len(reads), "tokens": sum(int(r.get("tokens") or 0) for r in reads) + int(adj.get("tokens") or 0),
                       "seconds": round(sum(_num(r.get("seconds")) for r in reads) + _num(adj.get("seconds")), 1),
                       "adjudicator_tokens": int(adj.get("tokens") or 0)},
-            "audit": audit(d)}
+            "audit": audit(d), "thumb": thumb(p)}
+
+
+def thumb(p: dict) -> dict | None:
+    """The puzzle's thumbnail as recorded: its grid page and the area locate recorded there (the page cuts it)."""
+    g = next((x for x in p.get("pages") or [] if x.get("role") == "grid"), None) or next(iter(p.get("pages") or []), None)
+    if not g:
+        return None
+    return {"scan": g["scan"], "leaf": g["leaf"], "area": g.get("area"),
+            "from": f"{g.get('role')} page, " + (g.get("area_from") or "no area recorded: the whole page")}
 
 
 def issue_count(repo: Path, issue: str) -> dict:
@@ -178,14 +188,14 @@ def batch_result(repo: Path, name: str, pids: list[str]) -> dict:
     waits = []
     for r in rows:
         if r["state"] == "waiting":
-            named = [{"pid": r["pid"], "title": r["title"], "value": w["value"], "why": w["why"],
+            named = [{"pid": r["pid"], "title": r["title"], "value": w["value"], "why": w["why"], "thumb": r["thumb"],
                       "link": f"{PAGE}{r['pid']}&v={w['value']}"} for w in r["waits_on"]]
-            other = [{"pid": r["pid"], "title": r["title"], "value": "", "why": w, "link": f"{PAGE}{r['pid']}"}
+            other = [{"pid": r["pid"], "title": r["title"], "value": "", "why": w, "link": f"{PAGE}{r['pid']}", "thumb": r["thumb"]}
                      for w in r["waits"] if not any(w.startswith(x["value"] + ":") for x in r["waits_on"])
                      and not w.startswith("no box on the page for")]
             waits += named + other
         elif r["state"] == "held":
-            waits += [{"pid": r["pid"], "title": r["title"], "value": "", "why": f"held: {h}", "link": f"{PAGE}{r['pid']}"}
+            waits += [{"pid": r["pid"], "title": r["title"], "value": "", "why": f"held: {h}", "link": f"{PAGE}{r['pid']}", "thumb": r["thumb"]}
                       for h in r["held_why"]]
     line = (f"{len(rows)} puzzles: {shipped} shipped" + (f" ({', '.join(f'{n} {g}' for g, n in sorted(grades.items()))})" if grades else "")
             + f", {states['waiting']} waiting, {states['held']} held"
@@ -197,6 +207,7 @@ def batch_result(repo: Path, name: str, pids: list[str]) -> dict:
             "states": states, "shipped_by_grade": grades, "held_by_reason": held,
             "reopened": [r["pid"] for r in rows if r["shipped_before"]],
             "accuracy": accuracy, "cost": cost, "waits": waits, "rows": rows, "line": line,
+            "audit": AU.score(repo, name) if not name.startswith("(") else None,
             "unconfirmed": [{"pid": r["pid"], "title": r["title"], "state": r["state"], **x, "link": f"{PAGE}{r['pid']}&v={x['value']}"}
                             for r in rows for x in r["unconfirmed"]]}
 
