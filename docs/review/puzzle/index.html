@@ -80,6 +80,8 @@ input[type=text] { font-weight: 400; cursor: text }
 .v .ans { font: 500 .8rem var(--f-mono); color: var(--muted); letter-spacing: .06em; margin-left: 6px }
 .v .crop { grid-column: 2; margin-top: 4px }
 .v .wr { grid-column: 2; display: flex; gap: 6px; align-items: center; margin-top: 4px }
+.mk { font-weight: 600; padding: 1px 6px; border-radius: 4px } .mk-right { color: var(--green) } .mk-wrong { color: var(--red) }
+#auditcard .who { margin: 6px 0 } #auditcard .who input { width: 12em } #auditcard .bad { color: var(--red) }
 .pair { border-left: 3px solid var(--rule); margin: 2px 0; padding-left: 2px }
 .pair .v.alt .k { color: var(--ink); font-weight: 500 }
 .v .tr { margin-left: 8px }
@@ -95,7 +97,7 @@ td.c.mark::after { content: ""; position: absolute; right: 0; top: 0; border: 4p
 td.c.on { outline: 2px solid var(--blue); outline-offset: -2px }
 .gwrap { overflow: auto; max-width: 100% }
 canvas.crop { display: block; max-width: 100%; border: 1px solid var(--rule); border-radius: 3px; background: #fff }
-.tight { font: 600 .72rem var(--f-body); text-transform: uppercase; letter-spacing: .05em }
+.tight { font: 600 .8rem var(--f-body); cursor: help }
 .tight.t-tight { color: var(--green) } .tight.t-loose { color: var(--amber) } .tight.t-page, .tight.t-none { color: var(--red) }
 /* the call */
 #call { position: fixed; top: 0; right: 0; bottom: 0; width: min(720px, 100vw); background: var(--sheet); border-left: 1px solid var(--rule);
@@ -240,7 +242,14 @@ const SOURCE = SITE ? 'supabase:' + new URL(SITE.supabaseUrl).hostname.split('.'
 function pendingRows() {
   const have = new Set(P.calls.filter(c => c.site && (SITE ? c.site.source === SOURCE : String(c.site.source || '').startsWith('local:')))
                               .map(c => c.site.id));
-  return P.site.filter(r => !have.has(r.id));
+  return siteRows().filter(r => !have.has(r.id));
+}
+// the database's rows with each attribute row applied (blitz run/calls.py attributed): an attribute row names the
+// person who made earlier unnamed rows; it is itself no call
+function siteRows() {
+  const names = {};
+  for (const r of P.site) if (r.via === 'attribute' && (r.who || '').trim()) for (const i of r.ids || []) names[i] = r;
+  return P.site.filter(r => r.via !== 'attribute').map(r => names[r.id] && !(r.who || '').trim() ? {...r, who: names[r.id].who.trim(), attributedBy: names[r.id].id} : r);
 }
 const badges = id => facts(id).map(([k, t]) => `<span class="b b-${k}">${esc(t)}</span>`).join('');
 
@@ -345,13 +354,17 @@ function auditCard() {
   if (!CHECK || !a) return '';
   const stale = a.transcription && a.transcription !== P.dec.transcription;
   // the auditor's marks only (audit.json names the auditor): anyone else's mark is shown on its value, never counted here
-  const mine = w => w?.kind === 'person' && (!a.auditor || w.name === a.auditor || w.account === a.auditor);
-  const marked = new Set(P.calls.filter(c => c.via === 'check' && mine(c.who)).map(c => c.value));
   const ids = [...(a.values || []), ...(a.grid ? ['grid'] : [])];
   const nh = (a.headers || []).length, nl = (a.values || []).length - nh;
-  return `<div class="card note"><b>The audit of ${esc(a.batch)}</b> (seed ${esc(a.seed)}, <span class="mono small">${esc(a.sample)}</span>${a.auditor ? `, auditor <b>${esc(a.auditor)}</b>` : ''}):
+  const me = name(), ms = ids.map(markOf).filter(Boolean), taken = ms.filter(m => m.taken).length;
+  const notAuditor = me && a.auditor && me !== a.auditor;
+  return `<div class="card note" id="auditcard"><b>The audit of ${esc(a.batch)}</b> (seed ${esc(a.seed)}, <span class="mono small">${esc(a.sample)}</span>${a.auditor ? `, auditor <b>${esc(a.auditor)}</b>` : ''}):
     ${nl} clue line${nl === 1 ? '' : 's'}${nh ? `, ${nh} header${nh === 1 ? '' : 's'}` : ''}${a.grid ? ' and the grid' : ''} of this puzzle were drawn.
-    Check each against its crop and mark it Right or Wrong; on Wrong, say what kind of error. ${ids.filter(i => marked.has(i)).length} of ${ids.length} marked and taken in so far.
+    Check each against its crop and mark it Right or Wrong; on Wrong, say what kind of error.
+    <div class="who"><label>Marking as <input id="auditname" value="${esc(me)}" placeholder="your name" aria-label="Your name: your marks are recorded under it"></label>
+      ${me ? '' : '<b class="bad">Put your name in first: marks are recorded under it, and only the auditor’s are scored.</b>'}
+      ${notAuditor ? `<span class="small">Not the auditor (${esc(a.auditor)}): your marks are recorded and shown, never scored.</span>` : ''}</div>
+    <div class="count"><b>${ms.length} of ${ids.length} marked</b>${me ? ` by ${esc(me)}` : ''}${ms.length ? ` (${taken} taken into the puzzle, ${ms.length - taken} recorded and not yet taken in)` : ''}.</div>
     ${stale ? '<br><b>The transcription changed since this sample was drawn</b>: the values shown are today’s.' : ''}
     <a href="?${new URLSearchParams({p: P.pid, check: '1', ...(ALL ? {} : {all: '1'})}).toString()}">${ALL ? 'Show only the drawn values' : 'Show every value'}</a></div>`;
 }
@@ -374,16 +387,28 @@ function valueIds() {   // the transcription's values, then any value only a rea
   const t = P.tx, ids = ['grid'];
   for (const h of Object.keys(t.headers)) ids.push('header:' + h);
   for (const k of t.order) ids.push('clue:' + k);
-  const more = [...(P.cmp?.differ || []).map(d => d.id), ...P.calls.map(c => c.value), ...P.site.map(r => r.value)];
+  const more = [...(P.cmp?.differ || []).map(d => d.id), ...P.calls.map(c => c.value), ...siteRows().map(r => r.value)];
   for (const id of more) if (!ids.includes(id) && !id.startsWith('cell:')) ids.push(id);
   return ids;
+}
+// what the trace recorded about a crop, in plain words (trace.json's tightness: tight, loose, page; none when not traced),
+// each with a tooltip; the colour stays the tightness's
+const TIGHT = {
+  tight: ['crop fits', 'the box the trace recorded fits this text'],
+  loose: ['loose crop', 'the box the trace recorded holds this text with more of the page around it'],
+  page: ['page only', 'the trace found the page but recorded no box for this text: look for it on the page'],
+  none: ['not traced', 'the trace recorded nothing for this value'],
+};
+function tightTag(t, extra = '', short = false) {
+  const k = TIGHT[t] ? t : 'none', [w, says] = TIGHT[k];
+  return `<span class="tight t-${k}${extra}" title="${esc(w + ': ' + says)}">${esc(short ? w : `${w}: ${says}`)}</span>`;
 }
 // where the trace put a value, for the rows of a pair: its leaf and tightness, or "not traced" (trace.json only)
 function traceTag(id) {
   const w = where(id);
-  if (!w) return `<span class="tight t-none tr">not traced</span>`;
+  if (!w) return tightTag('none', ' tr', true);
   const leaves = [...new Set((w.boxes.length ? w.boxes : w.pages || []).map(b => b.leaf))];
-  return `<span class="tight t-${esc(w.tightness)} tr">${leaves.length ? `leaf ${leaves.join(', ')} · ` : ''}${esc(w.tightness)}${w.boxes.length ? '' : ', no box'}</span>`;
+  return `${leaves.length ? `<span class="small muted tr">leaf ${leaves.join(', ')}</span> ` : ''}${tightTag(w.boxes.length ? w.tightness : 'page', leaves.length ? '' : ' tr', true)}`;
 }
 function row(id, pair) {
   const v = valueIn(P.tx, id), c = id.startsWith('clue:') ? P.tx.clues[id.slice(5)] : null, alt = c && c.set;
@@ -393,8 +418,31 @@ function row(id, pair) {
     ${CHECK && inAudit(id) ? `<div class="crop" data-crop="${esc(id)}"><span class="small muted">…</span></div>
       <div class="wr">${markButtons(id)}</div>` : ''}</div>`;
 }
+// the latest check mark on a value by the name in the banner: from calls.jsonl, or recorded and not yet taken in
+function markOf(id) {
+  const me = name();
+  if (!me) return null;
+  const taken = P.calls.filter(c => c.value === id && c.via === 'check' && ['right', 'wrong'].includes(c.choice) && (c.who?.name === me || c.who?.account === me))
+    .map(c => ({choice: c.choice, note: c.note || '', at: c.at || '', taken: true}));
+  const waiting = pendingRows().filter(r => r.value === id && r.via === 'check' && ['right', 'wrong'].includes(r.choice) && (r.who || '').trim() === me)
+    .map(r => ({choice: r.choice, note: r.note || '', at: r.at || '', taken: false, attributedBy: r.attributedBy}));
+  const all = taken.concat(waiting);
+  return all.length ? all[all.length - 1] : null;
+}
 function markButtons(id) {
-  return `<button data-right="${esc(id)}" title="Checked against the scan: right (an audit mark; it changes nothing)">Right</button> <button data-wrong="${esc(id)}">Wrong</button>${wrongBox(id)}`;
+  const m = markOf(id), me = name();
+  const state = !m ? '' : m.choice === 'right'
+    ? `<span class="mk mk-right" title="${esc(m.taken ? 'taken into the puzzle' : 'recorded, not yet taken in')}${m.attributedBy ? esc(`; unnamed when made, attributed by row ${m.attributedBy}`) : ''}">✓ right</span>`
+    : `<span class="mk mk-wrong" title="${esc(m.taken ? 'taken into the puzzle' : 'recorded, not yet taken in')}">✗ wrong${m.note ? ': ' + esc(m.note) : ''}</span>`;
+  const off = me ? '' : ' disabled title="Put your name in the audit banner first"';
+  return `<span data-wr="${esc(id)}">${state}${m ? ' <span class="small muted">change:</span> ' : ''}<button data-right="${esc(id)}"${off || ' title="Checked against the scan: right (an audit mark; it changes nothing)"'}>Right</button> <button data-wrong="${esc(id)}"${off}>Wrong</button>${wrongBox(id)}</span>`;
+}
+// after a check mark: redraw only the marks and the count, so the crops stay put
+function refreshMarks() {
+  document.querySelectorAll('[data-wr]').forEach(e => { e.outerHTML = markButtons(e.dataset.wr); });
+  const ac = $('#auditcard');
+  if (ac) ac.outerHTML = auditCard();
+  bindMarks();
 }
 function draw() {
   const p = P.puzzle, d = P.dec, t = P.tx;
@@ -505,17 +553,22 @@ function bind() {
   });
   document.querySelectorAll('[data-open]').forEach(e => e.addEventListener('click', ev => { ev.preventDefault(); openCall(e.dataset.open); }));
   $('#mode').addEventListener('click', () => { CHECK = !CHECK; setUrl(); draw(); });
+  bindMarks();
+}
+function bindMarks() {
+  const an = $('#auditname');
+  if (an) an.addEventListener('change', () => { localStorage.setItem('blitz-name', an.value.trim()); refreshMarks(); });
   document.querySelectorAll('[data-wrong]').forEach(b => b.addEventListener('click', () => {
     const box = b.nextElementSibling; box.hidden = !box.hidden; if (!box.hidden) box.querySelector('input').focus(); }));
   document.querySelectorAll('[data-right]').forEach(b => b.addEventListener('click', async () => {
     b.disabled = true;
-    try { await record(b.dataset.right, {choice: 'right', via: 'check'}); b.textContent = 'Recorded right'; } catch (e) { b.textContent = 'Not recorded: ' + e.message; b.disabled = false; }
+    try { await record(b.dataset.right, {choice: 'right', via: 'check'}); } catch (e) { b.textContent = 'Not recorded: ' + e.message; b.disabled = false; }
   }));
   document.querySelectorAll('[data-wrong-rec]').forEach(b => b.addEventListener('click', async () => {
     const id = b.dataset.wrongRec, text = b.previousElementSibling.value.trim();
     const fault = b.parentElement.querySelector('select')?.value || 'other', note = `[${fault}]${text ? ' ' + text : ''}`;
     b.disabled = true;
-    try { await record(id, {choice: 'wrong', note, via: 'check'}); b.textContent = 'Recorded'; } catch (e) { b.textContent = 'Not recorded: ' + e.message; b.disabled = false; }
+    try { await record(id, {choice: 'wrong', note, via: 'check'}); } catch (e) { b.textContent = 'Not recorded: ' + e.message; b.disabled = false; }
   }));
 }
 async function lazyCrops() {
@@ -524,7 +577,7 @@ async function lazyCrops() {
   if (sol) {
     if (sq && sq.cells && Object.keys(sq.cells).length) {
       const bs = Object.values(sq.cells), bb = [Math.min(...bs.map(b => b[0])), Math.min(...bs.map(b => b[1])), Math.max(...bs.map(b => b[2])), Math.max(...bs.map(b => b[3]))];
-      crop(sq.page.scan, sq.page.leaf, [bb], {line: false, width: 460, pad: 0.03}).then(c => { sol.innerHTML = `<span class="tight t-${esc(sq.tightness)}">${esc(sq.tightness)}</span> <span class="small muted">the solution grid, leaf ${sq.page.leaf}: ${esc(sq.from || '')}</span>`; sol.appendChild(c); })
+      crop(sq.page.scan, sq.page.leaf, [bb], {line: false, width: 460, pad: 0.03}).then(c => { sol.innerHTML = `${tightTag(sq.tightness)} <span class="small muted">the solution grid, leaf ${sq.page.leaf}: ${esc(sq.from || '')}</span>`; sol.appendChild(c); })
         .catch(() => { sol.textContent = 'the page image is not here'; });
     } else {
       const pb = puzzleBox('solution');
@@ -536,10 +589,10 @@ async function lazyCrops() {
     io.unobserve(e.target);
     const id = e.target.dataset.crop, w = where(id);
     e.target.innerHTML = '';
-    if (!w || !w.boxes || !w.boxes.length) { e.target.innerHTML = `<span class="tight t-page">${w ? 'page only' : 'not traced'}</span> <span class="small muted">open the call to see the page</span>`; return; }
+    if (!w || !w.boxes || !w.boxes.length) { e.target.innerHTML = `${tightTag(w ? 'page' : 'none')} <span class="small muted">open the call to see the page</span>`; return; }
     try {
       const c = await crop(w.boxes[0].scan, w.boxes[0].leaf, w.boxes.map(b => b.box), {width: 420, vpad: 0.15, most: 1});
-      e.target.innerHTML = `<span class="tight t-${esc(w.tightness)}">${esc(w.tightness)}</span>`;
+      e.target.innerHTML = tightTag(w.tightness);
       e.target.appendChild(c);
     } catch (x) { e.target.textContent = 'the page image is not here'; }
   }), {rootMargin: '400px'});
@@ -564,9 +617,10 @@ async function record(id, call) {
                correction: call.correction || null, note: (call.note || '').slice(0, 500), who: name().slice(0, 40), via: call.via || 'call',
                shown: {value: valueIn(P.tx, id), chosen: call.reading != null ? valueIn(P.readings[call.reading], id) : null, tightness,
                        transcription: P.dec.transcription || null}};
+  if (call.via === 'check' && !row.who) throw new Error('put your name in the audit banner first');
   const r = await DB.insert(row);
   P.site = await DB.rows(P.pid).catch(() => P.site.concat([r]));
-  draw();
+  if (call.via === 'check') refreshMarks(); else draw();
   return r;
 }
 async function openCall(id) {
@@ -620,18 +674,18 @@ async function openCall(id) {
   if (isCell) {
     for (const c of (w?.cells || [])) {
       const div = document.createElement('div');
-      div.innerHTML = `<span class="tight t-${esc(c.tightness)}">${esc(c.tightness)}</span> <span class="small muted">the ${c.g === 'grid' ? 'puzzle grid' : 'printed solution'}, leaf ${c.leaf}</span>`;
+      div.innerHTML = `${tightTag(c.tightness)} <span class="small muted">the ${c.g === 'grid' ? 'puzzle grid' : 'printed solution'}, leaf ${c.leaf}</span>`;
       cb.appendChild(div);
       crop(c.scan, c.leaf, [c.box], {line: false, width: 240}).then(x => div.appendChild(x)).catch(() => div.append(' (the page image is not here)'));
     }
-    if (!(w?.cells || []).length) cb.innerHTML = '<span class="tight t-none">not traced</span> <span class="small muted">the squares have no recorded boxes: see the page</span>';
+    if (!(w?.cells || []).length) cb.innerHTML = tightTag('none') + ' <span class="small muted">the squares have no recorded boxes: see the page</span>';
   } else if (isGrid) {
     cb.innerHTML = '<span class="small muted">the grid’s shape: see the puzzle grid on the page below</span>';
   } else if (w && w.boxes.length) {
-    cb.innerHTML = `<span class="tight t-${esc(w.tightness)}">${esc(w.tightness)}</span> <span class="small muted">cut from leaf ${w.boxes[0].leaf} at the box trace.json recorded</span>`;
+    cb.innerHTML = `${tightTag(w.tightness)} <span class="small muted">cut from leaf ${w.boxes[0].leaf} at the box trace.json recorded</span>`;
     crop(w.boxes[0].scan, w.boxes[0].leaf, w.boxes.map(x => x.box)).then(x => cb.appendChild(x)).catch(() => cb.append(' (the page image is not here)'));
   } else {
-    cb.innerHTML = `<span class="tight t-${w ? 'page' : 'none'}">${w ? 'page only' : 'not traced'}</span> <span class="small muted">${w ? 'trace found no box: the value is somewhere on the page below' : 'trace.json has no entry for this value'}</span>`;
+    cb.innerHTML = `${tightTag(w ? 'page' : 'none')} <span class="small muted">${w ? 'the value is somewhere on the page below' : 'trace.json has no entry for this value'}</span>`;
   }
   // the zoomable page
   const target = isCell ? ((w?.cells || []).find(c => c.g === 'solution') || (w?.cells || [])[0]) && (() => { const c = (w.cells.find(c => c.g === 'solution') || w.cells[0]); return {scan: c.scan, leaf: c.leaf, boxes: [c.box]}; })()
@@ -716,6 +770,7 @@ async function start() {
   try {
     if (!PID) return showIndex();
     P = await load(PID);
+    if (P.audit?.auditor && !name()) localStorage.setItem('blitz-name', P.audit.auditor);   // the sample's auditor, shown and changeable in the banner
     draw();
     if (OPEN) { openCall(OPEN); document.getElementById('v-' + OPEN)?.scrollIntoView({block: 'center'}); }
   } catch (e) { $('#main').innerHTML = `<p class="msg bad">${esc(e.message || e)}</p><p><a href="?">All puzzles</a></p>`; }
@@ -727,7 +782,11 @@ if (!SITE) {
     const v = await fetch('/api/version', {cache: 'no-store'}).then(r => r.json()).catch(() => null);
     if (!v) return;
     if (last && v.page !== last.page) location.reload();
-    else if (last && v.data !== last.data && PID) { const keep = OPEN; P = await load(PID); draw(); if (keep) openCall(keep); }
+    else if (last && v.data !== last.data && PID) {
+      const keep = OPEN, before = JSON.stringify({...P, site: null}), Q = await load(PID);
+      if (JSON.stringify({...Q, site: null}) === before) { P = Q; refreshMarks(); }
+      else { P = Q; draw(); if (keep) openCall(keep); }
+    }
     last = v;
   }, 1500);
 }

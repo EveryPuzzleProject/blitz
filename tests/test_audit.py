@@ -96,9 +96,29 @@ def test_a_local_audit_mark_counts_as_the_named_person_only_in_check_mode(tmp_pa
     repo, d = shipped(tmp_path)
     AU.draw(repo, "b1", [PID], seed=7, lines=3, grids=1, auditor="Alex")
     vs = [v for v in F.load(d, "audit.json")["values"] if v.startswith("clue:")]
-    rows = [shown_now(d, row(1, vs[0], "right", via="check")), shown_now(d, row(2, vs[1], "typed", typed="X"))]
+    rows = [shown_now(d, row(1, vs[0], "right", via="check", who="Alex")), shown_now(d, row(2, vs[1], "typed", typed="X"))]
     C.take_in(d.parent, rows, "local:calls.jsonl", local_ok=True, person="Alex")
     got = {c["value"]: c for c in C.read(d)}
     assert got[vs[0]]["who"] == {"kind": "person", "name": "Alex", "account": "u1"} and got[vs[0]]["site"]["attested"]
     assert got[vs[1]]["who"]["kind"] == "local test"   # anything but an audit mark stays a test
+    assert results.make(repo)["batches"][0]["audit"]["lines"]["marked"] == 1
+
+
+def test_unnamed_local_marks_are_the_persons_only_once_attributed(tmp_path):
+    repo, d = shipped(tmp_path)
+    AU.draw(repo, "b1", [PID], seed=7, lines=3, grids=1, auditor="Alex")
+    vs = [v for v in F.load(d, "audit.json")["values"] if v.startswith("clue:")]
+    f = tmp_path / "calls.jsonl"
+    rows = [shown_now(d, row(1, vs[0], "right", via="check", who="")), shown_now(d, row(2, vs[1], "right", via="check", who="")),
+            shown_now(d, row(3, vs[2], "right", via="check"))]   # row 3 names Pat: never Alex's
+    f.write_text("".join(__import__("json").dumps(r) + "\n" for r in rows), encoding="utf-8")
+    before = f.read_text(encoding="utf-8")
+    with pytest.raises(SystemExit):   # a row that names someone is not attributed
+        C.attribute_local(f, [3], "Alex", "x")
+    added = C.attribute_local(f, [1], "Alex", "made on the local server before the page asked for a name")
+    assert f.read_text(encoding="utf-8").startswith(before) and added[0]["ids"] == [1] and added[0]["id"] == 4
+    C.take_in(d.parent, C.local_rows(f), "local:calls.jsonl", local_ok=True, person="Alex")
+    got = {c["value"]: c for c in C.read(d)}
+    assert got[vs[0]]["who"]["kind"] == "person" and "attributed by row 4" in got[vs[0]]["site"]["attested"]
+    assert got[vs[1]]["who"]["kind"] == "local test" and got[vs[2]]["who"]["kind"] == "local test"
     assert results.make(repo)["batches"][0]["audit"]["lines"]["marked"] == 1

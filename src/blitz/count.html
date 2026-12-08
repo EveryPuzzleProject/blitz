@@ -84,8 +84,8 @@ input { font-weight: 400 }
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 let state = {pub: null, issue: null, data: null};
-$("#who").value = localStorage.getItem("blitz-count-who") || "";
-$("#who").onchange = () => localStorage.setItem("blitz-count-who", $("#who").value.trim());
+$("#who").value = localStorage.getItem("blitz-name") || localStorage.getItem("blitz-count-who") || "";
+$("#who").onchange = () => localStorage.setItem("blitz-name", $("#who").value.trim());
 $("#candfirst").onchange = draw;
 $("#big").onclick = () => $("#big").classList.remove("on");
 
