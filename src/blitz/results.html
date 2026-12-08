@@ -249,6 +249,12 @@ async function main() {
   document.querySelectorAll("[data-ev]").forEach(el => evidence(el, JSON.parse(el.dataset.ev)));
   if (SITE) document.querySelectorAll('a[href*="/count/"]').forEach(x => {   // the count page is the local server's only
     const t = document.createElement("span"); t.textContent = x.textContent; t.title = "the count page is on the local server"; x.replaceWith(t); });
+  if (SITE) {   // a puzzle whose folder is not on the site (R2 puzzles/index.json) is named, not linked: no link leads nowhere
+    const idx = await getj(`${PFILES}/index.json`), on = new Set(((idx && idx.puzzles) || []).map(p => p.id));
+    document.querySelectorAll('a[href*="puzzle/?p="]').forEach(x => {
+      if (on.has(new URL(x.href, location.href).searchParams.get("p"))) return;
+      const t = document.createElement("span"); t.textContent = x.textContent; t.title = "this puzzle's folder is not on the site yet"; x.replaceWith(t); });
+  }
 }
 publisher().then(main, main);
 </script>

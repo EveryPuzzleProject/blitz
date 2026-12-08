@@ -218,10 +218,20 @@ batch ships, so that working code is not moved twice.
    - `edition_publish` and `edition_publishers` (schema-8) are already live.
 3. **R2 files**: `blitz puzzle site-files <folders> --out <dir> --harvest ../games`, with `<dir>` uploaded to the
    bucket's root.
-   - `puzzles/`: the 8 batch folders and their 22 page images (28 MB).
-   - The results page also links 13 puzzles the harvest's results name. To make those links resolve, their folders go
-     too, or all 287 GAMES folders. That is the owner's choice of scope.
-   - `results/`: games.json, harvest-games.json and index.json.
+   - `puzzles/`: 22 folders, with their 46 page images and `index.json` (217 files, 62 MB). Approved 2026-12-07:
+     8 + 14, not all 287.
+     - The 8 batch folders: games1980-11-01-L045, games1981-01-01-L030, games1981-01-01-L048,
+       games1981-07-01-L044, games1981-11-01-L020, games1982-05-01-L044, games1982-05-01-L050,
+       games1982-11-01-L040.
+     - The 14 folders the harvest results' "what waits" lists link to: games1980-01-01-L022, games1980-03-01-L046,
+       games1980-09-01-L050, games1980-11-01-L064, games1980-11-01-L066, games1981-03-01-L032,
+       games1982-01-01-L002, games1982-03-01-L044, games1982-09-01-L034, games1982-09-01-L050,
+       games1982-09-01-L063, games1982-10-01-L032, games1982-10-01-L052, games1982-12-01-L062.
+     - An earlier draft said 13: that was a miscount.
+     - The page's tables and details name about 110 more puzzles. On the site, a puzzle whose folder is not in
+       `puzzles/index.json` is named, not linked.
+     - Checked as the built site page over this exact bundle: 22 links, none broken, and no count-page links.
+   - `results/`: games.json, harvest-games.json and index.json (3 files, 61 KB).
 4. **Editions** (games repo, on merge):
    - Batch `games-1980-82`, already published: games1980-11-01c, games1981-01-01, games1981-01-01f and
      games1982-05-01d. Their editions change on merge, and their manifest rows stay `published`.
