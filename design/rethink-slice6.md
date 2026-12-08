@@ -233,6 +233,13 @@ and the first to move if the scans grow.
   - Call panel: a person can't add one there today. A call's note stays in calls.jsonl and shows with the call, but
     nothing carries it to the transcription. That needs a call kind, such as "printed form", that decide writes as the
     annotation.
+- Trace the Difficulty header (owner's finding, 2026-12-08).
+  - All 28 shipped games-1983 puzzles have Difficulty (★★★) "not traced". games1983-01-01-L040 is one example.
+  - The stars are printed on the title line, and the title traces as a tight fit.
+  - The fault is in blitz's trace request: `run/trace.py request()` leaves Difficulty out (`h != "Difficulty"`), so
+    xword-ocr is never asked for it.
+  - The fix: ask for it `within: header:Title`, as Author is asked within Byline. Where the stars aren't found there,
+    record the title's box and say so.
 - GPU candidates: none under the 30-minute rule. The grid finder (11.9 min on the CPU) is the next one to move if it
   grows.
 
