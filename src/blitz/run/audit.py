@@ -286,6 +286,12 @@ def score(repo: Path, batch: str) -> dict | None:
     for g in grid_rows:
         per_puzzle.setdefault(g["pid"], {"pid": g["pid"], "lines": 0, "headers": 0, "marked": 0, "wrong": 0, "grid": True})
         per_puzzle[g["pid"]]["grid_mark"] = g["mark"]
+    # the drawn values each puzzle has an auditor's mark on, taken in ("grid" for its grid, a wrong cell included): the
+    # results page adds the marks recorded and not yet taken in to these, so a puzzle's progress shows as it is marked
+    for q in per_puzzle.values():
+        taken = {r["value"]: r["mark"] for r in rows if r["pid"] == q["pid"] and r["mark"]}
+        taken |= {"grid": g["mark"] for g in grid_rows if g["pid"] == q["pid"] and g["mark"]}
+        q["taken"] = dict(sorted(taken.items()))
     om = [m for ms in other.values() for m in ms.values()]
     total = len(rows) + len(grid_rows)
     task = {"auditor": auditor or "any person", "puzzles": len(per_puzzle), "marks": total,
@@ -302,6 +308,7 @@ def score(repo: Path, batch: str) -> dict | None:
     for pid in s["grids"]:
         drawn_values.setdefault(pid, []).append("grid")
     return {"task": task, "taken_in": {k: sorted(set(v)) for k, v in taken_in.items()}, "drawn_values": drawn_values,
+            "whose": {"auditor": auditor, "names": [n["name"] for n in who["names"]], "accounts": list(who["accounts"])},
             "sample": f"batches/{batch}.audit.json", "seed": s["seed"], "seed_from": s.get("seed_from", ""), "made": s["made"],
             "how": s["how"], "auditor": auditor or "any person (no auditor named)", "replaces": s.get("replaces"),
             "population": {k: s["population"].get(k) for k in ("puzzles", "lines", "headers", "puzzles_with_grid")},
