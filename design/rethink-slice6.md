@@ -225,6 +225,14 @@ and the first to move if the scans grow.
 - Record the reader's named key as a pairing.
 - Add seconds and device to every stage record in the scan (xword-ocr).
 - Fix the stage store's lock between scan workers.
+- Printed-form features as clue annotations (the owner's suggestion, 2026-12-08). Readers record a feature of the
+  printed form, and the transcription carries it as a clue annotation. The xd spec allows any annotation key on a
+  clue, and the ^Easy lines are our precedent. The proof page shows it with the reading it came from.
+  - Example: games1983-01-01-L030 A66 ECHO, clued "HELLO!... HELLO!... HELLO!... HELLO!". In print each HELLO! is
+    smaller than the one before. Both readers noticed this but had nowhere to put it.
+  - Call panel: a person can't add one there today. A call's note stays in calls.jsonl and shows with the call, but
+    nothing carries it to the transcription. That needs a call kind, such as "printed form", that decide writes as the
+    annotation.
 - GPU candidates: none under the 30-minute rule. The grid finder (11.9 min on the CPU) is the next one to move if it
   grows.
 
