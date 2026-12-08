@@ -1,6 +1,7 @@
 # Rethink slice 5: ship and the edition from the puzzle folder, and the results page
 
-Built 2026-12-07 for `design/rethink.md` §1, §2, §4, §5 and §7 row 5. Branches (one PR each):
+Built 2026-12-07 for `design/rethink.md` §1, §2, §4, §5 and §7 row 5. PRs: EveryPuzzleProject/blitz#148,
+EveryPuzzleProject/games#55, EveryPuzzleProject/xword-ocr#95 (none merged). Branches:
 
 | Repo | Branch | What |
 |---|---|---|
