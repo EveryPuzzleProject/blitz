@@ -190,7 +190,9 @@ def write(rules: dict, issue: str, repo: Path, dry: bool = False) -> dict:
                 rec["kept"] = f"a folder already worked on ({old.get('state')}, located by {lb.get('how', '?')}): left as it is"
                 kept.append(pz["id"])
                 continue
-            if lb.get("pages_json") == pz["located_by"]["pages_json"] and lb.get("map_json") == pz["located_by"]["map_json"]:
+            # a folder sent out as a confirmed repeat is back in the count once the latest decision undoes it
+            back = old.get("state") == "out" and bool(old.get("out_from"))
+            if not back and lb.get("pages_json") == pz["located_by"]["pages_json"] and lb.get("map_json") == pz["located_by"]["map_json"]:
                 rec["kept"] = "written before from the same inputs"
                 continue
             pz["log"] = old.get("log", [])
@@ -211,6 +213,7 @@ def write(rules: dict, issue: str, repo: Path, dry: bool = False) -> dict:
             if not any(g.get("grid") == rc["grid"] for g in old.get("pages") or []):
                 continue
             old["state"] = "out"
+            old["out_from"] = {"repeat_confirmed": rc["grid"], "same_as": rc["same_as"], "by": rc["by"], "at": rc["at"]}
             old["out"] = (f"a repeat of {rc['same_as']}: the same printed page photographed again, confirmed by {rc['by']} "
                           f"{rc['at'][:10]} (issues/{issue}/decisions.jsonl)")
             old.setdefault("log", []).append({"at": F.now(), "step": "count", "tool": F.TOOL, "state": "out", "says": old["out"]})

@@ -101,6 +101,11 @@ def puzzle_row(d: Path) -> dict:
             "shipped_before": bool(shipped) and state != "shipped",
             "held": [str(h).split(":", 1)[0] for h in held] if state == "held" else [], "held_why": held if state == "held" else [],
             "out": p.get("out") if state == "out" else None,
+            # out as a repeat a person confirmed (count's out_from): listed with an Undo, since decisions are reversible
+            **({"repeat_out": {"pub": p.get("publication", ""), "issue": p.get("issue", ""),
+                               "grid": p["out_from"]["repeat_confirmed"], "same_as": p["out_from"]["same_as"],
+                               "by": p["out_from"].get("by", ""), "at": p["out_from"].get("at", "")}}
+               if state == "out" and (p.get("out_from") or {}).get("repeat_confirmed") else {}),
             "waits_on": dec.get("waits_on") or [] if state == "waiting" else [],
             "waits": dec.get("waits") or [] if state == "waiting" else [],
             # a reader's letter correction the edition applied with no person confirming it (listed apart: follow-up 1)
@@ -231,6 +236,7 @@ def batch_result(repo: Path, name: str, pids: list[str]) -> dict:
             "states": states, "shipped_by_grade": grades, "held_by_reason": held,
             "reopened": [r["pid"] for r in rows if r["shipped_before"]],
             "accuracy": accuracy, "cost": cost, "waits": waits, "rows": rows, "line": line,
+            "repeats_out": [{"pid": r["pid"], "title": r["title"], "thumb": r["thumb"], **r["repeat_out"]} for r in rows if r.get("repeat_out")],
             "audit": AU.score(repo, name) if not name.startswith("(") else None,
             "unconfirmed": [{"pid": r["pid"], "title": r["title"], "state": r["state"], **x, "link": f"{PAGE}{r['pid']}&v={x['value']}"}
                             for r in rows for x in r["unconfirmed"]]}

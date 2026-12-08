@@ -317,3 +317,19 @@ def test_a_person_confirms_a_repeat_whose_check_failed(tmp_path: Path):
     assert [z["pid"] for z in ct["puzzles"]] == ["games1980-03-01-L010"] and ct["repeats_out"] == [pid]
     p = json.loads((tmp_path / "puzzles" / pid / "puzzle.json").read_text(encoding="utf-8"))
     assert p["state"] == "out" and "a repeat of s0-L010-g1" in p["out"] and "confirmed by a" in p["out"]
+    # the results page lists it with an Undo; an undo is a later decision, never a deletion
+    out = RS.make(tmp_path)["batches"][0]["repeats_out"]
+    assert [(x["pid"], x["grid"], x["same_as"]) for x in out] == [(pid, "s0-L011-g1", "s0-L010-g1")]
+    V.confirm_repeat(tmp_path, {**rep, "by": "b", "agree": False})   # count.json no longer lists the grid: still accepted
+    ds = [d for d in V.decisions(tmp_path, "1980-03-01") if d["what"] == "repeat confirmed"]
+    assert [d["agree"] for d in ds] == [True, False] and ds[1]["undoes"] == ds[0]["at"]
+    ct = C.write(RULES, "1980-03-01", tmp_path)
+    assert [z["pid"] for z in ct["puzzles"]] == ["games1980-03-01-L010", pid] and not ct.get("repeats_out")
+    p = json.loads((tmp_path / "puzzles" / pid / "puzzle.json").read_text(encoding="utf-8"))
+    assert p["state"] == "counted" and "out" not in p and "out_from" not in p
+    b = RS.make(tmp_path)["batches"][0]
+    assert not b["repeats_out"] and any(x["pid"] == pid and x.get("repeat") for x in b["waits"])
+    # and it can be confirmed again: the latest decision stands
+    V.confirm_repeat(tmp_path, {**rep, "by": "c"})
+    C.write(RULES, "1980-03-01", tmp_path)
+    assert json.loads((tmp_path / "puzzles" / pid / "puzzle.json").read_text(encoding="utf-8"))["state"] == "out"
