@@ -198,33 +198,35 @@ def take_in(puzzles: Path, rows: list[dict], source: str, local_ok: bool = False
                                                   "(take it only with --local-ok, recorded as a test)"))
                 continue
             kind = ("agent" if agent else "local test") if local else "person"
-            # with --person, a local check mark is the person's when the row names them: the person's own name, a name
-            # the puzzle's audit sample records as theirs (blitz puzzle audit-name), or an attribute row's. A check
-            # mark that names no one or someone else is left pending, not taken as a test: taken, it could never be
-            # credited later.
-            audit_mark = local and person and r.get("via") == "check" and r.get("choice") in ("right", "wrong")
-            said = (r.get("who") or "").strip()
+            # A local check mark (an audit mark) is credited to a person only when the row names them: --person's
+            # name, or without --person the puzzle's audit auditor's; or a name the audit sample records as theirs
+            # (blitz puzzle audit-name), or an attribute row's. Any other check mark is left pending, never taken as
+            # a test: taken, it could never be credited later.
+            audit_mark = local and r.get("via") == "check" and r.get("choice") in ("right", "wrong")
             alias = None
-            if audit_mark and said != person:
-                a = F.load(d, "audit.json") or {}
-                alias = next((n for n in a.get("names") or [] if a.get("auditor") == person and n.get("name") == said), None)
-                if alias is None:
-                    pending.append((pid, r.get("id"), f"a check mark named {said or 'no one'}, not {person} or a name the "
-                                                      f"audit sample records as {person}'s (blitz puzzle audit-name)"))
-                    continue
             if audit_mark:
+                a = F.load(d, "audit.json") or {}
+                target, said = person or a.get("auditor", ""), (r.get("who") or "").strip()
+                if target and said != target and a.get("auditor") == target:
+                    alias = next((n for n in a.get("names") or [] if n.get("name") == said), None)
+                if not target or (said != target and alias is None):
+                    pending.append((pid, r.get("id"), f"a check mark named {said or 'no one'}, not "
+                                    + (f"{target} or a name the audit sample records as {target}'s (blitz puzzle audit-name)"
+                                       if target else "credited: no --person, and the puzzle has no audit auditor")))
+                    continue
                 kind = "person"
-                r = {**r, "who": person}
+                r = {**r, "who": target}
             line, why = to_line(d, r, now, source, kind, agent)
             if line is not None and source.startswith(RELAYED):
                 line["site"]["attested"] = (f"{source[len(RELAYED):]}: the person's words relayed in chat, recorded by an "
                                             "agent as that person's call (blitz puzzle record-call); its `at` is when it "
                                             "was recorded, not when it was said")
             if line is not None and audit_mark:
-                line["site"]["attested"] = (f"a local server's audit mark, recorded as {person}'s on the maintainer's word"
+                line["site"]["attested"] = (f"a local server's audit mark, recorded as {r['who']}'s "
+                                            + ("on the maintainer's word" if person else "as the audit sample's auditor")
                                             + (f"; the row was unnamed and attributed by row {r['attributed']['by']}: "
                                                f"{r['attributed']['why']}" if r.get("attributed") else "")
-                                            + (f"; made as {alias['name']}, a name the audit sample records as {person}'s "
+                                            + (f"; made as {alias['name']}, a name the audit sample records as {r['who']}'s "
                                                f"({alias['source']})" if alias else ""))
             if line is None:
                 refused.append((pid, r.get("id"), why))

@@ -62,7 +62,7 @@ def add_parser(sub, fn) -> None:
     q.add_argument("--local-ok", action="store_true", help="take-calls, ship: take rows from the local stand-in, recorded as "
                                                           "a local test's (or --agent's): they settle nothing")
     q.add_argument("--person", help="take-calls --local-ok: the person who made the local server's check-mode marks "
-                                    "(right and wrong, via check: the owner's audit on the local server); only those rows "
+                                    "(right and wrong, via check: the owner's audit on the local server; without it, the puzzle's audit auditor); only those rows "
                                     "are recorded as that person's, every other local row stays a local test's")
     q.add_argument("--seed", type=int, help="audit-sample: a chosen seed (recorded as chosen); by default the seed is derived "
                                             "from the batch id and the population's sha, so no one chooses it")

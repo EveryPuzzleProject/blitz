@@ -147,3 +147,24 @@ def test_a_mark_under_another_name_stays_pending_until_the_name_is_recorded(tmp_
     assert a["lines"]["marked"] == 2 and a["lines"]["wrong"] == 1 and a["task"]["names"] == ["alex"]
     src = next(iter(a["taken_in"]))
     assert sorted(a["taken_in"][src]) == [1, 2] and vs[0] in a["drawn_values"][PID]
+
+
+def test_take_calls_without_a_person_never_spends_a_check_mark(tmp_path):
+    repo, d = shipped(tmp_path)
+    AU.draw(repo, "b1", [PID], seed=7, lines=3, grids=1, auditor="oops6498")
+    AU.add_name(repo, "b1", "alex", "the owner, via the PM session, 2026-12-08")
+    vs = [v for v in F.load(d, "audit.json")["values"] if v.startswith("clue:")]
+    rows = [shown_now(d, row(1, vs[0], "right", via="check", who="alex")),
+            shown_now(d, row(2, vs[1], "right", via="check", who="oops6498")),
+            shown_now(d, row(3, vs[2], "wrong", via="check", who="Pat", note="[words] x")),
+            shown_now(d, row(4, "grid", "right", via="check", who=""))]
+    r = C.take_in(d.parent, rows, "local:calls.jsonl", local_ok=True)   # no --person
+    got = {c["value"]: c for c in C.read(d)}
+    assert sorted(p[1] for p in r["pending"]) == [3, 4] and vs[2] not in got and "grid" not in got
+    assert got[vs[0]]["who"]["name"] == got[vs[1]]["who"]["name"] == "oops6498" and got[vs[0]]["who"]["kind"] == "person"
+    assert "as the audit sample's auditor" in got[vs[1]]["site"]["attested"] and "made as alex" in got[vs[0]]["site"]["attested"]
+    assert results.make(repo)["batches"][0]["audit"]["lines"]["marked"] == 2
+    # a puzzle with no audit: its check marks wait too
+    (d / "audit.json").unlink()
+    r = C.take_in(d.parent, [shown_now(d, row(5, vs[2], "right", via="check", who="alex"))], "local:calls.jsonl", local_ok=True)
+    assert [p[1] for p in r["pending"]] == [5]
