@@ -131,3 +131,16 @@ def test_results_record_counts_cost_and_waits(tmp_path):
     b = results.make(repo)["batches"][0]
     assert b["states"]["waiting"] == 1 and b["reopened"] == [PID]
     assert b["waits"][0]["link"] == f"/review/puzzle/?p={PID}&v=clue:A3"
+
+
+def test_an_audit_mark_counts_for_accuracy_and_reopens_nothing(tmp_path):
+    repo, d = repo_with_puzzle(tmp_path)
+    (repo / "batches").mkdir()
+    (repo / "batches" / "b1.tsv").write_text(f"pid\tadded\tby\tnote\n{PID}\t2026-12-07\tt\t\n", encoding="utf-8")
+    SH.ship(d, repo, batch="b1", pub="tst")
+    r = C.take_in(d.parent, [shown_now(d, row(1, "clue:A1", "right")), shown_now(d, row(2, "clue:A3", "right", via="check")),
+                             shown_now(d, row(3, "clue:D1", "wrong", via="check", note="not as printed"))], "supabase:test")
+    assert len(r["refused"]) == 1 and "check mode" in r["refused"][0][2]   # a right mark comes only from check mode
+    assert "clue:A3" not in C.standing(d)   # an audit mark is never a standing call
+    b = results.make(repo)["batches"][0]
+    assert b["accuracy"]["audited_values"] == 2 and b["accuracy"]["wrong"] == 1

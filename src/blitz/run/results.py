@@ -139,20 +139,23 @@ def batch_result(repo: Path, name: str, pids: list[str]) -> dict:
     op_tokens = sum(_num(o.get("tokens")) for o in ops)
     op_hours = sum(_num(o.get("hours")) for o in ops)
     owner = sum(_num(o.get("owner_messages")) for o in ops)
+    # a row's own dollars (worked out from its session's token kinds) stand; a row without them takes the blend
+    op_dollars = sum(_num(o.get("dollars")) if str(o.get("dollars") or "").strip() else _dollars(_num(o.get("tokens"))) for o in ops)
+    dollars = round(_dollars(model_tokens + map_tokens) + op_dollars, 2)
     tokens = model_tokens + map_tokens + op_tokens
     shipped = states["shipped"]
     hours = (model_seconds + map_seconds) / 3600 + op_hours
     per = (lambda v, nd=2: round(v / shipped, nd) if shipped else None)
     cost = {"model": {"tokens": model_tokens, "seconds": round(model_seconds, 1), "readings": sum(r["model"]["readings"] for r in rows),
-                      "adjudicator_tokens": sum(r["model"]["adjudicator_tokens"] for r in rows),
+                      "adjudicator_tokens": sum(r["model"]["adjudicator_tokens"] for r in rows), "dollars": _dollars(model_tokens),
                       "from": "readings/<n>.json tokens and seconds; compare.json adjudication"},
-            "harvest_map": {"tokens": round(map_tokens), "seconds": round(map_seconds, 1),
+            "harvest_map": {"tokens": round(map_tokens), "seconds": round(map_seconds, 1), "dollars": _dollars(map_tokens),
                             "from": "issues/<issue>/map.json tokens and seconds, shared evenly among each issue's puzzles in scope"},
-            "operating": {"tokens": round(op_tokens), "hours": round(op_hours, 2), "owner_messages": int(owner), "rows": ops,
+            "operating": {"tokens": round(op_tokens), "hours": round(op_hours, 2), "owner_messages": int(owner), "rows": ops, "dollars": round(op_dollars, 2),
                           "from": f"batches/{name}.cost.tsv" if ops else f"batches/{name}.cost.tsv: no rows yet"},
-            "tokens": round(tokens), "hours": round(hours, 2), "owner_messages": int(owner), "dollars": _dollars(tokens),
-            "rate": RATE_NOTE,
-            "per_shipped": {"tokens": per(tokens, 0), "hours": per(hours), "owner_messages": per(owner), "dollars": per(_dollars(tokens))}}
+            "tokens": round(tokens), "hours": round(hours, 2), "owner_messages": int(owner), "dollars": dollars,
+            "rate": RATE_NOTE + "; an operating row's own dollars, where it gives them, stand",
+            "per_shipped": {"tokens": per(tokens, 0), "hours": per(hours), "owner_messages": per(owner), "dollars": per(dollars)}}
     audited = sum(r["audit"]["values"] for r in rows)
     wrong = sum(r["audit"]["wrong"] for r in rows)
     accuracy = ({"audited_values": audited, "wrong": wrong, "puzzles": sum(bool(r["audit"]["values"]) for r in rows),
@@ -172,7 +175,7 @@ def batch_result(repo: Path, name: str, pids: list[str]) -> dict:
                       for h in r["held_why"]]
     line = (f"{len(rows)} puzzles: {shipped} shipped" + (f" ({', '.join(f'{n} {g}' for g, n in sorted(grades.items()))})" if grades else "")
             + f", {states['waiting']} waiting, {states['held']} held"
-            + (f", {cost['per_shipped']['dollars']:.2f} $ and {cost['per_shipped']['tokens']:,.0f} tokens per shipped puzzle" if shipped else ""))
+            + (f", ${cost['per_shipped']['dollars']:.2f} and {cost['per_shipped']['tokens']:,.0f} tokens per shipped puzzle" if shipped else ""))
     first = min((e.get("at", "") for pid in pids for e in ((F.load(repo / "puzzles" / pid, "puzzle.json") or {}).get("log") or [])[:1]), default="")
     return {"batch": name, "puzzles": len(rows), "missing": missing, "began": first[:10], "issues": issues,
             "printed": {"issues": len(issues), "printed": sum(i["printed"] or 0 for i in issues),
@@ -182,10 +185,38 @@ def batch_result(repo: Path, name: str, pids: list[str]) -> dict:
             "accuracy": accuracy, "cost": cost, "waits": waits, "rows": rows, "line": line}
 
 
+def published(repo: Path) -> dict[str, dict]:
+    """{batch: {at, by}} for each batch whose edition the owner has published (the ledger, as the edition step reads it)."""
+    from .. import edition
+    from ..ship import ledger, rule_of
+    try:
+        return edition.publications(ledger(repo), rule_of(repo))
+    except (OSError, ValueError, KeyError):
+        return {}
+
+
+def editions(repo: Path, b: dict, pub_marks: dict) -> dict:
+    """The batch's editions as the manifest lists them: {published: {at, by} or None, rows: {status: n}, shipped_in: the
+    provenance batches its shipped puzzles' editions belong to (a re-ship keeps the batch it first shipped in)}."""
+    from .. import edition
+    man = edition.read_manifest(repo)
+    xs = [r["xdid"] for r in b["rows"] if r["xdid"]]
+    rows: dict[str, int] = {}
+    for x in xs:
+        st = (man.get(x) or {}).get("status", "not in shipped.tsv")
+        rows[st] = rows.get(st, 0) + 1
+    shipped_in = sorted({(man.get(x) or {}).get("batch", "") for x in xs} - {""})
+    return {"published": pub_marks.get(b["batch"]), "rows": rows, "shipped_in": shipped_in,
+            "shipped_in_published": {sb: pub_marks.get(sb) for sb in shipped_in}}
+
+
 def make(repo: Path) -> dict:
     repo = Path(repo)
     pub = json.loads((repo / "rules" / "harvest.json").read_text(encoding="utf-8")).get("publication") if (repo / "rules" / "harvest.json").exists() else repo.name
     bs = [batch_result(repo, n, pids) for n, pids in batches(repo).items()]
+    marks = published(repo)
+    for b in bs:
+        b["editions"] = editions(repo, b, marks)
     bs.sort(key=lambda b: (b["began"], b["batch"]))
     every = sorted(d.name for d in (repo / "puzzles").iterdir() if (d / "puzzle.json").exists()) if (repo / "puzzles").exists() else []
     whole = batch_result(repo, "(every puzzle folder)", every)

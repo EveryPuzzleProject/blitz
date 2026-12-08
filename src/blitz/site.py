@@ -120,6 +120,11 @@ PUZZLE_HEAD = (REVIEW_HEAD.replace("<title>Check old crosswords: Every Puzzle Pr
                                    "<title>A puzzle: Every Puzzle Project</title>")
                .replace(REVIEW_DESC, PUZZLE_DESC).replace("Help check old crosswords", "One old crossword, value by value")
                .replace(f"{SITE}/review/", f"{SITE}/review/puzzle/"))
+RESULTS_DESC = "What a publication's run shipped, held and waits on, what it cost, and how accurate it was, batch by batch."
+RESULTS_HEAD = (REVIEW_HEAD.replace("<title>Check old crosswords: Every Puzzle Project</title>",
+                                    "<title>Results: Every Puzzle Project</title>")
+                .replace(REVIEW_DESC, RESULTS_DESC).replace("Help check old crosswords", "The run's results")
+                .replace(f"{SITE}/review/", f"{SITE}/review/results/"))
 
 
 def build(root: Path) -> Path:
@@ -129,7 +134,9 @@ def build(root: Path) -> Path:
     - docs/review/batch/: the batch page (batch.html): a batch's puzzles sorted by what the pipeline found;
     - docs/review/puzzle/: the puzzle page and the call (puzzle.html, design/rethink.md section 4), over the puzzle
       folders' files on R2 (`blitz puzzle site-files`, under puzzles/) and the calls table;
-    All four share docs/review/config.js. (The earlier change-by-change page, /review-old/, and the
+    - docs/review/results/: the results page (results.html, section 4), over the run and harvest results on R2
+      (`blitz puzzle site-files --harvest`, under results/) and, for the owner's publish button, edition_publish;
+    All five share docs/review/config.js. (The earlier change-by-change page, /review-old/, and the
     /review2/ redirect were taken off the site on 2026-10-19; review.html is still `blitz watch`.)"""
     out = root / "docs" / "review"
     out.mkdir(parents=True, exist_ok=True)
@@ -173,6 +180,15 @@ def build(root: Path) -> Path:
     page = page.replace("<title>A puzzle</title>", PUZZLE_HEAD)
     (pz / "index.html").write_text(page, encoding="utf-8", newline="\n")
     (pz / "xd.js").write_bytes((Path(__file__).parent / "xd.js").read_bytes())   # the xd parser the page loads
+
+    rs = out / "results"
+    rs.mkdir(parents=True, exist_ok=True)
+    page = (Path(__file__).parent / "results.html").read_text(encoding="utf-8")
+    old = "<script>\n// (the site build"
+    assert old in page
+    page = page.replace(old, '<script src="../config.js"></script>\n' f'<script src="{SUPABASE_JS}"></script>\n' + old)
+    page = page.replace("<title>Results</title>", RESULTS_HEAD)
+    (rs / "index.html").write_text(page, encoding="utf-8", newline="\n")
 
     return out
 

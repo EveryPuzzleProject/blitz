@@ -52,7 +52,7 @@ def add_parser(sub, fn) -> None:
                                         "~/.blitz-local/calls.jsonl); take-calls, ship: take from that file, not the site")
     q.add_argument("--no-calls", action="store_true", help="ship: take no calls in first (say so: the site may hold calls)")
     q.add_argument("--dry-run", action="store_true", help="ship: say what would ship and how its xd would differ; write nothing")
-    q.add_argument("--out", help="site-files: the folder to write")
+    q.add_argument("--out", help="site-files: the folder to write, laid out as the R2 bucket (puzzles/, results/)")
     q.add_argument("--local-ok", action="store_true", help="take-calls, ship: take rows from the local stand-in, recorded as "
                                                           "a local test's (or --agent's): they settle nothing")
     q.add_argument("--agent", help="take-calls --local-ok: the agent that made the local rows (recorded as kind agent)")
@@ -73,7 +73,8 @@ def _take_calls(a, dirs: dict[str, Path]) -> dict:
         r = C.take_in(root, mine, source, local_ok=a.local_ok, agent=a.agent or "")
         res["taken"].update(r["taken"])
         for pid in r["taken"]:
-            res["values"][pid] = [c["value"] for c in C.read(dirs[pid])[before[pid]:]]
+            # an audit mark (`right`, check mode) reopens nothing; every other call does
+            res["values"][pid] = [c["value"] for c in C.read(dirs[pid])[before[pid]:] if c.get("choice") != "right"]
         res["already"] += r["already"]
         res["refused"] += r["refused"]
     res["elsewhere"] = sorted({str(x.get("pid")) for x in rows if x.get("pid") not in dirs})
@@ -107,7 +108,8 @@ def cmd_ship(a, dirs: dict[str, Path]) -> None:
         _print_taken(res, dirs, hint=False)
         for pid, values in res["values"].items():
             d = dirs[pid]
-            SH.reopen(d, values)
+            if values:
+                SH.reopen(d, values)
             if (F.load(d, "puzzle.json") or {}).get("state") in ("held", "out", "counted", "located"):
                 continue
             try:
