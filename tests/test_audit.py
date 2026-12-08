@@ -65,6 +65,7 @@ def test_marks_score_by_fault_with_a_bound(tmp_path):
     assert a["lines"]["by_fault"]["punctuation"] == 1 and a["lines"]["by_fault"]["header"] == 1
     assert a["clue_lines"]["marked"] == 2 and a["headers"]["wrong"] == 1
     assert a["grids"]["marked"] == 1 and a["grids"]["wrong"] == 0
+    assert a["task"]["marks"] == 7 and a["task"]["left"] == 3 and "Right or Wrong" in a["task"]["says"]   # 6 items + the grid
     assert {w["value"] for w in a["wrong_lines"]} == {vs[1], "header:Title"} and a["puzzles"][0]["link"].endswith("&check=1")
     lo, hi = a["lines"]["bound95"]
     assert 0 < lo < 0.7 < hi <= 1

@@ -35,3 +35,11 @@ def test_a_reading_call_on_the_grid_overrules_a_shape_doubt_and_a_wrong_mark_und
     C.relay(d, "grid", "wrong", "oops6498", SRC, "no, it is not")
     assert decide.run(d)["decision"] == "hold"
     assert F.load(d, "puzzle.json")["state"] == "held"
+
+
+def test_the_ship_queue_says_what_to_decide():
+    from blitz.run import results as RS
+    assert "Both readings" in RS.ask_of("no box on the page")
+    assert "overrules the hold" in RS.ask_of("held: shape: reading 2: gimmick")
+    assert "No button" in RS.ask_of("check headers-present: no Author")
+    assert "The same page as" in RS.ask_of("counted, not located: repeat unchecked: the map says it repeats s0-L048-g1")

@@ -237,8 +237,15 @@ def score(repo: Path, batch: str) -> dict | None:
         per_puzzle.setdefault(g["pid"], {"pid": g["pid"], "lines": 0, "headers": 0, "marked": 0, "wrong": 0, "grid": True})
         per_puzzle[g["pid"]]["grid_mark"] = g["mark"]
     om = [m for ms in other.values() for m in ms.values()]
+    total = len(rows) + len(grid_rows)
+    task = {"auditor": auditor or "any person", "puzzles": len(per_puzzle), "marks": total,
+            "marked": len(marked) + len(gmarked), "left": total - len(marked) - len(gmarked),
+            "says": (f"The audit is {auditor or 'a person'}'s: open each of the {len(per_puzzle)} puzzles below; each opens in "
+                     f"check mode; mark every drawn value Right or Wrong (on Wrong, say what kind of error). "
+                     f"{total - len(marked) - len(gmarked)} of {total} marks left, as of the marks taken into the puzzles (each puzzle's "
+                     f"page counts the marks made since, recorded and not yet taken in).")}
     kind = lambda k: [r for r in marked if r["kind"] == k]
-    return {"sample": f"batches/{batch}.audit.json", "seed": s["seed"], "seed_from": s.get("seed_from", ""), "made": s["made"],
+    return {"task": task, "sample": f"batches/{batch}.audit.json", "seed": s["seed"], "seed_from": s.get("seed_from", ""), "made": s["made"],
             "how": s["how"], "auditor": auditor or "any person (no auditor named)", "replaces": s.get("replaces"),
             "population": {k: s["population"].get(k) for k in ("puzzles", "lines", "headers", "puzzles_with_grid")},
             "drawn": {"headers": 0, "items": s["drawn"]["lines"], **s["drawn"]},
