@@ -15,7 +15,10 @@ publication):
   hours and owner messages kept as the work goes (`batches/<name>.cost.tsv`); dollars at the stated blended rate; and
   each per shipped puzzle;
 - **what waits for a person**: each value a puzzle waits on, opening its call (`/review/puzzle/?p=<pid>&v=<value>`);
-  each held puzzle and why; each out not yet confirmed (the count page).
+  each held puzzle and why; each puzzle counted and never located, with the gate its count step recorded, opening the
+  count page at its grid's page (a repeat the map named and its check did not pass gets a button to confirm it, which
+  records a decision in issues/<issue>/decisions.jsonl that count honors); each out not yet confirmed (the count page).
+- **accuracy** counts only the audit's auditor's marks (audit.json names the auditor).
 
 Run once: the file is rewritten only when what it says changes (apart from when it was made).
 """
@@ -24,6 +27,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+from . import audit as AU
 from . import calls as C
 from . import folder as F
 
@@ -77,11 +81,9 @@ def _title(d: Path) -> str:
 
 
 def audit(d: Path) -> dict:
-    """{values, wrong}: the values a person marked in check mode (the latest audit mark on each)."""
-    last = {}
-    for c in C.read(d):
-        if (c.get("who") or {}).get("kind") == "person" and c.get("via") == "check" and c.get("choice") in ("right", "wrong"):
-            last[c["value"]] = c["choice"]
+    """{values, wrong}: the values the audit's auditor marked in check mode (the latest audit mark on each; any person's
+    when the puzzle's sample names no auditor)."""
+    last = {v: c["choice"] for v, c in AU.marks(d, AU.auditor_of(d)).items()}
     return {"values": len(last), "wrong": sum(v == "wrong" for v in last.values())}
 
 
@@ -99,12 +101,47 @@ def puzzle_row(d: Path) -> dict:
             "shipped_before": bool(shipped) and state != "shipped",
             "held": [str(h).split(":", 1)[0] for h in held] if state == "held" else [], "held_why": held if state == "held" else [],
             "out": p.get("out") if state == "out" else None,
+            # out as a repeat a person confirmed (count's out_from): listed with an Undo, since decisions are reversible
+            **({"repeat_out": {"pub": p.get("publication", ""), "issue": p.get("issue", ""),
+                               "grid": p["out_from"]["repeat_confirmed"], "same_as": p["out_from"]["same_as"],
+                               "by": p["out_from"].get("by", ""), "at": p["out_from"].get("at", "")}}
+               if state == "out" and (p.get("out_from") or {}).get("repeat_confirmed") else {}),
             "waits_on": dec.get("waits_on") or [] if state == "waiting" else [],
             "waits": dec.get("waits") or [] if state == "waiting" else [],
+            # a reader's letter correction the edition applied with no person confirming it (listed apart: follow-up 1)
+            "unconfirmed": [{k: x.get(k) for k in ("value", "printed", "meant", "by", "class")}
+                            for x in dec.get("misprints_proposed") or [] if x.get("unconfirmed")],
             "model": {"readings": len(reads), "tokens": sum(int(r.get("tokens") or 0) for r in reads) + int(adj.get("tokens") or 0),
                       "seconds": round(sum(_num(r.get("seconds")) for r in reads) + _num(adj.get("seconds")), 1),
                       "adjudicator_tokens": int(adj.get("tokens") or 0)},
-            "audit": audit(d)}
+            "audit": audit(d), "thumb": thumb(p), **({"not_located": not_located(p)} if state == "counted" else {})}
+
+
+REPEAT = "repeat unchecked"
+
+
+def not_located(p: dict) -> dict:
+    """Why count left a puzzle counted and did not locate it: the doubts its count step recorded (located_by.doubts:
+    the gate that failed, or a repeat the map named whose check did not pass), and where to look (the count page at
+    its grid's page). A repeat the map named gives the grid and the one it repeats, for a person to confirm."""
+    lb = p.get("located_by") or {}
+    g = next((x for x in p.get("pages") or [] if x.get("role") == "grid"), {}) or {}
+    grid = g.get("grid") or ""
+    page = grid.rsplit("-g", 1)[0] if grid else ""
+    rep = next((x for x in lb.get("doubts") or [] if x.startswith(REPEAT)), "")
+    same = rep.split("repeats ", 1)[1].split(";", 1)[0].strip() if "repeats " in rep else ""
+    return {"doubts": lb.get("doubts") or ["count recorded no reason"], "grid": grid, "page": page,
+            "link": f"/review/count/?pub={p.get('publication', '')}&issue={p.get('issue', '')}" + (f"&page={page}" if page else ""),
+            **({"repeat": {"pub": p.get("publication", ""), "issue": p.get("issue", ""), "grid": grid, "same_as": same}} if same else {})}
+
+
+def thumb(p: dict) -> dict | None:
+    """The puzzle's thumbnail as recorded: its grid page and the area locate recorded there (the page cuts it)."""
+    g = next((x for x in p.get("pages") or [] if x.get("role") == "grid"), None) or next(iter(p.get("pages") or []), None)
+    if not g:
+        return None
+    return {"scan": g["scan"], "leaf": g["leaf"], "area": g.get("area"),
+            "from": f"{g.get('role')} page, " + (g.get("area_from") or "no area recorded: the whole page")}
 
 
 def issue_count(repo: Path, issue: str) -> dict:
@@ -175,15 +212,20 @@ def batch_result(repo: Path, name: str, pids: list[str]) -> dict:
     waits = []
     for r in rows:
         if r["state"] == "waiting":
-            named = [{"pid": r["pid"], "title": r["title"], "value": w["value"], "why": w["why"],
+            named = [{"pid": r["pid"], "title": r["title"], "value": w["value"], "why": w["why"], "thumb": r["thumb"],
                       "link": f"{PAGE}{r['pid']}&v={w['value']}"} for w in r["waits_on"]]
-            other = [{"pid": r["pid"], "title": r["title"], "value": "", "why": w, "link": f"{PAGE}{r['pid']}"}
+            other = [{"pid": r["pid"], "title": r["title"], "value": "", "why": w, "link": f"{PAGE}{r['pid']}", "thumb": r["thumb"]}
                      for w in r["waits"] if not any(w.startswith(x["value"] + ":") for x in r["waits_on"])
                      and not w.startswith("no box on the page for")]
             waits += named + other
         elif r["state"] == "held":
-            waits += [{"pid": r["pid"], "title": r["title"], "value": "", "why": f"held: {h}", "link": f"{PAGE}{r['pid']}"}
+            waits += [{"pid": r["pid"], "title": r["title"], "value": "", "why": f"held: {h}", "link": f"{PAGE}{r['pid']}", "thumb": r["thumb"]}
                       for h in r["held_why"]]
+        elif r["state"] == "counted":   # counted, never located: the gate count recorded, opening the count page there
+            nl = r["not_located"]
+            waits += [{"pid": r["pid"], "title": r["title"], "value": "", "why": f"counted, not located: {w}", "link": nl["link"],
+                       "thumb": r["thumb"], **({"repeat": nl["repeat"]} if w.startswith(REPEAT) and nl.get("repeat") else {})}
+                      for w in nl["doubts"]]
     line = (f"{len(rows)} puzzles: {shipped} shipped" + (f" ({', '.join(f'{n} {g}' for g, n in sorted(grades.items()))})" if grades else "")
             + f", {states['waiting']} waiting, {states['held']} held"
             + (f", ${cost['per_shipped']['dollars']:.2f} and {cost['per_shipped']['tokens']:,.0f} tokens per shipped puzzle" if shipped else ""))
@@ -193,7 +235,11 @@ def batch_result(repo: Path, name: str, pids: list[str]) -> dict:
                         "in_scope": sum(i["in_scope"] or 0 for i in issues), "out": sum(i["out"] or 0 for i in issues)},
             "states": states, "shipped_by_grade": grades, "held_by_reason": held,
             "reopened": [r["pid"] for r in rows if r["shipped_before"]],
-            "accuracy": accuracy, "cost": cost, "waits": waits, "rows": rows, "line": line}
+            "accuracy": accuracy, "cost": cost, "waits": waits, "rows": rows, "line": line,
+            "repeats_out": [{"pid": r["pid"], "title": r["title"], "thumb": r["thumb"], **r["repeat_out"]} for r in rows if r.get("repeat_out")],
+            "audit": AU.score(repo, name) if not name.startswith("(") else None,
+            "unconfirmed": [{"pid": r["pid"], "title": r["title"], "state": r["state"], **x, "link": f"{PAGE}{r['pid']}&v={x['value']}"}
+                            for r in rows for x in r["unconfirmed"]]}
 
 
 def published(repo: Path) -> dict[str, dict]:

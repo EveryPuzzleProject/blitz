@@ -31,13 +31,23 @@ def image_of(cache: Path, p: dict) -> Path:
 
 ROLE_WORDS = {"grid": "the page with the puzzle's grid", "clues": "a page with clues of the puzzle",
               "continuation": "a page where the puzzle's clues continue",
-              "solution": "the page with the printed solutions (this puzzle's answer key is among them)"}
+              "solution": "the page with the printed solutions (this puzzle's answer key is among them)",
+              "solution candidate": "a page with a printed answer key that may be this puzzle's (outlined in its _where image)"}
+
+
+def candidates(p: dict) -> list[dict]:
+    """The answer keys pairing left for the readers to choose among (located_by.solution_candidates), as pages with
+    the role `solution candidate` and the key's box as their area; [] when a solution page is paired."""
+    if any(pg["role"] == "solution" for pg in p["pages"]):
+        return []
+    return [{"scan": c["scan"], "leaf": c["leaf"], "role": "solution candidate", "area": c.get("box"),
+             "mismatches": c.get("mismatches")} for c in (p.get("located_by") or {}).get("solution_candidates") or []]
 
 
 def task_text(p: dict, names: dict[str, str]) -> str:
     lines = ["Files in this folder:"]
     pages: dict[str, list[dict]] = {}
-    for pg in p["pages"]:
+    for pg in p["pages"] + candidates(p):
         pages.setdefault(names[f"{pg['scan']}/{pg['leaf']}"], []).append(pg)
     for n, pgs in pages.items():  # each page once, with every role it has for this puzzle
         lines.append(f"  {n}.jpg       " + "; and ".join(ROLE_WORDS.get(pg["role"], pg["role"]) for pg in pgs)
@@ -60,6 +70,13 @@ def task_text(p: dict, names: dict[str, str]) -> str:
     if sol:
         where = f" The key that the key finder matched to this grid is outlined in {names[sol['scan'] + '/' + str(sol['leaf'])]}_where.jpg; check it is this puzzle's." if sol.get("area") else ""
         lines.append(f"  Its printed answer key is on {names[sol['scan'] + '/' + str(sol['leaf'])]}.{where}")
+    elif candidates(p):
+        cs = candidates(p)
+        lines.append(f"  Its printed answer key is one of {len(cs)} keys whose black squares fit this grid equally well: "
+                     + ", ".join(f"the one outlined in {names[c['scan'] + '/' + str(c['leaf'])]}_where.jpg" for c in cs)
+                     + ". Find which is this puzzle's (the heading printed over a key names its puzzle and page) and "
+                       "take letters only from it. Say which you used, and why, in notes.md (`Key used: <image name>: <why>`). "
+                       "If none is this puzzle's, write every letter square as `.`, solve nothing, and say so in notes.md.")
     else:
         lines.append("  No page with a printed solution was found: write every letter square as `.` and solve nothing.")
     lines += ["", "Write in this folder: out.xd, doubts.tsv, notes.md (READ.md says how). Crops and scripts go in work/.", ""]
@@ -73,10 +90,10 @@ def prepare(puzzle: Path, task: Path, cache: Path) -> dict:
     task.mkdir(parents=True, exist_ok=True)
     (task / "work").mkdir(exist_ok=True)
     names, hashes, areas = {}, {}, {}
-    for pg in p["pages"]:  # a page with two roles (the grid, and where the clues continue) is one image with both areas
+    for pg in p["pages"] + candidates(p):  # a page with two roles (the grid, and where the clues continue) is one image with both areas
         areas.setdefault(f"{pg['scan']}/{pg['leaf']}", (pg, []))[1].extend([pg["area"]] if pg.get("area") else [])
     for key, (pg, boxes) in areas.items():
-        name = page_name(pg, p["pages"])
+        name = page_name(pg, p["pages"] + candidates(p))
         names[key] = name
         src = image_of(cache, pg)
         shutil.copyfile(src, task / f"{name}_full.jpg")

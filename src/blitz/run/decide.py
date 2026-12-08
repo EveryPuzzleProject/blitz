@@ -21,13 +21,15 @@ waits), with the values decided by context (a `likely` doubt with `how` = `conte
 """
 from __future__ import annotations
 
+import difflib
 import re
+import unicodedata
 from pathlib import Path
 
 from . import folder as F
 from .checks import merge, run as run_checks
 
-VERSION = "decide/4"
+VERSION = "decide/5"
 
 
 class Stale(RuntimeError):
@@ -113,6 +115,12 @@ def run(puzzle: Path) -> dict:
                      and final.get(F.doubt_where(d["where"])) is not None and F.doubt_where(d["where"]) not in called})
     by_model = [d["id"] for d in cmp_["differ"] if (d.get("settled") or {}).get("by") == "adjudicator"
                 and d["id"] not in m["unsettled"] and d["id"] not in called]
+    proposed, held_back = [], []
+    for x in proposals(final, doubts, called):
+        (proposed if x["applies"] else held_back).append(x)
+    for x in held_back:  # a correction a person must confirm (design/rethink-slice5.md, follow-up 1)
+        wait_on(x["value"], f"{x['by']} proposes '{x['printed']}' be corrected to '{x['meant']}' ({x['class']}): "
+                            "a person confirms it with a misprint call, or keeps the print with a reading call")
     short = lambda ids: ", ".join(x.split(":", 1)[-1] for x in ids)
     typed = [v for v, c in called.items() if c.get("typed")]
     unread = [v for v, c in called.items() if c.get("choice") == "cannot tell"]
@@ -141,10 +149,10 @@ def run(puzzle: Path) -> dict:
     # what the puzzle page draws: each doubt by the value it names (as decide reads it), and the calls that stand
     doubt_rows = [{"value": F.doubt_where(d.get("where", "")), "reading": n, **{k: d.get(k, "") for k in F.DOUBT_COLUMNS}}
                   for n in (a, b) for d in doubts[n]]
-    proposed = proposals(final, doubts, called)
     out = {"version": VERSION, "decision": decision, "grade": grade if decision == "ship" else None,
            "held": held, "waits": waits, "solved_not_read": solved, "settled_by_model": by_model,
            "called_by_person": sorted(called), "typed": sorted(typed), "misprints": sorted(misprints), "misprints_proposed": proposed,
+           "misprints_waiting": held_back,
            "marked_wrong": sorted(wrong), "unsettled": m["unsettled"], "doubts": doubt_rows, "waits_on": on,
            "numbers": numbers(m["grid"]),
            "transcription": F.text_sha(puzzle / "transcription.xd"),
@@ -157,6 +165,64 @@ def run(puzzle: Path) -> dict:
           + {"ship": f"passes: ships as {grade}", "wait": f"waits for a person on {len(waits)} value(s)",
              "hold": f"held: {'; '.join(held)}"}[decision], state=state)
     return out
+
+
+# ---- which proposals apply on their own (design/rethink-slice5.md, follow-up 1; the owner, 2026-12-08) -----------
+QUOTES = str.maketrans({c: '"' for c in "'‘’“”`´"})
+WAIT_WORDS = (("_", "a blank"), ("'", "an apostrophe"), ("-", "a hyphen"), (".", "a period"), (",", "a comma"))
+
+
+def _plain(s: str) -> str:
+    """Step 1: accents dropped (NFKD, combining marks removed)."""
+    return "".join(ch for ch in unicodedata.normalize("NFKD", s) if not unicodedata.combining(ch))
+
+
+def _spaces_added(printed: str, meant: str) -> bool:
+    """Step 3: `meant` is `printed` with whitespace added (never removed, nothing else)."""
+    i = 0
+    for ch in meant:
+        if i < len(printed) and ch == printed[i]:
+            i += 1
+        elif not ch.isspace():
+            return False
+    return i == len(printed)
+
+
+def classify(printed: str, meant: str) -> tuple[str, bool]:
+    """(class, applies on its own) for a reader's proposed correction, compared case-sensitively.
+    Applies: equal after dropping accents, folding quote marks and adding whitespace ('accent', 'quote mark',
+    'space', or a '+'-joined mix), or differing after those only in letters ('letters': applies with an
+    'unconfirmed' note). Waits: anything else, named by what it touches (a blank, an apostrophe, a hyphen, a period,
+    a comma, a case change, a space removed, or 'other')."""
+    kinds = []
+    a, b = _plain(printed), _plain(meant)
+    if (a, b) != (printed, meant):
+        kinds.append("accent")
+    qa, qb = a.translate(QUOTES), b.translate(QUOTES)   # step 2, kept only when it is what makes them equal
+    if (qa, qb) != (a, b) and (qa == qb or _spaces_added(qa, qb)) and not (a == b or _spaces_added(a, b)):
+        kinds.append("quote mark")
+        a, b = qa, qb
+    if a == b:
+        return "+".join(kinds) or "same", True
+    if _spaces_added(a, b):
+        return "+".join(kinds + ["space"]), True
+    why = set()
+    for op, i1, i2, j1, j2 in difflib.SequenceMatcher(None, a, b, autojunk=False).get_opcodes():
+        if op == "equal":
+            continue
+        old, new = a[i1:i2], b[j1:j2]
+        if op == "replace" and old.lower() == new.lower():
+            why.add("a case change")
+            continue
+        if any(ch.isspace() for ch in old):
+            why.add("a space removed")
+        for ch in old + new:
+            if ch.isalpha() or ch.isspace():
+                continue
+            why.add(next((w for c, w in WAIT_WORDS if ch == c), "a blank" if ch == "_" else "other: " + repr(ch)))
+    if not why:
+        return "+".join(kinds + ["letters"]), True
+    return ", ".join(sorted(why)), False
 
 
 # a reader saying a space is missing where it was printed ("no visible space after comma", "printed with no space"):
@@ -201,6 +267,8 @@ def proposals(final: dict, doubts: dict, called: dict) -> list[dict]:
                 continue
             pr, me = _span(now, meant)
             if vid not in out:
-                out[vid] = {"value": vid, "printed": pr, "meant": me, "by": f"reading {n}", "why": why}
+                cls, applies = classify(pr, me)
+                out[vid] = {"value": vid, "printed": pr, "meant": me, "by": f"reading {n}", "why": why,
+                            "class": cls, "applies": applies, "unconfirmed": applies and "letters" in cls}
     return [out[v] for v in sorted(out)]
 

@@ -1,4 +1,4 @@
-# Mapping an issue (map rules, version 2)
+# Mapping an issue (map rules, version 3)
 
 You are given pages of one issue of a periodical, as images. On each image the grid finder's grids are drawn
 in red and labelled with their id (`L024 g1` is grid `s0-L024-g1`: scan 0, leaf 24, grid 1), and the text
@@ -22,6 +22,11 @@ puzzles. Never transcribe clues or answers.
   - `answer grid`: a filled-in grid: the solution to a puzzle (letters in the squares);
   - `advertisement`: a grid that is part of an advertisement or a logo;
   - `other`: anything else the finder took for a grid (a table, a chart, a pattern). Say what in `notes`.
+- `letters` (`variety` only): `true` when the solver writes letters into the grid's squares (an acrostic or
+  double-crostic, an anagram crossword, Right Angles, a criss-cross or fill-in, a word pyramid), `false` when
+  the grid takes numbers, symbols, pictures or marks (a number puzzle, a logic grid, a maze, a word search
+  whose letters are printed). Leave it out for other kinds. The project counts every letter-grid puzzle
+  printed, whether or not it is in scope.
 - `title`: the puzzle's printed title, as printed (empty if none is printed). For an answer grid, the
   heading printed over it, if any.
 - `clues`: where the clue lists are: a list of `{"page": "<page id>", "blocks": ["b3", "b4"], "set": ""}`.

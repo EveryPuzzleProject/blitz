@@ -329,6 +329,8 @@ def collect(rules: dict, issue: str, repo: Path, task_dir: Path, scans_dir: Path
     for e in entries:
         if e.get("kind") not in R.KINDS or e.get("kind") == "diagramless":
             problems.append(f"{e.get('grid')}: kind {e.get('kind')!r} is not one of the grid kinds")
+        if e.get("kind") == "variety" and not e.get("same_as") and "version 3" in RULES.read_text(encoding="utf-8").splitlines()[0]                 and not isinstance(e.get("letters"), bool):
+            problems.append(f"{e.get('grid')}: a variety needs letters: true or false (map rules v3: the count of letter-grid puzzles)")
         if e.get("same_as"):  # the same printed grid photographed twice: it must name another grid, not a repeat
             t = by_id.get(e["same_as"])
             if t is None or t is e or t.get("same_as"):

@@ -168,11 +168,14 @@ def taken(puzzle: Path) -> set[tuple[str, object]]:
     return {((c.get("site") or {}).get("source", ""), (c.get("site") or {}).get("id")) for c in read(puzzle) if c.get("site")}
 
 
-def take_in(puzzles: Path, rows: list[dict], source: str, local_ok: bool = False, agent: str = "") -> dict:
+def take_in(puzzles: Path, rows: list[dict], source: str, local_ok: bool = False, agent: str = "", person: str = "") -> dict:
     """Append each row of `source` not yet taken (by source and id) to its puzzle's calls.jsonl, in id order.
     Rows from a local file (source `local:…`) are refused unless local_ok, whatever their user_id; then they are recorded as a local
     test's, or an agent's when agent names it, and settle nothing. Returns
-    {"taken": {pid: n}, "already": n, "refused": [(pid, id, why)], "no_folder": [pid]}."""
+    {"taken": {pid: n}, "already": n, "refused": [(pid, id, why)], "no_folder": [pid]}.
+    `person` (with local_ok) names the person who made a local file's check-mode marks (`right` or `wrong`, via check:
+    an audit run on the local server, rethink slice 6): those rows are recorded as that person's, with the source saying
+    they came from the local file on the maintainer's word; every other local row stays a test's."""
     if not source:
         raise ValueError("take_in needs the rows' source (supabase:<ref> or local:<file>)")
     taken_, refused, no_folder, already = {}, [], [], 0
@@ -194,7 +197,13 @@ def take_in(puzzles: Path, rows: list[dict], source: str, local_ok: bool = False
                                                   "(take it only with --local-ok, recorded as a test)"))
                 continue
             kind = ("agent" if agent else "local test") if local else "person"
+            audit_mark = local and person and r.get("via") == "check" and r.get("choice") in ("right", "wrong")
+            if audit_mark:
+                kind = "person"
+                r = {**r, "who": person}
             line, why = to_line(d, r, now, source, kind, agent)
+            if line is not None and audit_mark:
+                line["site"]["attested"] = f"a local server's audit mark, recorded as {person}'s on the maintainer's word"
             if line is None:
                 refused.append((pid, r.get("id"), why))
                 continue

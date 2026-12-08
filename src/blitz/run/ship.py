@@ -182,6 +182,11 @@ def blitz_version() -> str:
         return F.TOOL
 
 
+# a reader's letter correction applies with a note that no person confirmed it (the owner, 2026-12-08;
+# design/rethink-slice5.md, follow-up 1): the edition step words the note by this kind
+UNCONFIRMED = "proposed by a reader, unconfirmed"
+
+
 def marks(puzzle: Path) -> list[dict]:
     """The edition's corrections, in the edition step's shape (src/blitz/edition.py corrected()): people's misprint
     calls (calls.jsonl), and the readers' suspected misprints decide recorded as proposals (decision
@@ -193,7 +198,8 @@ def marks(puzzle: Path) -> list[dict]:
               for v, c in sorted(C.standing(puzzle).items()) if c.get("choice") == "misprint"]
     dec = (F.load(puzzle, "puzzle.json") or {}).get("decision") or {}
     readers = [{"key": key(x["value"]), "printed": x["printed"], "meant": x["meant"], "by": f"{x['by']}'s doubt: {x['why']}",
-                "kind": "proposed by a reader"} for x in dec.get("misprints_proposed") or []]
+                "kind": UNCONFIRMED if x.get("unconfirmed") else "proposed by a reader"}
+               for x in dec.get("misprints_proposed") or []]
     return people + readers
 
 

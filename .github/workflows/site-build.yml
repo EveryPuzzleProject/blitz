@@ -1,0 +1,31 @@
+# The built review pages match their source (design/rethink-slice5.md, follow-up 4).
+# blitz#148 merged page code without the built docs/review/, so /review/puzzle/ and /review/results/ 404'd until
+# blitz#150. This runs `blitz site-build` and fails if docs/review/ then differs from what the PR commits.
+name: site-build
+on:
+  pull_request:
+    paths:
+      - "src/blitz/*.html"
+      - "src/blitz/xd.js"
+      - "src/blitz/site.py"
+      - "docs/review/**"
+      - ".github/workflows/site-build.yml"
+jobs:
+  built-pages-match:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+      - name: blitz site-build
+        run: uv run blitz site-build
+      - name: docs/review matches the source
+        run: |
+          if ! git diff --exit-code --stat -- docs/review; then
+            echo "::error::docs/review/ is not the build of this PR's pages: run 'uv run blitz site-build' and commit docs/review/"
+            exit 1
+          fi
+          if [ -n "$(git status --porcelain -- docs/review)" ]; then
+            git status --porcelain -- docs/review
+            echo "::error::site-build wrote files under docs/review/ that are not committed: run 'uv run blitz site-build' and commit them"
+            exit 1
+          fi

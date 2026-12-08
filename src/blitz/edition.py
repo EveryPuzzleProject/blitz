@@ -79,6 +79,8 @@ def corrected(text: str, corrections: list[dict]) -> tuple[str, list[str], list[
             elif cur is not None and not _count(cur, printed) and _count(cur, meant):
                 done = "noted"
             note = f"{_label(key, _pairs(text))} is printed '{printed}'; corrected to '{meant}'." if done != "not applied" else ""
+            if note and c.get("kind") == "proposed by a reader, unconfirmed":   # run/ship.py UNCONFIRMED
+                note = note[:-1] + " (proposed by a reader; no person has confirmed it)."
         if note:
             notes.append(note)
         rows.append({"key": key, "printed": printed, "meant": meant, "by": c.get("by", ""), "done": done, "note": note,

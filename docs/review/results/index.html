@@ -52,6 +52,7 @@ details summary { cursor: pointer; color: var(--blue) }
 .ev { margin: 6px 0 12px; padding: 8px 10px; background: var(--sheet); border: 1px solid var(--rule); border-radius: 4px; max-width: 1060px }
 .ev .q { font-weight: 600; margin-bottom: 4px }
 .ev .imgs { display: flex; gap: 12px; align-items: flex-start; flex-wrap: wrap; margin: 6px 0 }
+.th { display: inline-block; vertical-align: middle; margin-right: 6px } .th canvas { border: 1px solid var(--rule); max-height: 96px }
 .ev canvas { display: block; border: 1px solid var(--rule); background: #fff; max-width: 100% }
 .ev table { font-size: .85rem }
 </style>
@@ -189,7 +190,50 @@ function costLine(c) {
 }
 function waitsList(b) {
   if (!(b.waits || []).length) return `<p class="muted small">Nothing waits for a person.</p>`;
-  return `<ul class="items">${b.waits.map(w => `<li><a href="${esc(callLink(w.link))}">${esc(w.pid)}${w.value ? " · " + esc(w.value.split(":").slice(1).join(":") || w.value) : ""}</a> ${esc(w.title || "")} <span class="muted">${esc(w.why)}</span></li>`).join("")}</ul>`;
+  return `<ul class="items">${b.waits.map((w, i) => `<li>${w.thumb && b.waits.findIndex(x => x.pid === w.pid) === i ? `<span class="th" data-th="${esc(JSON.stringify(w.thumb))}"></span>` : ""}<a href="${esc(callLink(w.link))}">${esc(w.pid)}${w.value ? " · " + esc(w.value.split(":").slice(1).join(":") || w.value) : ""}</a> ${esc(w.title || "")} <span class="muted">${esc(w.why)}</span>${w.repeat && !SITE ? ` <button data-rp="${esc(JSON.stringify(w.repeat))}" data-agree="1">The same page as ${esc(w.repeat.same_as)}</button> <button data-rp="${esc(JSON.stringify(w.repeat))}" data-agree="0">Not the same</button>` : ""}</li>`).join("")}</ul>`;
+}
+// a repeat the map named and its check did not pass (an insert over the page): a person says whether it is the same
+// printed page (issues/<issue>/decisions.jsonl, "repeat confirmed"); count honors it at its next run
+document.addEventListener("click", async ev => {
+  const b = ev.target.closest("button[data-rp]");
+  if (!b) return;
+  const by = document.getElementById("who").value.trim();
+  if (!by) { alert("Type your name first (it is recorded with the decision)."); return; }
+  localStorage.setItem("blitz-count-who", by);
+  const r = await fetch("/api/results/confirm-repeat", {method: "POST", headers: {"Content-Type": "application/json"},
+    body: JSON.stringify({...JSON.parse(b.dataset.rp), by, agree: b.dataset.agree === "1"})});
+  if (!r.ok) { alert((await r.json()).error); return; }
+  b.parentElement.insertAdjacentHTML("beforeend", ` <span class="pill pass">recorded: the next count of ${esc(JSON.parse(b.dataset.rp).issue)} takes it in</span>`);
+  b.parentElement.querySelectorAll("button[data-rp]").forEach(x => x.disabled = true);
+});
+// repeats a person confirmed, now out of the count: each with an Undo, recorded as a later decision (never a deletion)
+function repeatsOut(b) {
+  if (!(b.repeats_out || []).length) return "";
+  return `<div class="small" style="margin-top:6px"><b>Repeats confirmed, out of the count</b> <span class="muted">(issues/&lt;issue&gt;/decisions.jsonl; the latest decision on a grid stands)</span></div>
+    <ul class="items">${b.repeats_out.map(w => `<li>${w.thumb ? `<span class="th" data-th="${esc(JSON.stringify(w.thumb))}"></span>` : ""}<a href="${esc(callLink(`/review/count/?pub=${w.pub}&issue=${w.issue}`))}">${esc(w.pid)}</a> ${esc(w.title || "")} <span class="muted">the same page as ${esc(w.same_as)}, confirmed by ${esc(w.by)} ${esc((w.at || "").slice(0, 10))}</span>${!SITE ? ` <button data-rp="${esc(JSON.stringify({pub: w.pub, issue: w.issue, grid: w.grid, same_as: w.same_as}))}" data-agree="0">Undo: not the same</button>` : ""}</li>`).join("")}</ul>`;
+}
+function unconfirmedList(b) {   // a reader's letter correction, applied in the edition with no person confirming it
+  if (!(b.unconfirmed || []).length) return `<p class="muted small">None.</p>`;
+  return `<ul class="items">${b.unconfirmed.map(w => `<li><a href="${esc(callLink(w.link))}">${esc(w.pid)} · ${esc(w.value.split(":").slice(1).join(":") || w.value)}</a> ${esc(w.title || "")} <span class="mono">${esc(w.printed)} → ${esc(w.meant)}</span> <span class="muted">${esc(w.by)}; ${esc(w.state)}</span></li>`).join("")}</ul>`;
+}
+function auditSection(b) {   // the batch's audit as blitz puzzle results recorded it (run/audit.py): the sample, the marks, the score
+  const a = b.audit;
+  if (!a) return `<p class="muted small">No audit sample drawn (blitz puzzle audit-sample).</p>`;
+  const f = a.lines.by_fault || {};
+  return `<div class="small">Drawn with seed <b>${esc(a.seed)}</b> <span class="muted">(${esc(a.seed_from || 'recorded')})</span> (${esc(a.sample)}, ${esc((a.made || '').slice(0, 10))}) for the auditor <b>${esc(a.auditor || '')}</b>: ${a.drawn.lines} clue lines of ${fmt(a.population.lines)} on ${a.population.puzzles} shipped puzzles, every header of each puzzle drawn (${a.drawn.headers || 0}), and ${a.drawn.grids} grids of ${a.population.puzzles_with_grid}. <span class="muted">${esc(a.how)}</span>
+    ${a.replaces ? `<br><b>This sample replaces</b> the one drawn ${esc((a.replaces.made || '').slice(0, 16))} with seed ${esc(a.replaces.seed)} (${esc(a.replaces.sha256 || '')}): ${esc(a.replaces.why || '')}` : ''}</div>
+    <table><tr><th></th><th>marked</th><th>wrong</th><th>rate and 95% bound</th></tr>
+      <tr><td>clue lines and headers (the stop rule's basis)</td><td class="n">${a.lines.marked} of ${a.drawn.items || a.drawn.lines}</td><td class="n">${a.lines.wrong}</td><td>${esc(a.lines.says)}</td></tr>
+      ${a.clue_lines ? `<tr><td>· clue lines</td><td class="n">${a.clue_lines.marked} of ${a.drawn.lines}</td><td class="n">${a.clue_lines.wrong}</td><td>${esc(a.clue_lines.says)}</td></tr>
+      <tr><td>· headers</td><td class="n">${a.headers.marked} of ${a.drawn.headers || 0}</td><td class="n">${a.headers.wrong}</td><td>${esc(a.headers.says)}</td></tr>` : ''}
+      <tr><td>· not adjudicated</td><td class="n">${a.not_adjudicated.marked}</td><td class="n">${a.not_adjudicated.wrong}</td><td>${esc(a.not_adjudicated.says)}</td></tr>
+      <tr><td>· settled by a model adjudicator (decision 3)</td><td class="n">${a.adjudicated.marked} of ${a.adjudicated.drawn}</td><td class="n">${a.adjudicated.wrong}</td><td>${esc(a.adjudicated.says)}</td></tr>
+      <tr><td>grids</td><td class="n">${a.grids.marked} of ${a.grids.drawn}</td><td class="n">${a.grids.wrong}</td><td>${esc(a.grids.says)}</td></tr></table>
+    ${a.others && a.others.marks ? `<div class="small"><b>Other people's marks</b> (${esc(a.others.people.join(', '))}): ${a.others.marks}, ${a.others.wrong} wrong. <span class="muted">${esc(a.others.says)}</span></div>` : ''}
+    <div class="small">Wrong lines by kind (as the baseline scored): ${Object.entries(f).map(([k, n]) => `${esc(k)} ${n}`).join(' · ')}. Against ${esc(a.lines.against)}: <b>${esc(a.lines.verdict)}</b>.</div>
+    ${(a.wrong_lines || []).length ? `<ul class="items">${a.wrong_lines.map(w => `<li><a href="${esc(callLink('/review/puzzle/?p=' + w.pid + '&v=' + w.value))}">${esc(w.pid)} · ${esc(w.value.split(':').slice(1).join(':'))}</a> <span class="muted">${esc(w.fault)}${w.adjudicated ? ', adjudicated' : ''}: ${esc(w.note || '')} (${esc(w.who || '')})</span></li>`).join('')}</ul>` : ''}
+    <details open><summary class="small">The puzzles to check (${a.puzzles.length}): each opens in check mode with only its drawn values</summary>
+      <table><tr><th>puzzle</th><th>lines drawn</th><th>headers</th><th>marked</th><th>wrong</th><th>grid</th></tr>${a.puzzles.map(q => `<tr><td><a href="${esc(callLink(q.link))}">${esc(q.pid)}</a></td><td class="n">${q.lines}</td><td class="n">${q.headers || 0}</td><td class="n">${q.marked}</td><td class="n">${q.wrong}</td><td>${q.grid ? esc(q.grid_mark || 'to check') : ''}</td></tr>`).join('')}</table></details>`;
 }
 let SB = null, AM_PUBLISHER = false, PUBLIVE = {};
 async function publisher() {
@@ -237,10 +281,12 @@ function drawRun(r) {
       ${(r.over_time || []).map(o => `<tr><td><a href="#b-${esc(o.batch)}">${esc(o.batch)}</a></td><td>${esc(o.began)}</td><td class="n">${o.puzzles}</td><td class="n">${o.shipped}</td><td class="n">${o.waiting}</td><td class="n">${o.held}</td><td class="n">${fmt(o.tokens)}</td><td class="n">${fmt(o.dollars, 2)}</td><td class="n">${fmt(o.dollars_per_shipped, 2)}</td><td class="n">${fmt(o.owner_messages)}</td><td>${esc(o.accuracy)}</td></tr>`).join("")}</table>` : ""}
     ${bs.map(b => `<h3 id="b-${esc(b.batch)}">Batch ${esc(b.batch)}</h3><div class="small">${esc(b.line)}</div>
       ${states(b)}
+      <div class="small" id="audit-${esc(b.batch)}" style="margin-top:6px"><b>The audit</b></div>${auditSection(b)}
       <div class="small"><b>Accuracy</b>: ${b.accuracy.audited_values ? `${b.accuracy.wrong} wrong of ${b.accuracy.audited_values} values audited on ${b.accuracy.puzzles} puzzle(s) (the audit marks in check mode)` : "no audit yet"}</div>
       ${editionLine(b)}
       <div class="small" style="margin-top:6px"><b>The cost line</b></div>${costLine(b.cost)}
-      <div class="small" style="margin-top:6px"><b>What waits for a person</b> <span class="muted">(each opens its call)</span></div>${waitsList(b)}
+      <div class="small" style="margin-top:6px"><b>What waits for a person</b> <span class="muted">(each opens its call)</span></div>${waitsList(b)}${repeatsOut(b)}
+      <div class="small" style="margin-top:6px"><b>Letter corrections applied, unconfirmed</b> <span class="muted">(a reader proposed each; the edition applies it with a note; a reading call that keeps the print undoes it)</span></div>${unconfirmedList(b)}
       <details><summary class="small">the puzzles (${b.rows.length})</summary><table><tr><th>puzzle</th><th>title</th><th>state</th><th>grade</th><th>xdid</th><th>tokens</th></tr>
         ${b.rows.map(x => `<tr><td><a href="${esc(callLink("/review/puzzle/?p=" + x.pid))}">${esc(x.pid)}</a></td><td>${esc(x.title)}</td><td>${esc(x.state)}${x.shipped_before ? " (shipped before)" : ""}</td><td>${esc(x.grade || "")}</td><td class="mono">${esc(x.xdid)}</td><td class="n">${fmt(x.model.tokens)}</td></tr>`).join("")}</table></details>`).join("")}`;
 }
@@ -263,6 +309,12 @@ async function main() {
       <details ${l.items.length <= 12 ? "open" : ""}><summary>show</summary><ul class="items">${l.items.map(i => `<li>${i.link ? `<a href="${esc(i.link)}">${esc(i.text)}</a>` : esc(i.text)}${i.note ? ` <span class="muted">${esc(i.note)}</span>` : ""}${i.confirm ? confirmed(res, i.confirm) : ""}${i.confirm && i.confirm.field === "clue_pages+" ? `<div class="ev" data-ev="${esc(JSON.stringify(i.confirm))}"><span class="muted small">…</span></div>` : ""}</li>`).join("")}</ul></details>`).join("")}
   `).join("");
   document.querySelectorAll("[data-ev]").forEach(el => evidence(el, JSON.parse(el.dataset.ev)));
+  // each waiting or held puzzle's thumbnail: its grid page, cut to the area its milestone recorded (puzzle.json pages)
+  document.querySelectorAll("[data-th]").forEach(async el => {
+    const t = JSON.parse(el.dataset.th);
+    try { const pg = await leafImage(t.scan, t.leaf); el.appendChild(draw(pg, t.area || [0, 0, pg.W, pg.H], [], 72)); el.title = `${t.scan} leaf ${t.leaf}: ${t.from}`; }
+    catch (e) { el.textContent = "no image"; }
+  });
   if (SITE) document.querySelectorAll('a[href*="/count/"]').forEach(x => {   // the count page is the local server's only
     const t = document.createElement("span"); t.textContent = x.textContent; t.title = "the count page is on the local server"; x.replaceWith(t); });
   if (SITE) {   // a puzzle whose folder is not on the site (R2 puzzles/index.json) is named, not linked: no link leads nowhere

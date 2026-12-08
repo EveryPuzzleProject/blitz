@@ -20,7 +20,7 @@ from ..run import folder as F
 from . import rules as R
 
 FORMAT = "issue-count/1"
-VERSION = "count/1"
+VERSION = "count/2"
 PUZZLE_KINDS = ("crossword", "cryptic", "variety", "diagramless")
 
 
@@ -56,10 +56,17 @@ def build(rules: dict, issue: str, repo: Path) -> tuple[dict, list[dict]]:
     twins: dict[str, list[str]] = {}
     for a, b in pg.get("duplicates", []):
         twins.setdefault(b, []).append(a)
+    from . import views as V
+    confirmed = {g: d for g, d in V.confirmed_repeats(repo, issue).items() if d.get("agree", True)}
+
     def repeat(e: dict) -> str | None:
-        """The grid this one repeats, only when map-collect's check passed. A repeat that failed its check, or was
-        never checked (a map collected before the check), is counted as its own grid, with a doubt."""
-        return e.get("same_as") if e.get("same_as") and e.get("repeat_ok") is True else None
+        """The grid this one repeats, when map-collect's check passed or a person confirmed it (decisions.jsonl,
+        `repeat confirmed`: an insert over the page fails the check). A repeat that failed its check, or was never
+        checked (a map collected before the check), is counted as its own grid, with a doubt."""
+        if not e.get("same_as"):
+            return None
+        ok = e.get("repeat_ok") is True or (confirmed.get(e["grid"]) or {}).get("same_as") == e["same_as"]
+        return e["same_as"] if ok else None
 
     for e in mp["grids"]:  # the map's repeats: the same printed page photographed twice in one scan
         if repeat(e):
@@ -134,7 +141,10 @@ def build(rules: dict, issue: str, repo: Path) -> tuple[dict, list[dict]]:
         rec = {"pid": pid, "kind": z["kind"], "in_scope": inscope, "scope_why": why, "title": e.get("title", ""),
                "grid": g["id"] if g else None, "page": p["id"], "twins": twins.get(g["id"], []) if g else [],
                "size": f"{g['rows']}x{g['cols']}" if g else None, "state": state, "held": held, "doubts": doubts,
-               "solution_pointer": e.get("solution") or {}, "notes": e.get("notes", "")}
+               "solution_pointer": e.get("solution") or {}, "notes": e.get("notes", ""),
+               # the owner's count rule (2026-12-07): every letter-grid puzzle counts; map rules v3 say so of a variety
+               "letter_grid": z["kind"] in ("crossword", "cryptic", "diagramless") or (z["kind"] == "variety" and e.get("letters") is True),
+               **({"letters": e.get("letters")} if z["kind"] == "variety" else {})}
         records.append(rec)
         folders.append({"format": F.FORMAT, "id": pid, "publication": rules["publication"], "issue": issue,
                         "kind": z["kind"],
@@ -149,10 +159,16 @@ def build(rules: dict, issue: str, repo: Path) -> tuple[dict, list[dict]]:
                         "batches": [], "state": state, "log": []})
     count = {"format": FORMAT, "version": VERSION, "issue": issue, "publication": rules["publication"],
              "made": F.now(), "tool": F.TOOL,
-             "inputs": {"pages.json": F.text_sha(idir / "pages.json"), "map.json": F.text_sha(idir / "map.json")},
+             "inputs": {"pages.json": F.text_sha(idir / "pages.json"), "map.json": F.text_sha(idir / "map.json"),
+                        **({"decisions.jsonl": F.text_sha(idir / V.DECISIONS)} if confirmed else {})},
+             "repeats_confirmed": [{"grid": g, "same_as": d["same_as"], "by": d["by"], "at": d["at"]} for g, d in sorted(confirmed.items())],
              "puzzles": records, "answer_grids": answer_grids, "not_puzzles": not_puzzles, "doubts": mp.get("doubts", []),
              "counts": {"printed": len(records), "by_kind": {k: sum(1 for r in records if r["kind"] == k) for k in PUZZLE_KINDS},
                         "in_scope": sum(1 for r in records if r["in_scope"]),
+                        # every letter-grid puzzle printed (the owner's count); a variety the map did not say of
+                        # (map rules before v3) is not counted here and is listed in letter_grid_unknown
+                        "letter_grid": sum(1 for r in records if r["letter_grid"]),
+                        "letter_grid_unknown": sum(1 for r in records if r["kind"] == "variety" and r.get("letters") is None),
                         "by_state": {s: sum(1 for r in records if r["state"] == s) for s in ("located", "counted", "held", "out")},
                         "answer_grids": len(answer_grids), "not_puzzles": len(not_puzzles),
                         "doubts": len(mp.get("doubts", []))}}
@@ -174,7 +190,9 @@ def write(rules: dict, issue: str, repo: Path, dry: bool = False) -> dict:
                 rec["kept"] = f"a folder already worked on ({old.get('state')}, located by {lb.get('how', '?')}): left as it is"
                 kept.append(pz["id"])
                 continue
-            if lb.get("pages_json") == pz["located_by"]["pages_json"] and lb.get("map_json") == pz["located_by"]["map_json"]:
+            # a folder sent out as a confirmed repeat is back in the count once the latest decision undoes it
+            back = old.get("state") == "out" and bool(old.get("out_from"))
+            if not back and lb.get("pages_json") == pz["located_by"]["pages_json"] and lb.get("map_json") == pz["located_by"]["map_json"]:
                 rec["kept"] = "written before from the same inputs"
                 continue
             pz["log"] = old.get("log", [])
@@ -185,6 +203,23 @@ def write(rules: dict, issue: str, repo: Path, dry: bool = False) -> dict:
                                   + f"; {len(pz['pages'])} page(s)"})
         if not dry:
             F.save(d, "puzzle.json", pz)
+    # a folder counted before for a grid a person has since confirmed is a repeat: not a puzzle of its own, so out
+    emitted = {pz["id"] for pz in folders}
+    for rc in count.get("repeats_confirmed") or []:
+        for d in sorted((Path(repo) / "puzzles").glob(f"*{issue}*")):
+            old = F.load(d, "puzzle.json")
+            if not old or d.name in emitted or old.get("issue") != issue or old.get("state") not in ("counted", "located"):
+                continue
+            if not any(g.get("grid") == rc["grid"] for g in old.get("pages") or []):
+                continue
+            old["state"] = "out"
+            old["out_from"] = {"repeat_confirmed": rc["grid"], "same_as": rc["same_as"], "by": rc["by"], "at": rc["at"]}
+            old["out"] = (f"a repeat of {rc['same_as']}: the same printed page photographed again, confirmed by {rc['by']} "
+                          f"{rc['at'][:10]} (issues/{issue}/decisions.jsonl)")
+            old.setdefault("log", []).append({"at": F.now(), "step": "count", "tool": F.TOOL, "state": "out", "says": old["out"]})
+            count.setdefault("repeats_out", []).append(d.name)
+            if not dry:
+                F.save(d, "puzzle.json", old)
     def same(c: dict | None) -> dict | None:  # count.json less when it was made and what this run kept
         if c is None:
             return None
