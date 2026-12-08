@@ -3,13 +3,13 @@ section 5; design/rethink-slice4.md).
 
 - **The pin.** The new run and harvest (`blitz puzzle trace`, `blitz harvest scan|pair`) run xword-ocr's tools
   from a checkout (`uv run --project <checkout> xword-ocr ...`) whose version must be XWORD_OCR, the release
-  blitz is pinned to: a checkout of tag v1.0.0, or main while it is still 1.0.0. Another version is refused
+  blitz is pinned to: a checkout of its tag (v1.0.1), or main while it is still that version. Another version is refused
   (set BLITZ_XWORD_OCR_UNPINNED=1 to run one anyway, e.g. while building the next release: the files it
   writes name its own version, never the pin's). Repinning is a one-line change here, after the release's
   regression numbers are in its notes. The version string is not enough: the checkout must be the release
   itself (its HEAD the tag, nothing changed: `xword-ocr version --json`, one call per process). A checkout
   of the right version that is not the release (main after it, a changed worktree) runs with a warning, and
-  every file it writes says which code it was (`xword-ocr==1.0.0+g<sha>`).
+  every file it writes says which code it was (`xword-ocr==1.0.1+g<sha>`).
 - **0.x.** The old pipeline's commands (import-reviews, relink, signoff, volunteer-sync, task-packets,
   triage, watch, ...) run from a checkout of xword-ocr's branch 0.x, with the folder that holds the
   harvests (`~/Projects/xword-ocr`: harvests/, .cache/) as the working folder.

@@ -352,3 +352,48 @@ Ship itself takes about 1 s per puzzle. `results` takes under 2 s, and `site-fil
 - 1982-05 L044 still waits on D15, which trace cannot box (the down-list-start failure, memory: down-list-start
   diagnosis).
 - 1981-11 L020 is held for shape. That is right: it is a gimmick puzzle.
+
+## Follow-ups
+
+1. **Only accent, quote-mark and spacing proposals apply on their own** (the reviewer's should-fix, accepted
+   2026-12-08). Today decide/4 hands every reader's misprint proposal to the edition, and the edition applies it
+   unless a person's call stands on the value. The rule to build:
+   - **Applies on its own** only if the printed and meant forms are equal, compared case-sensitively, after three
+     steps:
+     1. Drop accents: NFKD, then remove the combining marks.
+     2. Fold quote marks (`'` `"` `‘` `’` `“` `”`) to one form.
+     3. Add whitespace to the printed form, never remove it: the meant form may have whitespace where the printed
+        form has none, and nothing else.
+   - **Waits for a person:** anything else. That includes a blank (`___`), an apostrophe, a hyphen, a period, a
+     comma, or any letter or case change. The puzzle waits on that value until a person makes a misprint call, or a
+     reading call to keep the print. On the results page, it is listed under "What waits for a person", and its
+     link opens the call with the proposal shown.
+   - The rule as test cases (printed → meant). All five current proposals are in the first list; each case was
+     checked against the three steps above.
+
+     | Applies on its own | Why |
+     |---|---|
+     | A73 `Ètre` → `Être` | an accent |
+     | A131 `Chèvalier` → `Chevalier` | an accent |
+     | A90 `"timid'` → `"timid"` | a quote mark |
+     | D80 `New,in` → `New, in` | a space added |
+     | D127 ^Easier `___nunc` → `___ nunc` | a space added |
+
+     | Waits for a person | Why |
+     |---|---|
+     | `Summit` → `___ Summit` | a blank added |
+     | `its` → `it's` | an apostrophe |
+     | `recover` → `re-cover` | a hyphen |
+     | `etc` → `etc.` | a period |
+     | `New in` → `New, in` | a comma |
+     | `may` → `May` | a case change |
+     | `Felin` → `Feline` | a letter |
+     | `New, in` → `New,in` | a space removed |
+2. **The readers transcribe printed instructions** ("FOLD THIS PAGE...", how to use the two clue sets) as notes, so
+   the edition's Notes rule (intro, instructions) can keep them. Today they are lost (xd diffs, above).
+3. **The puzzle list's labels** (issue 10): draw each puzzle's own decision, or none.
+4. **A slice that changes page code also commits the built pages.** blitz#148 merged the code of the puzzle and
+   results pages but not the built `docs/review/` output, so `/review/puzzle/` and `/review/results/` returned 404
+   until blitz#150 committed it. Either the slice's PR runs `blitz site-build` and commits `docs/review/`, or the ship
+   checklist (MAINTAINING.md) says to, before merge. A CI check catches it: `blitz site-build`, then
+   `git diff --exit-code -- docs/review`. It runs only on PRs that touch `src/blitz/*.html`, `src/blitz/xd.js` or `src/blitz/site.py`.
