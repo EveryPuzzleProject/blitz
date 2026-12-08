@@ -373,3 +373,8 @@ Ship itself takes about 1 s per puzzle. `results` takes under 2 s, and `site-fil
 2. **The readers transcribe printed instructions** ("FOLD THIS PAGE...", how to use the two clue sets) as notes, so
    the edition's Notes rule (intro, instructions) can keep them. Today they are lost (xd diffs, above).
 3. **The puzzle list's labels** (issue 10): draw each puzzle's own decision, or none.
+4. **A slice that changes page code also commits the built pages.** blitz#148 merged the code of the puzzle and
+   results pages but not the built `docs/review/` output, so `/review/puzzle/` and `/review/results/` returned 404
+   until blitz#150 committed it. Either the slice's PR runs `blitz site-build` and commits `docs/review/`, or the ship
+   checklist (MAINTAINING.md) says to, before merge. A CI check could catch it: `blitz site-build` on the PR, failing
+   if `docs/review/` differs.
