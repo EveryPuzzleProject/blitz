@@ -1,7 +1,8 @@
 """Decide: transcription.xd and the puzzle's state, by rule (design/rethink.md section 2).
 
 - held: a reader marked the puzzle's form as one the file cannot hold (a `shape` doubt), or the grid page
-  was never located.
+  was never located. A person's standing reading call on the grid overrules a shape doubt: the person says the grid
+  as read holds the puzzle (recorded as `shape_overruled`, with the call's note).
 - waiting: any difference not settled from sight on a tight box, a `guess` doubt from either reader, a
   failed check, a clue with no tight or loose box (page only, or no entry in trace.json), or a doubt that
   names no value of its reading or uses a confidence or how the rules lack. Each reason is listed.
@@ -26,6 +27,7 @@ import re
 import unicodedata
 from pathlib import Path
 
+from . import calls as C
 from . import folder as F
 from .checks import merge, run as run_checks
 
@@ -84,7 +86,11 @@ def run(puzzle: Path) -> dict:
     for n in (a, b):
         waits += [f"reading {n}'s doubts.tsv {x}" for x in F.doubt_problems(xs[n], doubts[n])]
     shape = [f"reading {n}: {d.get('why', '')}" for n in (a, b) for d in doubts[n] if F.doubt_where(d.get("where", "")) == "shape"]
-    if shape:
+    # a person's standing reading call on the grid says the grid as read holds the puzzle: it overrules a reader's
+    # shape doubt (the diagnosis "a valid crossword, not a shape hold"); a later wrong mark on the grid undoes it
+    grid_call = C.standing(puzzle).get("grid")
+    overruled = shape if shape and grid_call and grid_call.get("choice") == "reading" else []
+    if shape and not overruled:
         held.append("shape: " + "; ".join(shape))
     if not any(pg["role"] == "grid" for pg in p["pages"]):
         held.append("pages: no grid page located")
@@ -150,7 +156,10 @@ def run(puzzle: Path) -> dict:
     doubt_rows = [{"value": F.doubt_where(d.get("where", "")), "reading": n, **{k: d.get(k, "") for k in F.DOUBT_COLUMNS}}
                   for n in (a, b) for d in doubts[n]]
     out = {"version": VERSION, "decision": decision, "grade": grade if decision == "ship" else None,
-           "held": held, "waits": waits, "solved_not_read": solved, "settled_by_model": by_model,
+           "held": held, "waits": waits,
+           **({"shape_overruled": {"doubts": overruled, "by": (grid_call.get("who") or {}).get("name"), "at": grid_call.get("at"),
+                                   "why": grid_call.get("why", "")}} if overruled else {}),
+           "solved_not_read": solved, "settled_by_model": by_model,
            "called_by_person": sorted(called), "typed": sorted(typed), "misprints": sorted(misprints), "misprints_proposed": proposed,
            "misprints_waiting": held_back,
            "marked_wrong": sorted(wrong), "unsettled": m["unsettled"], "doubts": doubt_rows, "waits_on": on,

@@ -202,6 +202,9 @@ def take_in(puzzles: Path, rows: list[dict], source: str, local_ok: bool = False
                 kind = "person"
                 r = {**r, "who": person}
             line, why = to_line(d, r, now, source, kind, agent)
+            if line is not None and source.startswith(RELAYED):
+                line["site"]["attested"] = (f"{source[len(RELAYED):]}: the person's words relayed in chat, recorded by an "
+                                            "agent as that person's call (blitz puzzle record-call)")
             if line is not None and audit_mark:
                 line["site"]["attested"] = f"a local server's audit mark, recorded as {person}'s on the maintainer's word"
             if line is None:
@@ -240,3 +243,24 @@ def local_source(path: Path) -> str:
     """local:<file name>@<hash of its absolute path>: two files of one name are two sources."""
     import hashlib
     return f"local:{Path(path).name}@" + hashlib.sha256(str(Path(path).resolve()).encode("utf-8")).hexdigest()[:8]
+
+
+RELAYED = "relayed:"
+
+
+def relay(puzzle: Path, value: str, choice: str, person: str, source: str, said: str, reading: int | None = None,
+          typed: str = "") -> dict:
+    """Record a person's call relayed from chat (the owner, in a chat with a PM session): the same line the call page
+    makes, through to_line, in the same calls.jsonl, so the page shows it and a later call on the value replaces it.
+    The person's words are its note; `site.source` is `relayed:<source>` and `site.attested` says an agent recorded it
+    on the relayed word. A reading call needs no reading (the first of the voting pair: both are shown)."""
+    puzzle = Path(puzzle)
+    a, _ = F.voting(puzzle)
+    vals = _values(puzzle)
+    pick = int(reading) if reading is not None else a
+    src = RELAYED + source
+    n = sum(1 for c in read(puzzle) if (c.get("site") or {}).get("source") == src) + 1
+    row = {"id": n, "pid": puzzle.name, "value": value, "choice": choice, "reading": pick, "who": person, "user_id": person,
+           "note": said, "via": "call", **({"typed": typed} if typed else {}),
+           "shown": {"value": _transcribed(puzzle).get(value), "chosen": vals[pick].get(value) if pick in vals else None}}
+    return take_in(puzzle.parent, [row], src)

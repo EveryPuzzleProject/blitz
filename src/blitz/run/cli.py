@@ -12,13 +12,14 @@ steps, as the harvest's do (src/blitz/harvest/cli.py).
     audit-sample  draw a batch's audit: random clue lines and grids of its shipped puzzles and their headers, seed recorded (run/audit.py)
     serve       the puzzle page, the call and the results page on a local server; site-files: their files for R2
     take-calls  the site's calls into each puzzle's calls.jsonl
+    record-call  a person's call relayed from chat into calls.jsonl, as the call page records it (run/calls.py relay)
 """
 from __future__ import annotations
 
 from pathlib import Path
 
 STEPS = ["locate", "read", "collect", "compare", "trace", "adjudicate", "checks", "decide", "ship", "results",
-         "audit-sample", "serve", "site-files", "take-calls"]
+         "audit-sample", "serve", "site-files", "take-calls", "record-call"]
 
 
 def add_parser(sub, fn) -> None:
@@ -65,6 +66,10 @@ def add_parser(sub, fn) -> None:
                                             "from the batch id and the population's sha, so no one chooses it")
     q.add_argument("--auditor", help="audit-sample: the person whose check-mode marks are scored (name or site account); "
                                      "other people's marks are shown apart, never scored")
+    q.add_argument("--value", help="record-call: the value called (clue:D15, grid, header:Title, ...)")
+    q.add_argument("--choice", help="record-call: reading, typed, cannot tell, misprint, wrong")
+    q.add_argument("--said", help="record-call: the person's own words, kept as the call's note")
+    q.add_argument("--source", help="record-call: where the words were said, e.g. \"owner, in chat with the PM session, 2026-12-08\"")
     q.add_argument("--why", help="audit-sample --again: why the sample is redrawn (recorded with the sample it replaces)")
     q.add_argument("--lines", type=int, default=600, help="audit-sample: clue lines to draw")
     q.add_argument("--grids", type=int, default=10, help="audit-sample: grids to draw")
@@ -159,6 +164,18 @@ def main(a) -> None:
 
     home = Path.home() / "Projects" / "xword-ocr" / ".cache"
     cache, store = Path(a.cache or home / "ia"), Path(a.store or home / "artifacts")
+    if a.step == "record-call":
+        from . import calls as C, decide as D
+        if not (a.value and a.choice and a.person and a.source and a.said):
+            raise SystemExit("record-call needs --value, --choice, --person, --source and --said (the person's words)")
+        for d in map(Path, a.folders):
+            r = C.relay(d, a.value, a.choice, a.person, a.source, a.said, reading=a.reading)
+            if r["refused"]:
+                raise SystemExit(f"{d.name}: refused: {r['refused']}")
+            out = D.run(d)
+            print(f"{d.name}: {a.value} {a.choice} by {a.person} recorded; decide: {out['decision']}"
+                  + (f" ({'; '.join(out['held'] + out['waits'])})" if out["decision"] != "ship" else f" ({out['grade']})"))
+        return
     if a.step == "audit-sample":
         from . import audit as AU, results as RS
         if not a.batch or not a.auditor:
