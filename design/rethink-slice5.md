@@ -355,8 +355,8 @@ Ship itself takes about 1 s per puzzle. `results` takes under 2 s, and `site-fil
 
 ## Follow-ups
 
-1. **Only accent, quote-mark and spacing proposals apply on their own** (the reviewer's should-fix, accepted
-   2026-12-08). Today decide/4 hands every reader's misprint proposal to the edition, and the edition applies it
+1. **Only accent, quote-mark, spacing and letter proposals apply on their own** (the reviewer's should-fix,
+   accepted 2026-12-08, and widened to letters by the owner the same day). Today decide/4 hands every reader's misprint proposal to the edition, and the edition applies it
    unless a person's call stands on the value. The rule to build:
    - **Applies on its own** only if the printed and meant forms are equal, compared case-sensitively, after three
      steps:
@@ -364,8 +364,16 @@ Ship itself takes about 1 s per puzzle. `results` takes under 2 s, and `site-fil
      2. Fold quote marks (`'` `"` `‘` `’` `“` `”`) to one form.
      3. Add whitespace to the printed form, never remove it: the meant form may have whitespace where the printed
         form has none, and nothing else.
+   - **Letter changes also apply, with a note** (the owner's decision, 2026-12-08). The question was whether a
+     reader's proposed letter correction should ever publish without a person confirming it; the owner answered
+     "Yes, with a note". So a proposal that differs only in letters, after the three steps, applies too.
+     - The edition's note says that a reader proposed the correction and that no person confirmed it.
+     - It is listed on the results page apart from the accent and spacing fixes, so a person can find it and undo it
+       with a reading call that keeps the print.
+     - The decision covers letters only. Blanks, apostrophes, hyphens, periods, commas and case changes still wait,
+       since they are where puns and wordplay live (the 10-12 Judge audit).
    - **Waits for a person:** anything else. That includes a blank (`___`), an apostrophe, a hyphen, a period, a
-     comma, or any letter or case change. The puzzle waits on that value until a person makes a misprint call, or a
+     comma, or a case change. The puzzle waits on that value until a person makes a misprint call, or a
      reading call to keep the print. On the results page, it is listed under "What waits for a person", and its
      link opens the call with the proposal shown.
    - The rule as test cases (printed → meant). All five current proposals are in the first list; each case was
@@ -387,8 +395,11 @@ Ship itself takes about 1 s per puzzle. `results` takes under 2 s, and `site-fil
      | `etc` → `etc.` | a period |
      | `New in` → `New, in` | a comma |
      | `may` → `May` | a case change |
-     | `Felin` → `Feline` | a letter |
      | `New, in` → `New,in` | a space removed |
+
+     | Applies, with an unconfirmed note | Why |
+     |---|---|
+     | `Felin` → `Feline` | a letter (owner, 2026-12-08) |
 2. **The readers transcribe printed instructions** ("FOLD THIS PAGE...", how to use the two clue sets) as notes, so
    the edition's Notes rule (intro, instructions) can keep them. Today they are lost (xd diffs, above).
 3. **The puzzle list's labels** (issue 10): draw each puzzle's own decision, or none.
