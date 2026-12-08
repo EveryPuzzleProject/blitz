@@ -175,5 +175,33 @@ def test_misprints_become_proposals_and_provenance_stays_out_of_the_xd(tmp_path)
     ed = (repo / "edition" / "tst2000-01-01.xd").read_text(encoding="utf-8")
     assert "A1. Feline ~ CAT" in ed and "D2. Digit on a foot ~ TOE" in ed and "corrected to 'Feline'" in ed
     prov = json.loads((repo / "provenance.jsonl").read_text(encoding="utf-8").splitlines()[-1])
-    assert {c["kind"] for c in prov["corrections"]} == {"proposed by a reader"}
+    assert {c["key"]: c["kind"] for c in prov["corrections"]} == {"clue:A1": SH.UNCONFIRMED, "clue:D2": "proposed by a reader"}
+    assert "corrected to 'Feline' (proposed by a reader; no person has confirmed it)" in ed
+    b = results.make(repo)["batches"]
+    assert not b or [x["value"] for x in b[0]["unconfirmed"]] == ["clue:A1"]
     assert edition.read_manifest(repo)["tst2000-01-01"]["proof_url"] == SH.PROOF + PID
+
+
+def test_a_proposal_that_is_not_letters_accents_quotes_or_spaces_waits(tmp_path):
+    """Follow-up 1 (owner, 2026-12-08): a hyphen, apostrophe, period, comma, blank or case change waits for a person."""
+    clues = CLUES.replace("A1. Feline", "A1. feline")
+    dbt = "A1\tfeline\tlikely\tsight\tFeline\tmisprint? lower case\n"
+    d = make(tmp_path, HEAD + GRID + clues, HEAD + GRID + clues, dbt)
+    dec = run_all(d)
+    assert dec["decision"] == "wait" and not dec["misprints_proposed"]
+    assert [(x["value"], x["class"]) for x in dec["misprints_waiting"]] == [("clue:A1", "a case change")]
+    assert any(w["value"] == "clue:A1" and "a person confirms it" in w["why"] for w in dec["waits_on"])
+
+
+def test_the_auto_apply_rule_cases():
+    """design/rethink-slice5.md follow-up 1, its three lists of cases."""
+    from blitz.run.decide import classify
+    applies = [("Ètre", "Être"), ("Chèvalier", "Chevalier"), ('"timid' + "'", '"timid"'), ("New,in", "New, in"), ("___nunc", "___ nunc")]
+    waits = [("Summit", "___ Summit"), ("its", "it's"), ("recover", "re-cover"), ("etc", "etc."), ("New in", "New, in"),
+             ("may", "May"), ("New, in", "New,in")]
+    for a, b in applies:
+        cls, ok = classify(a, b)
+        assert ok and "letters" not in cls, (a, b, cls)
+    for a, b in waits:
+        assert classify(a, b)[1] is False, (a, b)
+    assert classify("Felin", "Feline") == ("letters", True)

@@ -191,6 +191,10 @@ function waitsList(b) {
   if (!(b.waits || []).length) return `<p class="muted small">Nothing waits for a person.</p>`;
   return `<ul class="items">${b.waits.map(w => `<li><a href="${esc(callLink(w.link))}">${esc(w.pid)}${w.value ? " · " + esc(w.value.split(":").slice(1).join(":") || w.value) : ""}</a> ${esc(w.title || "")} <span class="muted">${esc(w.why)}</span></li>`).join("")}</ul>`;
 }
+function unconfirmedList(b) {   // a reader's letter correction, applied in the edition with no person confirming it
+  if (!(b.unconfirmed || []).length) return `<p class="muted small">None.</p>`;
+  return `<ul class="items">${b.unconfirmed.map(w => `<li><a href="${esc(callLink(w.link))}">${esc(w.pid)} · ${esc(w.value.split(":").slice(1).join(":") || w.value)}</a> ${esc(w.title || "")} <span class="mono">${esc(w.printed)} → ${esc(w.meant)}</span> <span class="muted">${esc(w.by)}; ${esc(w.state)}</span></li>`).join("")}</ul>`;
+}
 let SB = null, AM_PUBLISHER = false, PUBLIVE = {};
 async function publisher() {
   if (!SITE || !window.supabase) return;
@@ -241,6 +245,7 @@ function drawRun(r) {
       ${editionLine(b)}
       <div class="small" style="margin-top:6px"><b>The cost line</b></div>${costLine(b.cost)}
       <div class="small" style="margin-top:6px"><b>What waits for a person</b> <span class="muted">(each opens its call)</span></div>${waitsList(b)}
+      <div class="small" style="margin-top:6px"><b>Letter corrections applied, unconfirmed</b> <span class="muted">(a reader proposed each; the edition applies it with a note; a reading call that keeps the print undoes it)</span></div>${unconfirmedList(b)}
       <details><summary class="small">the puzzles (${b.rows.length})</summary><table><tr><th>puzzle</th><th>title</th><th>state</th><th>grade</th><th>xdid</th><th>tokens</th></tr>
         ${b.rows.map(x => `<tr><td><a href="${esc(callLink("/review/puzzle/?p=" + x.pid))}">${esc(x.pid)}</a></td><td>${esc(x.title)}</td><td>${esc(x.state)}${x.shipped_before ? " (shipped before)" : ""}</td><td>${esc(x.grade || "")}</td><td class="mono">${esc(x.xdid)}</td><td class="n">${fmt(x.model.tokens)}</td></tr>`).join("")}</table></details>`).join("")}`;
 }

@@ -219,7 +219,9 @@ function facts(id) {
   if (has('solved_not_read')) out.push(['solved', 'solved, not read']);
   if (has('typed')) out.push(['typed', 'typed by hand']);
   for (const x of (d.misprints_proposed || []).filter(x => x.value === id))   // decide's record: the edition corrects it, with a note
-    out.push(['doubt', `misprint? the edition reads '${x.meant}' for '${x.printed}' (${x.by})`]);
+    out.push(['doubt', `misprint? the edition reads '${x.meant}' for '${x.printed}' (${x.by}${x.unconfirmed ? '; a letter correction, unconfirmed' : ''})`]);
+  for (const x of (d.misprints_waiting || []).filter(x => x.value === id))   // a proposal that waits for a person
+    out.push(['guess', `misprint? ${x.by} proposes '${x.meant}' for '${x.printed}' (${x.class}): waits for a person`]);
   const cs = P.calls.filter(c => c.value === id);
   if (cs.some(c => c.who?.kind === 'person' && !['wrong', 'right'].includes(c.choice))) out.push(['call', 'call']);
   else if (cs.some(c => c.who?.kind === 'model' && c.settles)) out.push(['model', 'model call']);

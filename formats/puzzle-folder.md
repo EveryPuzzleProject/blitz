@@ -134,12 +134,18 @@ reader decided by context and rated likely), `Settled by a model, from sight: <i
 `Called by a person: <id> (<name>, <choice>)`, `Typed by hand: <ids>`, `Left unreadable by a person: <ids>` and
 `Misprint, as printed: <id> (proposed correction: <text>)`.
 
-## puzzle.json `decision` (decide/4)
+## puzzle.json `decision` (decide/5)
 
 `decision` (`ship`, `wait`, `hold`), `grade`, `held`, `waits` (each reason, naming its value id first where
 there is one), `solved_not_read`, `settled_by_model`, `called_by_person`, `typed`, `misprints`, `marked_wrong`, `misprints_proposed` (decide/4: a reader's suspected misprint on a value that ships as printed, from a
-"misprint?" doubt or a reader saying a space is missing: `{value, printed, meant, by, why}`; ship hands each to the
-edition as a correction of kind `proposed by a reader`; a person's call on the value stands instead),
+"misprint?" doubt or a reader saying a space is missing: `{value, printed, meant, by, why, class, applies, unconfirmed}`;
+since decide/5 only those that apply on their own: equal after dropping accents, folding quote marks and adding
+whitespace (`class` accent, quote mark, space), or differing after those only in letters (`class` letters,
+`unconfirmed`: true); ship hands each to the edition as a correction of kind `proposed by a reader`, or
+`proposed by a reader, unconfirmed` for letters, whose edition note says no person confirmed it; a person's call on the
+value stands instead), `misprints_waiting` (decide/5: the other proposals, same shape, `class` naming what they touch:
+a blank, an apostrophe, a hyphen, a period, a comma, a case change, a space removed; the puzzle waits on each value
+until a person's misprint or reading call),
 `unsettled` (differences no call settles), `doubts` (each reader's doubt with the value id it names: what the
 puzzle page badges), `transcription` (its sha256) and `inputs`. The puzzle page draws these as recorded.
 

@@ -101,6 +101,9 @@ def puzzle_row(d: Path) -> dict:
             "out": p.get("out") if state == "out" else None,
             "waits_on": dec.get("waits_on") or [] if state == "waiting" else [],
             "waits": dec.get("waits") or [] if state == "waiting" else [],
+            # a reader's letter correction the edition applied with no person confirming it (listed apart: follow-up 1)
+            "unconfirmed": [{k: x.get(k) for k in ("value", "printed", "meant", "by", "class")}
+                            for x in dec.get("misprints_proposed") or [] if x.get("unconfirmed")],
             "model": {"readings": len(reads), "tokens": sum(int(r.get("tokens") or 0) for r in reads) + int(adj.get("tokens") or 0),
                       "seconds": round(sum(_num(r.get("seconds")) for r in reads) + _num(adj.get("seconds")), 1),
                       "adjudicator_tokens": int(adj.get("tokens") or 0)},
@@ -193,7 +196,9 @@ def batch_result(repo: Path, name: str, pids: list[str]) -> dict:
                         "in_scope": sum(i["in_scope"] or 0 for i in issues), "out": sum(i["out"] or 0 for i in issues)},
             "states": states, "shipped_by_grade": grades, "held_by_reason": held,
             "reopened": [r["pid"] for r in rows if r["shipped_before"]],
-            "accuracy": accuracy, "cost": cost, "waits": waits, "rows": rows, "line": line}
+            "accuracy": accuracy, "cost": cost, "waits": waits, "rows": rows, "line": line,
+            "unconfirmed": [{"pid": r["pid"], "title": r["title"], "state": r["state"], **x, "link": f"{PAGE}{r['pid']}&v={x['value']}"}
+                            for r in rows for x in r["unconfirmed"]]}
 
 
 def published(repo: Path) -> dict[str, dict]:
