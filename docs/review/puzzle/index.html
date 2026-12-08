@@ -358,9 +358,11 @@ function auditCard() {
   const nh = (a.headers || []).length, nl = (a.values || []).length - nh;
   const me = name(), ms = ids.map(markOf).filter(Boolean), taken = ms.filter(m => m.taken).length;
   const notAuditor = me && a.auditor && me !== a.auditor;
-  return `<div class="card note" id="auditcard"><b>The audit of ${esc(a.batch)}</b> (seed ${esc(a.seed)}, <span class="mono small">${esc(a.sample)}</span>${a.auditor ? `, auditor <b>${esc(a.auditor)}</b>` : ''}):
-    ${nl} clue line${nl === 1 ? '' : 's'}${nh ? `, ${nh} header${nh === 1 ? '' : 's'}` : ''}${a.grid ? ' and the grid' : ''} of this puzzle were drawn.
+  return `<div class="card note" id="auditcard"><b>A random check, not a flag.</b> These values were drawn at random from everything ${esc(a.batch)} shipped:
+    nothing flagged them, and most should be right. The aim is to measure the error rate of what ships (about 1 in 70 or better).
+    Here, ${nl} clue line${nl === 1 ? '' : 's'}${nh ? `, ${nh} header${nh === 1 ? '' : 's'}` : ''}${a.grid ? ' and the grid' : ''} of this puzzle were drawn.
     Check each against its crop and mark it Right or Wrong; on Wrong, say what kind of error.
+    <div class="small muted">The audit of ${esc(a.batch)}: seed ${esc(a.seed)}, <span class="mono">${esc(a.sample)}</span>${a.auditor ? `, auditor ${esc(a.auditor)}` : ''}.</div>
     <div class="who"><label>Marking as <input id="auditname" value="${esc(me)}" placeholder="your name" aria-label="Your name: your marks are recorded under it"></label>
       ${me ? '' : '<b class="bad">Put your name in first: marks are recorded under it, and only the auditor’s are scored.</b>'}
       ${notAuditor ? `<span class="small">Not the auditor (${esc(a.auditor)}): your marks are recorded and shown, never scored.</span>` : ''}</div>
