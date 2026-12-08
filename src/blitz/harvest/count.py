@@ -20,7 +20,7 @@ from ..run import folder as F
 from . import rules as R
 
 FORMAT = "issue-count/1"
-VERSION = "count/1"
+VERSION = "count/2"
 PUZZLE_KINDS = ("crossword", "cryptic", "variety", "diagramless")
 
 
@@ -134,7 +134,10 @@ def build(rules: dict, issue: str, repo: Path) -> tuple[dict, list[dict]]:
         rec = {"pid": pid, "kind": z["kind"], "in_scope": inscope, "scope_why": why, "title": e.get("title", ""),
                "grid": g["id"] if g else None, "page": p["id"], "twins": twins.get(g["id"], []) if g else [],
                "size": f"{g['rows']}x{g['cols']}" if g else None, "state": state, "held": held, "doubts": doubts,
-               "solution_pointer": e.get("solution") or {}, "notes": e.get("notes", "")}
+               "solution_pointer": e.get("solution") or {}, "notes": e.get("notes", ""),
+               # the owner's count rule (2026-12-07): every letter-grid puzzle counts; map rules v3 say so of a variety
+               "letter_grid": z["kind"] in ("crossword", "cryptic", "diagramless") or (z["kind"] == "variety" and e.get("letters") is True),
+               **({"letters": e.get("letters")} if z["kind"] == "variety" else {})}
         records.append(rec)
         folders.append({"format": F.FORMAT, "id": pid, "publication": rules["publication"], "issue": issue,
                         "kind": z["kind"],
@@ -153,6 +156,10 @@ def build(rules: dict, issue: str, repo: Path) -> tuple[dict, list[dict]]:
              "puzzles": records, "answer_grids": answer_grids, "not_puzzles": not_puzzles, "doubts": mp.get("doubts", []),
              "counts": {"printed": len(records), "by_kind": {k: sum(1 for r in records if r["kind"] == k) for k in PUZZLE_KINDS},
                         "in_scope": sum(1 for r in records if r["in_scope"]),
+                        # every letter-grid puzzle printed (the owner's count); a variety the map did not say of
+                        # (map rules before v3) is not counted here and is listed in letter_grid_unknown
+                        "letter_grid": sum(1 for r in records if r["letter_grid"]),
+                        "letter_grid_unknown": sum(1 for r in records if r["kind"] == "variety" and r.get("letters") is None),
                         "by_state": {s: sum(1 for r in records if r["state"] == s) for s in ("located", "counted", "held", "out")},
                         "answer_grids": len(answer_grids), "not_puzzles": len(not_puzzles),
                         "doubts": len(mp.get("doubts", []))}}
