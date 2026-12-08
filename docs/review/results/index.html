@@ -1,0 +1,278 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Results: Every Puzzle Project</title>
+<meta name="description" content="What a publication's run shipped, held and waits on, what it cost, and how accurate it was, batch by batch.">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Every Puzzle Project">
+<meta property="og:title" content="The run's results">
+<meta property="og:description" content="What a publication's run shipped, held and waits on, what it cost, and how accurate it was, batch by batch.">
+<meta property="og:url" content="https://blitz.xwordapp.com/review/results/">
+<meta property="og:image" content="https://blitz.xwordapp.com/img/social-card.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Judge magazine's November 15, 1924 cover, a full-page crossword, beside the words: Check old crosswords against their scans">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="theme-color" content="#f7f5f0">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 3 3%27%3E%3Crect width=%273%27 height=%273%27 fill=%27%23fff%27/%3E%3Crect width=%271%27 height=%271%27 fill=%27%231d1b17%27/%3E%3Crect x=%272%27 y=%272%27 width=%271%27 height=%271%27 fill=%27%231d1b17%27/%3E%3C/svg%3E">
+<style>
+/* The results page (blitz design/rethink.md section 4; slices 3 and 5). Draws, as recorded, each publication's run
+   results (results/<pub>.json, `blitz puzzle results`: per batch and over time, the count, shipped by grade, waiting,
+   held by reason, accuracy from the audited sample, the cost line, and what waits for a person, each line opening its
+   call) and its harvest results (harvest/results.json, `blitz harvest results`: stop conditions, scores, cost per tier).
+   It computes nothing: every number is the record's. On the review site (config.js) it reads the files from R2
+   (`blitz puzzle site-files`); the local server's confirm buttons are not shown there. */
+:root { --paper:#f3f4f1; --sheet:#fff; --ink:#1d2124; --muted:#5d6468; --rule:#d9dcd6; --red:#b8322a; --red-soft:#f6dcd8;
+  --green:#2f6b4f; --green-soft:#dcebe2; --amber:#8a5a00; --amber-soft:#fbecc5; --blue:#2f5aa8;
+  --f-body:"Source Sans 3","Segoe UI",system-ui,sans-serif; --f-display:"Source Serif 4",Georgia,serif; --f-mono:"IBM Plex Mono",ui-monospace,Consolas,monospace }
+@media (prefers-color-scheme: dark) { :root { --paper:#16191b; --sheet:#1f2326; --ink:#e6e8e4; --muted:#9aa2a6; --rule:#343a3e;
+  --red:#ef7a6e; --red-soft:#3b2220; --green:#7cc3a0; --green-soft:#1d3329; --amber:#e8b75a; --amber-soft:#3a2e14; --blue:#8fb0f0; color-scheme:dark } }
+* { box-sizing: border-box }
+body { background: var(--paper); color: var(--ink); font: 15px/1.45 var(--f-body); margin: 0 }
+.wrap { max-width: 1180px; margin: 0 auto; padding: 22px 16px 80px }
+h1 { font: 600 1.7rem/1.2 var(--f-display); margin: 0 0 .3rem }
+h2 { font: 600 1.25rem/1.3 var(--f-display); margin: 1.6rem 0 .4rem; border-bottom: 1px solid var(--rule); padding-bottom: 4px }
+h3 { font: 600 1.02rem/1.3 var(--f-body); margin: 1.1rem 0 .3rem }
+a { color: var(--blue) }
+.muted { color: var(--muted) } .small { font-size: .86rem } .mono { font-family: var(--f-mono) }
+table { border-collapse: collapse; background: var(--sheet); border: 1px solid var(--rule); font-size: .9rem; margin: .3rem 0 }
+th, td { padding: 5px 9px; border-bottom: 1px solid var(--rule); text-align: left; vertical-align: top }
+th { font-weight: 600; background: var(--paper) }
+td.n { text-align: right; font-variant-numeric: tabular-nums }
+.met { background: var(--red-soft); color: var(--red); font-weight: 700 }
+.pass { background: var(--green-soft); color: var(--green); font-weight: 700 }
+.notyet { background: var(--amber-soft); color: var(--amber); font-weight: 700 }
+.pill { display: inline-block; padding: 2px 7px; border-radius: 99px; font-size: .78rem }
+ul.items { margin: .2rem 0; padding-left: 1.2rem; font-size: .9rem }
+ul.items li { margin: 2px 0 }
+.note { max-width: 900px }
+details summary { cursor: pointer; color: var(--blue) }
+.ev { margin: 6px 0 12px; padding: 8px 10px; background: var(--sheet); border: 1px solid var(--rule); border-radius: 4px; max-width: 1060px }
+.ev .q { font-weight: 600; margin-bottom: 4px }
+.ev .imgs { display: flex; gap: 12px; align-items: flex-start; flex-wrap: wrap; margin: 6px 0 }
+.ev canvas { display: block; border: 1px solid var(--rule); background: #fff; max-width: 100% }
+.ev table { font-size: .85rem }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>Results</h1>
+  <div class="muted small">Each publication's run results (<span class="mono">results/&lt;pub&gt;.json</span>) and harvest results (<span class="mono">harvest/results.json</span>), as recorded. <a href="../count/">The count page</a> · <a href="../puzzle/">the puzzles</a></div>
+  <div class="muted small" style="margin-top:6px" id="wholine">Your name <input id="who" size="14" placeholder="your name"> (recorded with a confirmation or a publish)</div>
+  <div id="out"></div>
+</div>
+<script src="../puzzle/xd.js"></script>
+<script src="../config.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script>
+// (the site build puts config.js and supabase-js before this script)
+const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const cell = v => (typeof v === "number") ? `<td class="n">${v}</td>` : `<td>${v && typeof v === "object" && v.link ? `<a href="${esc(v.link)}">${esc(v.text)}</a>` : esc(v)}</td>`;
+function verdict(s) {
+  if (s.met === null || s.met === undefined) return `<span class="pill notyet">${esc(s.state || "not measured yet")}</span>`;
+  return s.met ? `<span class="pill met">STOP: met</span>` : `<span class="pill pass">not met</span>`;
+}
+// A truth correction is confirmed by a person who looked at the puzzle's proof page: the latest decision
+// naming the correction (harvest/decisions.jsonl, drawn as recorded) stands.
+function confirmed(res, c) {
+  if (SITE) return "";   // the local server's confirm buttons write the repo's decision files: not on the site
+  const d = (res.decisions || []).filter(x => x.what === "truth correction confirmed" && x.pid === c.pid && x.field === c.field && JSON.stringify(x.value) === JSON.stringify(c.value)).pop();
+  const arg = esc(JSON.stringify({pub: res.publication, ...c}));
+  return d ? ` <span class="pill ${d.agree ? "pass" : "met"}">${d.agree ? "confirmed" : "disputed"} by ${esc(d.by)} ${esc(d.at.slice(0, 10))}</span>`
+    : ` <span class="pill notyet">not confirmed</span> <button data-c="${arg}" data-agree="1">Confirm</button> <button data-c="${arg}" data-agree="0">Wrong</button>`;
+}
+document.addEventListener("click", async ev => {
+  const b = ev.target.closest("button[data-c]");
+  if (!b) return;
+  const by = document.getElementById("who").value.trim();
+  if (!by) { alert("Type your name first (it is recorded with the confirmation)."); return; }
+  localStorage.setItem("blitz-count-who", by);
+  const r = await fetch("/api/results/confirm", {method: "POST", headers: {"Content-Type": "application/json"},
+    body: JSON.stringify({...JSON.parse(b.dataset.c), by, agree: b.dataset.agree === "1"})});
+  if (!r.ok) { alert((await r.json()).error); return; }
+  main();
+});
+// What a truth correction that adds a clue page rests on, drawn from the puzzle's own records (puzzle.json,
+// trace.json, transcription.xd): the clues on that page paired by number with the main set, and crops of the
+// boxes the trace recorded for them, or of the area the harvest recorded for the page. Nothing is located here:
+// a box nobody recorded is "not traced".
+const getj = u => fetch(u, {cache: "no-store"}).then(r => r.ok ? r.json() : null).catch(() => null);
+const gett = u => fetch(u, {cache: "no-store"}).then(r => r.ok ? r.text() : null).catch(() => null);
+async function leafImage(scan, leaf) {
+  const n = `${PFILES}/scans/${encodeURIComponent(scan)}/leaf${String(leaf).padStart(4, "0")}`;
+  const [info, im] = await Promise.all([getj(n + ".json"), new Promise((ok, no) => { const i = new Image(); i.onload = () => ok(i); i.onerror = no; i.src = n + ".jpg"; })]);
+  return {im, k: im.naturalWidth / ((info && info.width) || im.naturalWidth), W: (info && info.width) || im.naturalWidth, H: (info && info.height) || im.naturalHeight};
+}
+// region r (full-scan pixels) drawn at width w, the recorded boxes outlined in red
+function draw(pg, r, boxes, w) {
+  const s = w / (r[2] - r[0]), c = document.createElement("canvas");
+  c.width = Math.round(w); c.height = Math.round((r[3] - r[1]) * s);
+  const g = c.getContext("2d"); g.fillStyle = "#fff"; g.fillRect(0, 0, c.width, c.height);
+  g.drawImage(pg.im, r[0] * pg.k, r[1] * pg.k, (r[2] - r[0]) * pg.k, (r[3] - r[1]) * pg.k, 0, 0, c.width, c.height);
+  g.strokeStyle = "#dc2828"; g.lineWidth = 2;
+  for (const b of boxes) g.strokeRect((b[0] - r[0]) * s, (b[1] - r[1]) * s, (b[2] - b[0]) * s, (b[3] - b[1]) * s);
+  return c;
+}
+async function evidence(el, c) {
+  const [scan, leaf] = c.value, pid = c.pid, base = `${PFILES}/${encodeURIComponent(pid)}`;
+  const [pj, tr, tx] = await Promise.all([getj(`${base}/puzzle.json`), getj(`${base}/trace.json`), gett(`${base}/transcription.xd`)]);
+  const page = ((pj && pj.pages) || []).find(g => g.scan === scan && +g.leaf === +leaf);
+  const x = parseXd(tx || ""), main = x.clues;   // the puzzle page's own parser (../puzzle/xd.js)
+  const alt = x.order.filter(k => x.clues[k].set).map(k => ({key: k.slice(0, k.indexOf("^")), set: x.clues[k].set, text: x.clues[k].text, id: "clue:" + k}));
+  const on = v => ((v && v.boxes) || []).filter(b => b.box && b.scan === scan && +b.leaf === +leaf);
+  const here = alt.filter(a => on((tr && tr.values || {})[a.id]).length);
+  const first = here.slice(0, 4), setName = (page && page.set) || (here[0] ? here[0].set + " Clues" : `clues on leaf ${leaf}`);
+  const link = callLink(`/review/puzzle/?p=${encodeURIComponent(pid)}&check=1${first[0] ? "&v=" + encodeURIComponent(first[0].id) : ""}`);
+  let html = `<div class="q">Are these the ${esc(setName)} for this puzzle? <span class="muted small">(${esc(scan)} leaf ${esc(leaf)})</span></div>`;
+  if (first.length) {
+    html += `<div class="small">How the transcription pairs them: each ${esc(first[0].set)} clue carries the number of a clue and its answer. The first ${first.length} of ${here.length} on this leaf:</div>
+      <table><tr><th>clue</th><th>Hard clue ~ answer</th><th>${esc(first[0].set)} clue</th></tr>${first.map(a => `<tr><td class="mono">${esc(a.key)}</td><td>${main[a.key] ? `${esc(main[a.key].text)} ~ <span class="mono">${esc(main[a.key].answer)}</span>` : `<span class="muted">no ${esc(a.key)} in the transcription</span>`}</td><td>${esc(a.text)}</td></tr>`).join("")}</table>
+      <div class="small muted">Left: the whole leaf with the trace's boxes for these clues. Right: those boxes. The set's heading is not traced (the trace records clues, not headings); it shows on the leaf.</div>`;
+  } else if (page) {
+    html += `<div class="small">Not read yet: the puzzle has ${tx ? "a transcription with no clues traced to this leaf" : "no transcription"}, so no clue on this page is paired by number with the Hard clues. What the harvest recorded for the page: ${esc(page.set || "a clues page")}, ${esc(page.area_from || "no area recorded")}.</div>
+      <div class="small muted">Left: the whole leaf with that area outlined. Right: the area${page.area ? "" : " (not recorded)"}.</div>`;
+  } else html += `<div class="small muted">Neither the trace nor the puzzle's pages record this leaf: not traced.</div>`;
+  html += `<div class="imgs"></div><div class="small"><a href="${esc(link)}">Open the puzzle page${first[0] ? ` at ${esc(first[0].key)} ^${esc(first[0].set)}` : ""}</a></div>`;
+  el.innerHTML = html;
+  const boxes = first.length ? first.flatMap(a => on(tr.values[a.id]).map(b => b.box)) : (page && page.area ? [page.area] : []);
+  try {
+    const pg = await leafImage(scan, leaf), imgs = el.querySelector(".imgs");
+    // with nothing paired, the named leaf's scan is the evidence: drawn large, the full scan a click away
+    const whole = draw(pg, [0, 0, pg.W, pg.H], boxes, first.length ? 240 : 420), full = document.createElement("a");
+    full.href = `${PFILES}/scans/${encodeURIComponent(scan)}/leaf${String(leaf).padStart(4, "0")}.jpg`; full.target = "_blank"; full.rel = "noopener";
+    full.title = "the full scan"; full.appendChild(whole); imgs.appendChild(full);
+    if (boxes.length) {
+      const u = [Math.min(...boxes.map(b => b[0])), Math.min(...boxes.map(b => b[1])), Math.max(...boxes.map(b => b[2])), Math.max(...boxes.map(b => b[3]))];
+      const m = 12, r = [Math.max(0, u[0] - m), Math.max(0, u[1] - m), Math.min(pg.W, u[2] + m), Math.min(pg.H, u[3] + m)];
+      imgs.appendChild(draw(pg, r, boxes, Math.min(560, (r[2] - r[0]) * 1.2)));
+    }
+  } catch (e) { el.querySelector(".imgs").innerHTML = `<span class="muted small">the page image is not here</span>`; }
+}
+// ---- the run's results (results/<pub>.json): drawn as recorded -------------------------------------------------------
+const SITE = window.BLITZ_SITE || null;   // on the review site (config.js); absent on the local server
+const FILES = SITE ? SITE.filesBase.replace(/\/$/, "") + "/results" : null;
+const PFILES = SITE ? SITE.filesBase.replace(/\/$/, "") + "/puzzles" : "/files";   // the puzzle folders' files
+async function loadAll() {
+  if (!SITE) {
+    const [run, harvest] = await Promise.all([getj("/api/run-results"), getj("/api/results")]);
+    return {run: (run && run.results) || [], harvest: (harvest && harvest.results) || []};
+  }
+  const idx = await getj(`${FILES}/index.json`) || {run: [], harvest: []};
+  const run = await Promise.all((idx.run || []).map(n => getj(`${FILES}/${n}`)));
+  const harvest = await Promise.all((idx.harvest || []).map(n => getj(`${FILES}/${n}`)));
+  return {run: run.filter(Boolean), harvest: harvest.filter(Boolean)};
+}
+const fmt = (v, d = 0) => v === null || v === undefined ? "—" : Number(v).toLocaleString("en-US", {minimumFractionDigits: d, maximumFractionDigits: d});
+const callLink = l => SITE ? "../puzzle/" + l.replace(/^\/review\/puzzle\//, "") : l;
+function states(b) {
+  const s = b.states, g = Object.entries(b.shipped_by_grade || {}).map(([k, n]) => `${n} ${esc(k)}`).join(", ");
+  const h = Object.entries(b.held_by_reason || {}).map(([k, n]) => `${n} ${esc(k)}`).join(", ");
+  return `<table><tr><th>the issues printed</th><th>in this batch</th><th>counted</th><th>located</th><th>read</th><th>settled</th><th>shipped, by grade</th><th>waiting</th><th>held, by reason</th><th>out</th></tr>
+    <tr><td>${fmt(b.printed.in_scope)} in scope, ${fmt(b.printed.out)} out <span class="muted small">(${b.printed.issues} issue${b.printed.issues === 1 ? "" : "s"}, count.json)</span></td>
+    <td class="n">${b.puzzles}</td><td class="n">${s.counted}</td><td class="n">${s.located}</td><td class="n">${s.read}</td><td class="n">${s.settled}</td>
+    <td>${s.shipped}${g ? ` <span class="muted small">(${g})</span>` : ""}</td>
+    <td>${s.waiting}${(b.reopened || []).length ? ` <span class="muted small">(${b.reopened.length} shipped before a call sent ${b.reopened.length === 1 ? "it" : "them"} back)</span>` : ""}</td>
+    <td>${s.held}${h ? ` <span class="muted small">(${h})</span>` : ""}</td><td class="n">${s.out}</td></tr></table>`;
+}
+function costLine(c) {
+  const p = c.per_shipped || {};
+  return `<table><tr><th></th><th>tokens</th><th>hours</th><th>owner messages</th><th>$</th><th>from</th></tr>
+    <tr><td>readers and adjudicator</td><td class="n">${fmt(c.model.tokens)}</td><td class="n">${fmt(c.model.hours, 2)}</td><td></td><td class="n">${fmt(c.model.dollars, 2)}</td><td class="small muted">${esc(c.model.from)} (${c.model.readings} readings)</td></tr>
+    <tr><td>harvest map, its share</td><td class="n">${fmt(c.harvest_map.tokens)}</td><td class="n">${fmt(c.harvest_map.hours, 2)}</td><td></td><td class="n">${fmt(c.harvest_map.dollars, 2)}</td><td class="small muted">${esc(c.harvest_map.from)}</td></tr>
+    <tr><td>operating sessions</td><td class="n">${fmt(c.operating.tokens)}</td><td class="n">${fmt(c.operating.hours, 2)}</td><td class="n">${fmt(c.operating.owner_messages)}</td><td class="n">${fmt(c.operating.dollars, 2)}</td><td class="small muted">${esc(c.operating.from)}</td></tr>
+    <tr><th>all</th><th class="n">${fmt(c.tokens)}</th><th class="n">${fmt(c.hours, 2)}</th><th class="n">${fmt(c.owner_messages)}</th><th class="n">${fmt(c.dollars, 2)}</th><td></td></tr>
+    <tr><th>per shipped puzzle</th><th class="n">${fmt(p.tokens)}</th><th class="n">${fmt(p.hours, 2)}</th><th class="n">${fmt(p.owner_messages, 2)}</th><th class="n">${fmt(p.dollars, 2)}</th><td></td></tr></table>
+    ${c.development && c.development.rows.length ? `<div class="small" style="margin-top:4px">Apart from the above: <b>development</b> (building the tools this batch ran on), ${fmt(c.development.tokens)} tokens, ${fmt(c.development.hours, 2)} hours, ${fmt(c.development.owner_messages)} owner messages, $${fmt(c.development.dollars, 2)} <span class="muted">(${esc(c.development.from)})</span></div>` : ""}
+    <div class="muted small note">${esc(c.rate)}</div>`;
+}
+function waitsList(b) {
+  if (!(b.waits || []).length) return `<p class="muted small">Nothing waits for a person.</p>`;
+  return `<ul class="items">${b.waits.map(w => `<li><a href="${esc(callLink(w.link))}">${esc(w.pid)}${w.value ? " · " + esc(w.value.split(":").slice(1).join(":") || w.value) : ""}</a> ${esc(w.title || "")} <span class="muted">${esc(w.why)}</span></li>`).join("")}</ul>`;
+}
+let SB = null, AM_PUBLISHER = false, PUBLIVE = {};
+async function publisher() {
+  if (!SITE || !window.supabase) return;
+  SB ||= window.supabase.createClient(SITE.supabaseUrl, SITE.supabaseAnonKey);
+  try {
+    const {data: {session}} = await SB.auth.getSession();
+    if (session && session.user) {
+      const r = await SB.from("edition_publishers").select("user_id").eq("user_id", session.user.id);
+      AM_PUBLISHER = !r.error && (r.data || []).length > 0;
+    }
+    const rows = await fetch(`${SITE.supabaseUrl}/rest/v1/edition_publish?select=batch,who,published,at&order=at`, {headers: {apikey: SITE.supabaseAnonKey}, cache: "no-cache"}).then(r => r.ok ? r.json() : []);
+    for (const r of rows) PUBLIVE[r.batch] = r;
+  } catch (e) { AM_PUBLISHER = false; }
+}
+function editionLine(b) {
+  const e = b.editions || {}, rows = Object.entries(e.rows || {}).map(([k, n]) => `${n} ${esc(k)}`).join(", ");
+  const others = (e.shipped_in || []).filter(x => x !== b.batch);
+  const live = PUBLIVE[b.batch], now = live ? !!live.published : !!e.published;
+  return `<div class="small"><b>The edition</b>: ${e.published ? `published ${esc((e.published.at || "").slice(0, 10))} by ${esc(e.published.by)}` : "this batch's edition is not published"}${rows ? ` · shipped.tsv rows: ${rows}` : ""}`
+    + (others.length ? ` · <span class="muted">re-shipped puzzles keep the batch they first shipped in (${others.map(x => `${esc(x)}: ${(e.shipped_in_published || {})[x] ? "published" : "not published"}`).join("; ")})</span>` : "")
+    + (live && !!live.published !== !!e.published ? ` <span class="muted">· since the record: ${live.published ? "published" : "taken back"} on the site ${esc((live.at || "").slice(0, 10))}; <code>blitz puzzle ship</code> takes it in</span>` : "")
+    + (SITE && AM_PUBLISHER ? ` <button data-pub="${esc(b.batch)}" data-on="${now ? 0 : 1}">${now ? "Take the edition back" : "Publish the edition"}</button>` : "") + `</div>`;
+}
+document.addEventListener("click", async ev => {
+  const b = ev.target.closest("button[data-pub]");
+  if (!b) return;
+  const on = b.dataset.on === "1", batch = b.dataset.pub;
+  if (!confirm(on ? `Publish the edition of ${batch}? Its puzzles' editions are listed as published once blitz puzzle ship takes the mark in.` : `Take the edition of ${batch} back? This recalls nothing a reader already took.`)) return;
+  b.disabled = true;
+  try {
+    let {data: {session}} = await SB.auth.getSession();
+    if (!session) { const x = await SB.auth.signInAnonymously(); if (x.error) throw x.error; session = x.data.session; }
+    const w = await SB.from("edition_publish").upsert({batch, user_id: session.user.id, who: (document.getElementById("who").value || "").slice(0, 40), published: on,
+      note: on ? "edition published on the results page" : "taken back on the results page", at: new Date().toISOString()});
+    if (w.error) throw w.error;
+    await publisher(); main();
+  } catch (e) { b.disabled = false; b.insertAdjacentHTML("afterend", `<span class="small" style="color:var(--red)"> not recorded: ${esc(e.message || e)}</span>`); }
+});
+function drawRun(r) {
+  const bs = r.batches || [];
+  return `<h2>${esc(r.publication)}: the run</h2>
+    <div class="muted small">recorded ${esc((r.made || "").slice(0, 16).replace("T", " "))} (blitz puzzle results) · every puzzle folder: ${esc(r.whole.line)}</div>
+    ${bs.length > 1 || bs.length ? `<h3>Over time</h3><table><tr><th>batch</th><th>began</th><th>puzzles</th><th>shipped</th><th>waiting</th><th>held</th><th>tokens</th><th>$</th><th>$ per shipped</th><th>owner messages</th><th>accuracy</th></tr>
+      ${(r.over_time || []).map(o => `<tr><td><a href="#b-${esc(o.batch)}">${esc(o.batch)}</a></td><td>${esc(o.began)}</td><td class="n">${o.puzzles}</td><td class="n">${o.shipped}</td><td class="n">${o.waiting}</td><td class="n">${o.held}</td><td class="n">${fmt(o.tokens)}</td><td class="n">${fmt(o.dollars, 2)}</td><td class="n">${fmt(o.dollars_per_shipped, 2)}</td><td class="n">${fmt(o.owner_messages)}</td><td>${esc(o.accuracy)}</td></tr>`).join("")}</table>` : ""}
+    ${bs.map(b => `<h3 id="b-${esc(b.batch)}">Batch ${esc(b.batch)}</h3><div class="small">${esc(b.line)}</div>
+      ${states(b)}
+      <div class="small"><b>Accuracy</b>: ${b.accuracy.audited_values ? `${b.accuracy.wrong} wrong of ${b.accuracy.audited_values} values audited on ${b.accuracy.puzzles} puzzle(s) (the audit marks in check mode)` : "no audit yet"}</div>
+      ${editionLine(b)}
+      <div class="small" style="margin-top:6px"><b>The cost line</b></div>${costLine(b.cost)}
+      <div class="small" style="margin-top:6px"><b>What waits for a person</b> <span class="muted">(each opens its call)</span></div>${waitsList(b)}
+      <details><summary class="small">the puzzles (${b.rows.length})</summary><table><tr><th>puzzle</th><th>title</th><th>state</th><th>grade</th><th>xdid</th><th>tokens</th></tr>
+        ${b.rows.map(x => `<tr><td><a href="${esc(callLink("/review/puzzle/?p=" + x.pid))}">${esc(x.pid)}</a></td><td>${esc(x.title)}</td><td>${esc(x.state)}${x.shipped_before ? " (shipped before)" : ""}</td><td>${esc(x.grade || "")}</td><td class="mono">${esc(x.xdid)}</td><td class="n">${fmt(x.model.tokens)}</td></tr>`).join("")}</table></details>`).join("")}`;
+}
+async function main() {
+  document.getElementById("who").value ||= localStorage.getItem("blitz-count-who") || "";
+  const all = await loadAll(), r = {results: all.harvest};
+  const runHtml = all.run.map(drawRun).join("");
+  if (!r.results.length && !runHtml) { document.getElementById("out").innerHTML = `<p class="muted">No results recorded yet (blitz puzzle results, blitz harvest results).</p>`; return; }
+  document.getElementById("out").innerHTML = runHtml + r.results.map(res => `
+    <h2>${esc(res.title || res.publication)}</h2>
+    <div class="muted small">scored ${esc((res.made || "").slice(0, 16).replace("T", " "))} · recorded ${esc((res.recorded || "").slice(0, 16).replace("T", " "))} · ${esc(res.scope || "")}</div>
+    ${res.summary ? `<p class="note">${esc(res.summary)}</p>` : ""}
+    ${(res.stop_conditions || []).length ? `<h3>Stop conditions (design/rethink.md 2b)</h3>
+      <table><tr><th>condition</th><th>measured</th><th>threshold</th><th></th><th>on</th></tr>
+      ${res.stop_conditions.map(s => `<tr><td>${esc(s.rule)}</td><td>${esc(s.value)}</td><td>${esc(s.threshold)}</td><td>${verdict(s)}</td><td class="small">${esc(s.on || "")}</td></tr>`).join("")}</table>` : ""}
+    ${(res.tables || []).map(t => `<h3>${esc(t.title)}</h3>${t.note ? `<div class="muted small note">${esc(t.note)}</div>` : ""}
+      <table><tr>${t.columns.map(c => `<th>${esc(c)}</th>`).join("")}</tr>${t.rows.map(row => `<tr>${row.map(cell).join("")}</tr>`).join("")}</table>`).join("")}
+    ${(res.lists || []).map(l => `<h3>${esc(l.title)} <span class="muted small">(${l.items.length})</span></h3>
+      ${l.note ? `<div class="muted small note">${esc(l.note)}</div>` : ""}
+      <details ${l.items.length <= 12 ? "open" : ""}><summary>show</summary><ul class="items">${l.items.map(i => `<li>${i.link ? `<a href="${esc(i.link)}">${esc(i.text)}</a>` : esc(i.text)}${i.note ? ` <span class="muted">${esc(i.note)}</span>` : ""}${i.confirm ? confirmed(res, i.confirm) : ""}${i.confirm && i.confirm.field === "clue_pages+" ? `<div class="ev" data-ev="${esc(JSON.stringify(i.confirm))}"><span class="muted small">…</span></div>` : ""}</li>`).join("")}</ul></details>`).join("")}
+  `).join("");
+  document.querySelectorAll("[data-ev]").forEach(el => evidence(el, JSON.parse(el.dataset.ev)));
+  if (SITE) document.querySelectorAll('a[href*="/count/"]').forEach(x => {   // the count page is the local server's only
+    const t = document.createElement("span"); t.textContent = x.textContent; t.title = "the count page is on the local server"; x.replaceWith(t); });
+  if (SITE) {   // a puzzle whose folder is not on the site (R2 puzzles/index.json) is named, not linked: no link leads nowhere
+    const idx = await getj(`${PFILES}/index.json`), on = new Set(((idx && idx.puzzles) || []).map(p => p.id));
+    document.querySelectorAll('a[href*="puzzle/?p="]').forEach(x => {
+      if (on.has(new URL(x.href, location.href).searchParams.get("p"))) return;
+      const t = document.createElement("span"); t.textContent = x.textContent; t.title = "this puzzle's folder is not on the site yet"; x.replaceWith(t); });
+  }
+}
+publisher().then(main, main);
+</script>
+</body>
+</html>
