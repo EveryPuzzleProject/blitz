@@ -21,6 +21,7 @@ waits), with the values decided by context (a `likely` doubt with `how` = `conte
 """
 from __future__ import annotations
 
+import re
 from pathlib import Path
 
 from . import folder as F
@@ -158,6 +159,11 @@ def run(puzzle: Path) -> dict:
     return out
 
 
+# a reader saying a space is missing where it was printed ("no visible space after comma", "printed with no space"):
+# not a doubt about spacing ("spacing of printed dots"), which stays the reader's reading
+MISSING_SPACE = re.compile(r"\b(no|missing|without)\b[^.;]*\bspace", re.I)
+
+
 def _span(printed: str, meant: str) -> tuple[str, str]:
     """The smallest run of whole space-separated words where two values differ: ('New,in', 'New, in')."""
     a, b = printed.split(" "), meant.split(" ")
@@ -186,7 +192,8 @@ def proposals(final: dict, doubts: dict, called: dict) -> list[dict]:
             wrote, alt, why = str(d.get("wrote") or ""), str(d.get("alternative") or ""), str(d.get("why") or "")
             if "misprint" in why.lower() and wrote == now and alt and alt != now:
                 meant = alt
-            elif wrote != alt and "".join(wrote.split()) == "".join(alt.split()) and now in (wrote, alt):
+            elif (wrote != alt and "".join(wrote.split()) == "".join(alt.split()) and now in (wrote, alt)
+                  and MISSING_SPACE.search(why)):
                 meant = alt if now == wrote else wrote
                 if len(meant.split()) < len(now.split()):   # only a missing space: never take one out
                     continue
