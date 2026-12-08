@@ -1,0 +1,702 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>A puzzle: Every Puzzle Project</title>
+<meta name="description" content="One old crossword as we transcribed it, every value beside the scan it was read from; open any value to see both readings and make the call. Part of the Every Puzzle Project, which is turning early crosswords into searchable, preserved records.">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Every Puzzle Project">
+<meta property="og:title" content="One old crossword, value by value">
+<meta property="og:description" content="One old crossword as we transcribed it, every value beside the scan it was read from; open any value to see both readings and make the call. Part of the Every Puzzle Project, which is turning early crosswords into searchable, preserved records.">
+<meta property="og:url" content="https://blitz.xwordapp.com/review/puzzle/">
+<meta property="og:image" content="https://blitz.xwordapp.com/img/social-card.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Judge magazine's November 15, 1924 cover, a full-page crossword, beside the words: Check old crosswords against their scans">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="theme-color" content="#f7f5f0">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 3 3%27%3E%3Crect width=%273%27 height=%273%27 fill=%27%23fff%27/%3E%3Crect width=%271%27 height=%271%27 fill=%27%231d1b17%27/%3E%3Crect x=%272%27 y=%272%27 width=%271%27 height=%271%27 fill=%27%231d1b17%27/%3E%3C/svg%3E">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Source+Sans+3:wght@400;600;700&family=Source+Serif+4:opsz,wght@8..60,600&family=IBM+Plex+Mono:wght@500;600&display=swap">
+<style>
+/* The puzzle page and the call (blitz design/rethink.md section 4). Drawn only from a puzzle folder's files
+   (formats/puzzle-folder.md) and the site's calls table: transcription.xd, the readings, compare.json, trace.json,
+   checks.json, calls.jsonl and puzzle.json's decision. Nothing here works out a value, a box or a state. */
+:root {
+  --paper: #f3f4f1; --sheet: #ffffff; --ink: #1d2124; --muted: #5d6468; --rule: #d9dcd6;
+  --red: #b8322a; --red-soft: #f6dcd8; --green: #2f6b4f; --green-soft: #dcebe2; --amber: #8a5a00; --amber-soft: #fbecc5;
+  --blue: #2f5aa8; --blue-soft: #dce5f6; --violet: #6a3fa0; --violet-soft: #ebe1f6; --hl: #fff1c2;
+  --f-display: "Source Serif 4", Georgia, serif; --f-body: "Source Sans 3", "Segoe UI", system-ui, sans-serif;
+  --f-mono: "IBM Plex Mono", ui-monospace, Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) { :root {
+  --paper: #16191b; --sheet: #1f2326; --ink: #e6e8e4; --muted: #9aa2a6; --rule: #343a3e;
+  --red: #ef7a6e; --red-soft: #3b2220; --green: #7cc3a0; --green-soft: #1d3329; --amber: #e8b75a; --amber-soft: #3a2e14;
+  --blue: #8fb0f0; --blue-soft: #1e2a40; --violet: #c2a3ee; --violet-soft: #2e2440; --hl: #3d3519; color-scheme: dark } }
+* { box-sizing: border-box }
+body { background: var(--paper); color: var(--ink); font: 16px/1.45 var(--f-body); margin: 0 }
+.wrap { max-width: 1180px; margin: 0 auto; padding: 22px 16px 80px }
+h1 { font: 600 1.8rem/1.15 var(--f-display); margin: 0 0 .3rem }
+h2 { font: 600 1.15rem/1.3 var(--f-display); margin: 1.4rem 0 .5rem }
+a { color: var(--blue) }
+.muted { color: var(--muted) }
+.small { font-size: .88rem }
+.mono { font-family: var(--f-mono) }
+.top { display: flex; flex-wrap: wrap; gap: 6px 16px; align-items: center; font-size: .92rem; color: var(--muted); margin-bottom: 10px }
+.pill { display: inline-block; font: 600 .78rem/1 var(--f-body); padding: 4px 8px; border-radius: 99px; border: 1px solid var(--rule); white-space: nowrap }
+.st-settled, .st-shipped { background: var(--green-soft); color: var(--green); border-color: var(--green) }
+.st-waiting { background: var(--amber-soft); color: var(--amber); border-color: var(--amber) }
+.st-held { background: var(--red-soft); color: var(--red); border-color: var(--red) }
+.why { margin: .4rem 0 0; padding-left: 1.2rem }
+.why li { margin: 2px 0 }
+.card { background: var(--sheet); border: 1px solid var(--rule); border-radius: 6px; padding: 14px }
+.cols { display: grid; grid-template-columns: minmax(280px, 1fr) minmax(320px, 1.25fr); gap: 18px; align-items: start; margin-top: 14px }
+@media (max-width: 860px) { .cols { grid-template-columns: 1fr } }
+.bar { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center }
+button, input[type=text] { font: 600 .92rem var(--f-body); border-radius: 5px; border: 1px solid var(--rule); background: var(--sheet); color: var(--ink); padding: 5px 11px }
+button { cursor: pointer }
+button:hover { border-color: var(--muted) }
+button:focus-visible, input:focus-visible, .v:focus-visible, td.c:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px }
+button[aria-pressed=true] { background: var(--blue-soft); border-color: var(--blue); color: var(--blue) }
+input[type=text] { font-weight: 400; cursor: text }
+/* badges */
+.b { display: inline-block; font: 600 .7rem/1 var(--f-body); padding: 3px 5px; border-radius: 3px; margin-left: 4px; vertical-align: 2px; white-space: nowrap }
+.b-differ, .b-wrong { background: var(--red-soft); color: var(--red) }
+.b-doubt, .b-guess { background: var(--amber-soft); color: var(--amber) }
+.b-solved { background: var(--blue-soft); color: var(--blue) }
+.b-typed { background: var(--violet-soft); color: var(--violet) }
+.b-call, .b-model, .b-right { background: var(--green-soft); color: var(--green) }
+.b-site { background: var(--hl); color: var(--ink) }
+.b-agent { background: transparent; color: var(--muted); border: 1px solid var(--muted) }
+.b-nobox { background: transparent; color: var(--muted); border: 1px dashed var(--muted) }
+.legend .b { margin: 0 4px 0 0 }
+/* headers and clues */
+.vals { display: grid; gap: 1px }
+.v { display: grid; grid-template-columns: 5.2em 1fr; gap: 10px; padding: 4px 6px; border-radius: 4px; cursor: pointer; align-items: baseline }
+.v:hover { background: var(--hl) }
+.v.on { background: var(--blue-soft) }
+.v .k { font: 600 .85rem var(--f-mono); color: var(--muted); white-space: nowrap }
+.v .t { min-width: 0 }
+.v .ans { font: 500 .8rem var(--f-mono); color: var(--muted); letter-spacing: .06em; margin-left: 6px }
+.v .crop { grid-column: 2; margin-top: 4px }
+.v .wr { grid-column: 2; display: flex; gap: 6px; align-items: center; margin-top: 4px }
+.pair { border-left: 3px solid var(--rule); margin: 2px 0; padding-left: 2px }
+.pair .v.alt .k { color: var(--ink); font-weight: 500 }
+.v .tr { margin-left: 8px }
+.pages { display: flex; flex-wrap: wrap; gap: 14px }
+.pg { margin: 0; max-width: 450px } .pg figcaption { margin-bottom: 4px }
+.set { font: 600 .8rem var(--f-body); color: var(--muted); text-transform: uppercase; letter-spacing: .06em; margin: .8rem 0 .2rem }
+/* grid */
+table.g { border-collapse: collapse; margin: 4px 0; user-select: none }
+td.c { width: 22px; height: 22px; border: 1px solid #8a8f8c; padding: 0; position: relative; text-align: center; font: 600 12px/22px var(--f-mono); cursor: pointer; background: #fff; color: #111 }
+td.c.blk { background: #1d1b17 }
+td.c small { position: absolute; left: 1px; top: -5px; font: 400 7px var(--f-body); color: #555 }
+td.c.mark::after { content: ""; position: absolute; right: 0; top: 0; border: 4px solid transparent; border-right-color: var(--mk); border-top-color: var(--mk) }
+td.c.on { outline: 2px solid var(--blue); outline-offset: -2px }
+.gwrap { overflow: auto; max-width: 100% }
+canvas.crop { display: block; max-width: 100%; border: 1px solid var(--rule); border-radius: 3px; background: #fff }
+.tight { font: 600 .72rem var(--f-body); text-transform: uppercase; letter-spacing: .05em }
+.tight.t-tight { color: var(--green) } .tight.t-loose { color: var(--amber) } .tight.t-page, .tight.t-none { color: var(--red) }
+/* the call */
+#call { position: fixed; top: 0; right: 0; bottom: 0; width: min(720px, 100vw); background: var(--sheet); border-left: 1px solid var(--rule);
+  box-shadow: -8px 0 28px rgba(0,0,0,.14); overflow-y: auto; padding: 16px 18px 40px; z-index: 5; display: none }
+#call.open { display: block }
+#call h2 { margin: 0 }
+.callhead { display: flex; justify-content: space-between; gap: 10px; align-items: start; position: sticky; top: -16px; background: var(--sheet); padding: 6px 0 8px; z-index: 2; border-bottom: 1px solid var(--rule) }
+.big { font: 600 1.25rem/1.35 var(--f-display); margin: .5rem 0; word-break: break-word }
+table.rd { border-collapse: collapse; width: 100%; margin: .3rem 0 }
+table.rd td, table.rd th { border-top: 1px solid var(--rule); padding: 5px 6px; text-align: left; vertical-align: top; font-size: .93rem }
+table.rd th { font-weight: 600; color: var(--muted); width: 9.5em }
+.diffch { background: var(--red-soft); border-radius: 2px }
+.pv { position: relative; overflow: auto; height: 380px; border: 1px solid var(--rule); border-radius: 4px; background: #777 }
+.pv img { display: block; transform-origin: 0 0 }
+.pv .bx { position: absolute; border: 3px solid #dc2828; box-shadow: 0 0 0 9999px rgba(0,0,0,.12); pointer-events: none }
+.pv .bx.area { border: 2px dashed #2f5aa8; box-shadow: none }
+.acts { display: grid; gap: 8px; margin-top: .6rem }
+.acts .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center }
+.acts .row[hidden] { display: none }
+.acts .row > label { color: var(--muted); font-size: .9rem }
+.acts input[type=text] { min-width: 16em; flex: 1 }
+.msg { font-size: .92rem; min-height: 1.3em }
+.msg.ok { color: var(--green) } .msg.bad { color: var(--red) }
+.calls { margin: .3rem 0 0; padding-left: 1.1rem; font-size: .92rem }
+.calls li { margin: 3px 0 }
+.idx { display: grid; gap: 10px }
+.idx a.p { display: grid; grid-template-columns: 120px 1fr; gap: 14px; text-decoration: none; color: var(--ink); align-items: start }
+.idx a.p:hover { border-color: var(--muted) }
+.thumb { width: 120px; height: 120px; object-fit: contain; background: #fff; border: 1px solid var(--rule) }
+.note { background: var(--hl); padding: 8px 10px; border-radius: 4px; font-size: .9rem }
+kbd { font: .8rem var(--f-mono); border: 1px solid var(--rule); border-radius: 3px; padding: 0 4px }
+</style>
+</head>
+<body>
+<div class="wrap" id="main"><p class="muted">Loading…</p></div>
+<aside id="call" aria-label="The call on one value"></aside>
+<script src="xd.js"></script>
+<script src="../config.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script>
+const SITE = window.BLITZ_SITE || null;                 // on the review site (config.js); absent on the local server
+const BASE = SITE ? SITE.filesBase.replace(/\/$/, '') + '/puzzles' : '/files';
+const params = new URLSearchParams(location.search);
+const PID = params.get('p');
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;'}[c]));
+
+// ---- the database: the site's calls table (site/schema-9-calls.sql), or the local server's stand-in --------
+let SB = null;
+const DB = SITE ? {
+  where: 'the review site',
+  async rows(pid) {
+    const r = await fetch(`${SITE.supabaseUrl}/rest/v1/calls?select=*&pid=eq.${encodeURIComponent(pid)}&order=id`,
+                          {headers: {apikey: SITE.supabaseAnonKey}, cache: 'no-cache'});
+    return r.ok ? r.json() : [];
+  },
+  async insert(row) {
+    SB = SB || window.supabase.createClient(SITE.supabaseUrl, SITE.supabaseAnonKey);
+    let {data: {session}} = await SB.auth.getSession();
+    if (!session) { const r = await SB.auth.signInAnonymously(); if (r.error) throw r.error; session = r.data.session; }
+    const r = await SB.from('calls').insert({...row, user_id: session.user.id}).select();
+    if (r.error) throw r.error;
+    return r.data[0];
+  },
+} : {
+  where: 'the local stand-in for the site’s database',
+  rows: pid => fetch('/api/calls?pid=' + encodeURIComponent(pid), {cache: 'no-store'}).then(r => r.json()),
+  async insert(row) {
+    const r = await fetch('/api/calls', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(row)});
+    const j = await r.json();
+    if (!r.ok) throw new Error(j.error || r.status);
+    return j;
+  },
+};
+
+// ---- reading the folder ------------------------------------------------------------------------------------
+async function get(path, kind = 'json') {
+  const r = await fetch(`${BASE}/${path}`, {cache: 'no-store'});
+  if (!r.ok) return null;
+  return kind === 'json' ? r.json() : r.text();
+}
+function valueIn(x, id) {
+  if (!x) return null;
+  if (id === 'grid') return x.grid.length ? `${x.grid[0].length}x${x.grid.length}` : '0x0';
+  const [kind, w] = [id.split(':')[0], id.slice(id.indexOf(':') + 1)];
+  if (kind === 'header') return x.headers[w] ?? null;
+  if (kind === 'clue') return x.clues[w] ? x.clues[w].text : null;
+  if (kind === 'cell') { const m = w.match(/r(\d+)c(\d+)/); const row = x.grid[+m[1] - 1]; return row && row[+m[2] - 1] !== undefined ? row[+m[2] - 1] : null; }
+  return null;
+}
+const label = id => id === 'grid' ? 'the grid’s shape' : id.startsWith('header:') ? id.slice(7)
+  : id.startsWith('clue:') ? id.slice(5).replace('^', ' ^') : id.startsWith('cell:') ? 'square ' + id.slice(5) : id;
+
+let P = null;   // the puzzle as its files record it
+async function load(pid) {
+  const [puzzle, cmp, checks, trace, callsText, tx] = await Promise.all([
+    get(`${pid}/puzzle.json`), get(`${pid}/compare.json`), get(`${pid}/checks.json`), get(`${pid}/trace.json`),
+    get(`${pid}/calls.jsonl`, 'text'), get(`${pid}/transcription.xd`, 'text')]);
+  if (!puzzle) throw new Error(`No puzzle ${pid} here.`);
+  const idx = await get('index.json');
+  const files = ((idx?.puzzles || []).find(p => p.id === pid) || {}).files || [];
+  const nums = [...new Set(files.filter(f => /^readings\/\d+\.xd$/.test(f)).map(f => +f.match(/\d+/)[0]))].sort((a, b) => a - b);
+  const readings = {}, meta = {};
+  await Promise.all(nums.map(async n => { readings[n] = parseXd(await get(`${pid}/readings/${n}.xd`, 'text')); meta[n] = await get(`${pid}/readings/${n}.json`) || {}; }));
+  const calls = (callsText || '').split('\n').filter(s => s.trim()).map(s => JSON.parse(s));
+  let site = [];
+  try { site = await DB.rows(pid); } catch (e) { site = []; }
+  const voting = puzzle.voting || cmp?.readings || nums.slice(0, 2);
+  return {pid, puzzle, cmp, checks, trace, calls, site, tx: parseXd(tx), txText: tx, readings, meta, voting,
+          dec: puzzle.decision || {}, extra: nums.filter(n => !voting.includes(n))};
+}
+
+// ---- what is recorded about one value: badges ----------------------------------------------------------------
+function facts(id) {
+  const d = P.dec, out = [];
+  const has = k => (d[k] || []).includes(id);
+  if (has('unsettled')) out.push(['differ', 'readings differ']);
+  if (has('marked_wrong')) out.push(['wrong', 'marked wrong']);
+  const dbts = (d.doubts || []).filter(x => x.value === id);
+  for (const x of dbts) out.push([x.confidence === 'guess' ? 'guess' : 'doubt', `${x.confidence === 'guess' ? 'guess' : 'doubt'} (${x.reading})`]);
+  if (has('solved_not_read')) out.push(['solved', 'solved, not read']);
+  if (has('typed')) out.push(['typed', 'typed by hand']);
+  for (const x of (d.misprints_proposed || []).filter(x => x.value === id))   // decide's record: the edition corrects it, with a note
+    out.push(['doubt', `misprint? the edition reads '${x.meant}' for '${x.printed}' (${x.by})`]);
+  const cs = P.calls.filter(c => c.value === id);
+  if (cs.some(c => c.who?.kind === 'person' && !['wrong', 'right'].includes(c.choice))) out.push(['call', 'call']);
+  else if (cs.some(c => c.who?.kind === 'model' && c.settles)) out.push(['model', 'model call']);
+  if (cs.some(c => c.who?.kind === 'person' && c.choice === 'right')) out.push(['right', 'checked right']);
+  if (cs.some(c => c.who?.kind === 'agent' || c.who?.kind === 'local test')) out.push(['agent', 'agent or test call: settles nothing']);
+  if (pendingRows().some(r => r.value === id)) out.push(['site', 'on the site, not taken in']);
+  if (id.startsWith('clue:') || id.startsWith('header:')) {
+    const t = (P.trace?.values || {})[id];
+    if (!t) out.push(['nobox', 'not traced']);
+    else if (t.tightness !== 'tight') out.push(['nobox', t.tightness === 'page' ? 'page only' : 'loose box']);
+  }
+  return out;
+}
+// rows of the database not yet in calls.jsonl: a row is known by its source and id (blitz run/calls.py)
+const SOURCE = SITE ? 'supabase:' + new URL(SITE.supabaseUrl).hostname.split('.')[0] : 'local:';
+function pendingRows() {
+  const have = new Set(P.calls.filter(c => c.site && (SITE ? c.site.source === SOURCE : String(c.site.source || '').startsWith('local:')))
+                              .map(c => c.site.id));
+  return P.site.filter(r => !have.has(r.id));
+}
+const badges = id => facts(id).map(([k, t]) => `<span class="b b-${k}">${esc(t)}</span>`).join('');
+
+// ---- page images and crops: cut by the view from the page and a recorded box (rethink.md section 3) ----------
+const IMG = {};
+function pageImage(scan, leaf) {
+  const key = `${scan}/${leaf}`;
+  if (!IMG[key]) {
+    const name = `scans/${scan}/leaf${String(leaf).padStart(4, '0')}`;
+    IMG[key] = Promise.all([get(name + '.json'), new Promise((ok, no) => { const im = new Image(); im.onload = () => ok(im); im.onerror = no; im.src = `${BASE}/${name}.jpg`; })])
+      .then(([info, im]) => ({im, info, k: im.naturalWidth / ((info && info.width) || im.naturalWidth), src: im.src}));
+  }
+  return IMG[key];
+}
+// a crop of one or more boxes (full-scan pixels), stacked; line: pad as a line of text, else a square marked red
+async function crop(scan, leaf, boxes, {line = true, width = 560, pad = 1.2, vpad = 0.7, most = 2.5} = {}) {
+  const pg = await pageImage(scan, leaf), parts = [];
+  for (const [x0, y0, x1, y1] of boxes) {
+    const h = Math.max(12, y1 - y0), [px, py] = line ? [h * 1.2, h * vpad] : [(x1 - x0) * pad, (y1 - y0) * pad];
+    const r = [Math.max(0, x0 - px), Math.max(0, y0 - py), Math.min(pg.info?.width || 1e9, x1 + px), Math.min(pg.info?.height || 1e9, y1 + py)];
+    parts.push({r, b: [x0, y0, x1, y1]});
+  }
+  const wMax = Math.max(...parts.map(p => p.r[2] - p.r[0]));
+  const s = Math.min(width / wMax, most);
+  const c = document.createElement('canvas');
+  c.className = 'crop';
+  c.width = Math.round(wMax * s);
+  c.height = Math.round(parts.reduce((a, p) => a + (p.r[3] - p.r[1]) * s + 6, -6));
+  const g = c.getContext('2d');
+  g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height);
+  let y = 0;
+  for (const p of parts) {
+    const [sx, sy, sw, sh] = [p.r[0] * pg.k, p.r[1] * pg.k, (p.r[2] - p.r[0]) * pg.k, (p.r[3] - p.r[1]) * pg.k];
+    g.drawImage(pg.im, sx, sy, sw, sh, 0, y, sw / pg.k * s, sh / pg.k * s);
+    if (!line) { g.strokeStyle = '#dc2828'; g.lineWidth = 2; g.strokeRect((p.b[0] - p.r[0]) * s, y + (p.b[1] - p.r[1]) * s, (p.b[2] - p.b[0]) * s, (p.b[3] - p.b[1]) * s); }
+    y += (p.r[3] - p.r[1]) * s + 6;
+  }
+  return c;
+}
+// where a value is on the page, as trace.json recorded it: {tightness, boxes: [{scan, leaf, box}], ocr, pages, line, from}
+function where(id) {
+  const tr = P.trace || {};
+  if (id.startsWith('cell:')) {
+    const rc = id.slice(5), out = [];
+    for (const g of ['grid', 'solution']) {
+      const sq = (tr.squares || {})[g];
+      if (sq && sq.cells && sq.cells[rc]) out.push({g, tightness: sq.tightness, box: sq.cells[rc], scan: sq.page.scan, leaf: sq.page.leaf, from: sq.from});
+    }
+    return {cells: out};
+  }
+  const v = (tr.values || {})[id];
+  if (!v) return null;
+  return {tightness: v.tightness, boxes: (v.boxes || []).filter(b => b.box).map(b => ({scan: b.scan, leaf: b.leaf, box: b.box})),
+          pages: v.pages || (v.boxes || []).map(b => ({scan: b.scan, leaf: b.leaf})), ocr: v.ocr, score: v.score};
+}
+function puzzleBox(role) {
+  const pg = (P.puzzle.pages || []).find(p => p.role === role);
+  return pg ? {scan: pg.scan, leaf: pg.leaf, box: pg.area} : null;
+}
+
+// ---- the list of puzzles ----------------------------------------------------------------------------------
+async function showIndex() {
+  const idx = await get('index.json');
+  document.title = 'Puzzles: Every Puzzle Project';
+  const rows = idx?.puzzles || [];
+  $('#main').innerHTML = `<h1>Puzzles</h1>
+    <p class="muted">Each puzzle as its folder records it: its state and why. Open one to see every value and make calls.
+    Calls go to ${esc(DB.where)}.</p>
+    <div class="idx">${rows.map(p => `<a class="p card" href="?p=${encodeURIComponent(p.id)}">
+      <canvas class="thumb" data-pid="${esc(p.id)}" width="120" height="120"></canvas>
+      <div><div><b>${esc(p.title || p.id)}</b> <span class="pill st-${esc(p.state)}">${esc(p.state)}${p.grade ? ' · ' + esc(p.grade) : ''}</span></div>
+      <div class="muted small mono">${esc(p.id)}</div>
+      ${[...p.held.map(x => 'held: ' + x), ...p.waits].length ? `<ul class="why small">${[...p.held.map(x => 'held: ' + x), ...p.waits].slice(0, 4).map(w => `<li>${esc(w)}</li>`).join('')}</ul>`
+        : '<div class="small muted">passes every rule: ships</div>'}</div></a>`).join('')}</div>`;
+  for (const p of rows) {
+    const g = p.pages.find(x => x.role === 'grid');
+    if (!g) continue;
+    pageImage(g.scan, g.leaf).then(pg => {
+      const c = document.querySelector(`canvas[data-pid="${CSS.escape(p.id)}"]`), x = c.getContext('2d');
+      const [x0, y0, x1, y1] = g.area || [0, 0, pg.info.width, pg.info.height];
+      const s = Math.min(120 / (x1 - x0), 120 / (y1 - y0));
+      x.fillStyle = '#fff'; x.fillRect(0, 0, 120, 120);
+      x.drawImage(pg.im, x0 * pg.k, y0 * pg.k, (x1 - x0) * pg.k, (y1 - y0) * pg.k, (120 - (x1 - x0) * s) / 2, (120 - (y1 - y0) * s) / 2, (x1 - x0) * s, (y1 - y0) * s);
+    }).catch(() => {});
+  }
+}
+
+// ---- the puzzle page ---------------------------------------------------------------------------------------
+let CHECK = params.get('check') === '1', OPEN = params.get('v');
+function numbering() {   // the printed numbers as decide recorded them (decision.numbers); none drawn when not recorded
+  const out = {};
+  for (const [rc, n] of Object.entries(P.dec.numbers || {})) { const m = rc.match(/r(\d+)c(\d+)/); out[`${m[1] - 1},${m[2] - 1}`] = n; }
+  return out;
+}
+function gridHtml(grid) {
+  const nums = numbering(), mk = {differ: 'var(--red)', wrong: 'var(--red)', guess: 'var(--amber)', doubt: 'var(--amber)',
+    solved: 'var(--blue)', typed: 'var(--violet)', call: 'var(--green)', model: 'var(--green)', site: '#d4a400'};
+  return `<div class="gwrap"><table class="g" role="grid">${grid.map((row, r) => `<tr>${[...row].map((ch, c) => {
+    const id = `cell:r${r + 1}c${c + 1}`, f = facts(id).filter(x => x[0] !== 'nobox');
+    const blk = ch === '#';
+    return `<td class="c${blk ? ' blk' : ''}${f.length ? ' mark' : ''}${OPEN === id ? ' on' : ''}" tabindex="0" data-v="${id}" title="${esc(label(id))}${f.length ? ': ' + esc(f.map(x => x[1]).join(', ')) : ''}"
+      ${f.length ? `style="--mk:${mk[f[0][0]]}"` : ''}>${nums[`${r},${c}`] ? `<small>${nums[`${r},${c}`]}</small>` : ''}${blk ? '' : esc(ch === '.' ? '' : ch)}</td>`;
+  }).join('')}</tr>`).join('')}</table></div>`;
+}
+function valueIds() {   // the transcription's values, then any value only a reading or a call names
+  const t = P.tx, ids = ['grid'];
+  for (const h of Object.keys(t.headers)) ids.push('header:' + h);
+  for (const k of t.order) ids.push('clue:' + k);
+  const more = [...(P.cmp?.differ || []).map(d => d.id), ...P.calls.map(c => c.value), ...P.site.map(r => r.value)];
+  for (const id of more) if (!ids.includes(id) && !id.startsWith('cell:')) ids.push(id);
+  return ids;
+}
+// where the trace put a value, for the rows of a pair: its leaf and tightness, or "not traced" (trace.json only)
+function traceTag(id) {
+  const w = where(id);
+  if (!w) return `<span class="tight t-none tr">not traced</span>`;
+  const leaves = [...new Set((w.boxes.length ? w.boxes : w.pages || []).map(b => b.leaf))];
+  return `<span class="tight t-${esc(w.tightness)} tr">${leaves.length ? `leaf ${leaves.join(', ')} · ` : ''}${esc(w.tightness)}${w.boxes.length ? '' : ', no box'}</span>`;
+}
+function row(id, pair) {
+  const v = valueIn(P.tx, id), c = id.startsWith('clue:') ? P.tx.clues[id.slice(5)] : null, alt = c && c.set;
+  const k = alt && pair ? '↳ ' + c.set : label(id).replace(/^.*\^/, '^');
+  return `<div class="v${alt && pair ? ' alt' : ''}${OPEN === id ? ' on' : ''}" tabindex="0" data-v="${esc(id)}" id="v-${esc(id)}"><span class="k">${esc(k)}</span>
+    <span class="t">${v === null ? '<span class="muted">(not in the transcription)</span>' : esc(v)}${c?.answer ? `<span class="ans">${esc(c.answer)}</span>` : ''}${badges(id)}${pair ? traceTag(id) : ''}</span>
+    ${CHECK ? `<div class="crop" data-crop="${esc(id)}"><span class="small muted">…</span></div>
+      <div class="wr"><button data-right="${esc(id)}" title="Checked against the scan: right (an audit mark; it changes nothing)">Right</button> <button data-wrong="${esc(id)}">Wrong</button><span class="wrbox" hidden><input type="text" placeholder="What is wrong (optional)" aria-label="What is wrong"> <button data-wrong-rec="${esc(id)}">Record wrong</button></span></div>` : ''}</div>`;
+}
+function draw() {
+  const p = P.puzzle, d = P.dec, t = P.tx;
+  document.title = `${t.headers.Title || P.pid}: the puzzle`;
+  const ids = valueIds();
+  const heads = ids.filter(i => i.startsWith('header:'));
+  const clueIds = ids.filter(i => i.startsWith('clue:'));
+  // An alternate set (xd's "A1 ^Easier: ..." lines) goes on the row of the clue with the same number, so the
+  // pairing the transcription records shows at a glance; one with no such clue stays unpaired, as a doubt.
+  // Nothing is matched by text: the number in the transcription is the pairing. Whether each set has a clue
+  // for every slot, and whether every set the pages name is there, are checks (checks.json labels-match^<set>,
+  // sets-named): the page shows what they recorded.
+  const prim = new Set(clueIds.filter(id => !id.includes('^'))), alts = {}, orphans = [];
+  for (const id of clueIds) if (id.includes('^')) { const base = id.slice(0, id.indexOf('^')); if (prim.has(base)) (alts[base] ||= []).push(id); else orphans.push(id); }
+  const sets = [...new Set(clueIds.filter(id => id.includes('^')).map(id => id.slice(id.indexOf('^') + 1)))];
+  const setChecks = ((P.checks || {}).checks || []).filter(c => c.code.startsWith('labels-match^') || c.code === 'sets-named');
+  const pairDoubts = [
+    ...(orphans.length ? [`${orphans.length} clue${orphans.length === 1 ? '' : 's'} of another set with no matching numbered clue (shown below, unpaired): ${orphans.slice(0, 12).map(id => `<a href="#" data-open="${esc(id)}">${esc(label(id))}</a>`).join(', ')}`] : []),
+    ...setChecks.filter(c => c.ok === false).map(c => `check ${esc(c.code)} failed: ${esc(c.says)}`)];
+  const groups = [];
+  for (const id of clueIds.filter(id => !id.includes('^') || orphans.includes(id))) {
+    const c = t.clues[id.slice(5)] || (() => { const m = id.slice(5).match(/^([AD])\d+(?:\^(.+))?$/); return {dir: m[1], set: m[2] || ''}; })();
+    const g = `${c.set ? c.set + ' ' : ''}${c.dir === 'A' ? 'Across' : 'Down'}`;
+    (groups.find(x => x[0] === g) || groups[groups.push([g, []]) - 1])[1].push(id);
+  }
+  const why = [...(d.held || []).map(x => 'held: ' + x), ...(d.waits || [])];
+  const ch = P.checks || {};
+  const pending = pendingRows();
+  $('#main').innerHTML = `
+    <div class="top"><a href="?">All puzzles</a><span class="mono">${esc(P.pid)}</span><span>${esc(p.publication)} · ${esc(p.issue)}</span>
+      <span>${(p.pages || []).map(g => `${esc(g.role)}: leaf ${g.leaf}`).join(' · ')}</span></div>
+    <h1>${esc(t.headers.Title || P.pid)}</h1>
+    <div class="bar"><span class="pill st-${esc(p.state)}">${esc(p.state)}</span>
+      <span>${d.decision === 'ship' ? `passes every rule: ships as <b>${esc(d.grade)}</b>` : d.decision === 'wait' ? `waits for a person on ${why.length} thing${why.length === 1 ? '' : 's'}` : d.decision === 'hold' ? 'held' : 'not decided yet'}</span>
+      <span class="muted small">decide ${esc(d.version || '')} · checks ${ch.passed ?? '?'} passed, ${ch.failed ?? '?'} failed${ch.skipped ? `, ${ch.skipped} skipped` : ''} · ${(P.cmp?.counts?.agreed ?? '?')} of ${(P.cmp?.counts?.values ?? '?')} values agreed</span>
+      <span style="flex:1"></span>
+      <button id="mode" aria-pressed="${CHECK}">Check mode</button></div>
+    ${shippedLine(p)}
+    ${why.length ? `<ul class="why">${why.map(w => `<li>${esc(w)}</li>`).join('')}</ul>` : ''}
+    ${(d.waits_on || []).length ? `<p class="small">Open the call on: ${d.waits_on.slice(0, 24).map(x => `<a href="#" data-open="${esc(x.value)}">${esc(label(x.value))}</a> <span class="muted">(${esc(x.why)})</span>`).join(', ')}</p>` : ''}
+    ${pending.length ? `<p class="note">${pending.length} call${pending.length === 1 ? '' : 's'} recorded on ${esc(DB.where)} and not yet taken into calls.jsonl: ${pending.map(r => `<a href="#" data-open="${esc(r.value)}">${esc(label(r.value))}</a> (${esc(r.choice)}, ${esc(r.who || 'a helper')})`).join(', ')}. The puzzle is remade when they are taken in.</p>` : ''}
+    <p class="legend small muted">${['differ readings differ', 'guess a reader guessed', 'doubt a reader doubted', 'solved solved, not read', 'typed typed by hand', 'call a call', 'site on the site, not taken in', 'nobox no tight box']
+      .map(x => { const [k, ...r] = x.split(' '); return `<span class="b b-${k}">${r.join(' ')}</span>`; }).join(' ')} · click any value to open its call</p>
+    ${CHECK ? `<div class="card"><h2 style="margin-top:0">The grid against the printed solution</h2>
+      <p class="small muted">Look for any square that differs. Click a square to open its call; “Wrong” there records it.</p>
+      <div class="cols" style="margin-top:6px"><div>${gridHtml(t.grid)}</div><div id="solcrop" class="small muted">…</div></div></div>` : ''}
+    ${P.txText ? '' : pagesCard(p)}
+    <div class="cols">
+      <div class="card"><h2 style="margin-top:0">Headers</h2><div class="vals">${heads.map(row).join('')}</div>
+        ${(p.shipped?.headers || []).length ? `<h2>Headers the ship added</h2><p class="small muted">In the shipped xd, not in the transcription: each with where it came from.</p><ul class="small calls">${p.shipped.headers.map(h => `<li><b>${esc(h.header)}</b>: ${/^https?:/.test(h.value) ? `<a href="${esc(h.value)}" target="_blank" rel="noopener">${esc(h.value)}</a>` : esc(h.value)} <span class="muted">(${esc(h.from)})</span></li>`).join('')}</ul>` : ''}
+        ${CHECK ? '' : `<h2>Grid <span class="small muted">${esc(t.grid.length ? t.grid[0].length + 'x' + t.grid.length : '')}</span>${badges('grid')}</h2>${gridHtml(t.grid)}`}
+        ${t.notes.length ? `<h2>Notes in the transcription</h2><ul class="small">${t.notes.map(n => `<li>${esc(n)}</li>`).join('')}</ul>` : ''}
+        <h2>How it got here</h2><ul class="small calls">${(p.log || []).slice(-10).map(logLine).join('')}</ul>
+        ${(p.log || []).length > 10 ? `<details class="small"><summary>The whole log (${p.log.length} lines)</summary><ul class="calls">${p.log.slice(0, -10).map(logLine).join('')}</ul></details>` : ''}</div>
+      <div class="card"><h2 style="margin-top:0">Clues</h2>
+        ${sets.length ? `<p class="small muted">Each ${sets.map(st => '^' + esc(st)).join(', ')} clue sits under the clue with its number, as the transcription pairs them; each shows the leaf the trace found it on.</p>` : ''}
+        ${setChecks.filter(c => c.ok !== false).map(c => `<p class="small muted">check ${esc(c.code)} ${c.ok ? 'passed' : 'skipped'}: ${esc(c.says)}</p>`).join('')}
+        ${pairDoubts.length ? `<ul class="why">${pairDoubts.map(w => `<li><span class="b b-doubt">doubt</span> ${w}</li>`).join('')}</ul>` : ''}
+        ${groups.map(([g, ids]) => `<div class="set">${esc(g)}</div><div class="vals">${ids.map(id => alts[id] ? `<div class="pair">${row(id, true)}${alts[id].map(a => row(a, true)).join('')}</div>` : row(id)).join('')}</div>`).join('')}</div>
+    </div>`;
+  bind();
+  if (!P.txText) drawPages(p);
+  if (CHECK) lazyCrops();
+}
+// A puzzle not read yet has no transcription to show, so the page shows its located pages as their scans
+// (CLAUDE.md: with no straightened image, show the scanned page): each with its role, the box the milestone
+// recorded for it outlined in red, and which milestone recorded it. Nothing is located here.
+const ROLE = {grid: 'grid', clues: 'clues', continuation: 'clues continued', solution: 'solution'};
+function pagesCard(p) {
+  const pages = p.pages || [];
+  return `<div class="card"><h2 style="margin-top:0">Not read yet: the pages as located</h2>
+    <p class="small muted">No transcription yet, so no values to check. These are the ${pages.length} page${pages.length === 1 ? '' : 's'} the puzzle was located on, each with the area its milestone recorded outlined in red; click a page for the full scan.</p>
+    <div class="pages">${pages.map((g, i) => `<figure class="pg"><figcaption><b>${esc(ROLE[g.role] || g.role)}${g.set ? ': ' + esc(g.set) : ''}</b> · leaf ${esc(g.leaf)}${g.folio ? ` (page ${esc(g.folio)})` : ''} <span class="mono small muted">${esc(g.scan)}</span>
+      <div class="small muted">${esc(g.area_from || 'no area recorded')}${g.how ? ' · ' + esc(g.how) : ''}</div></figcaption>
+      <a href="${esc(`${BASE}/scans/${g.scan}/leaf${String(g.leaf).padStart(4, '0')}.jpg`)}" target="_blank" rel="noopener" data-pg="${i}"><span class="small muted">…</span></a></figure>`).join('')}</div></div>`;
+}
+function drawPages(p) {
+  (p.pages || []).forEach((g, i) => {
+    const a = document.querySelector(`[data-pg="${i}"]`);
+    if (!a) return;
+    pageImage(g.scan, g.leaf).then(pg => {
+      const W = (pg.info && pg.info.width) || pg.im.naturalWidth / pg.k, H = (pg.info && pg.info.height) || pg.im.naturalHeight / pg.k;
+      const s = 440 / W, c = document.createElement('canvas');
+      c.className = 'crop'; c.width = 440; c.height = Math.round(H * s);
+      const x = c.getContext('2d'); x.drawImage(pg.im, 0, 0, c.width, c.height);
+      if (g.area) { x.strokeStyle = '#dc2828'; x.lineWidth = 3; x.strokeRect(g.area[0] * s, g.area[1] * s, (g.area[2] - g.area[0]) * s, (g.area[3] - g.area[1]) * s); }
+      a.innerHTML = ''; a.appendChild(c);
+    }).catch(() => { a.textContent = 'the page image is not here'; });
+  });
+}
+// what the ship recorded in puzzle.json (blitz puzzle ship): the xdid, the batch, the edition and its manifest row
+function shippedLine(p) {
+  const s = p.shipped;
+  if (!s) return '';
+  const e = s.edition || {}, m = s.manifest || {};
+  const now = p.state === 'shipped' ? 'Shipped' : 'Shipped before; a call since has it waiting, and the shipped xd and edition stand until it ships again';
+  return `<p class="small"><b>${now}</b> as <span class="mono">${esc(s.xdid)}</span> (${esc(s.xdid_from || '')}) on ${esc((s.at || '').slice(0, 10))}, batch ${esc(s.batch)}, grade ${esc(s.grade || '')} ·
+    the edition: ${esc(e.status || 'not made')}${(e.held || []).length ? ` (held: ${esc(e.held.join(', '))})` : ''} · manifest: ${esc(m.status || '')}${m.why ? ` <span class="muted">(${esc(m.why)})</span>` : ''}
+    ${(p.ships || []).length ? ` · shipped ${p.ships.length + 1} times` : ''} <span class="muted">· ${esc(Object.entries(s.tools || {}).map(([k, v]) => String(v).startsWith(k) ? v : `${k} ${v}`).join(', '))}</span></p>`;
+}
+const logLine = l => `<li><span class="muted">${esc(l.at)} ${esc(l.step)}</span> ${esc(l.says)}</li>`;
+function bind() {
+  document.querySelectorAll('[data-v]').forEach(e => {
+    e.addEventListener('click', ev => { if (ev.target.closest('button, input')) return; openCall(e.dataset.v); });
+    e.addEventListener('keydown', ev => { if (ev.key === 'Enter' && !ev.target.closest('button, input')) openCall(e.dataset.v); });
+  });
+  document.querySelectorAll('[data-open]').forEach(e => e.addEventListener('click', ev => { ev.preventDefault(); openCall(e.dataset.open); }));
+  $('#mode').addEventListener('click', () => { CHECK = !CHECK; setUrl(); draw(); });
+  document.querySelectorAll('[data-wrong]').forEach(b => b.addEventListener('click', () => {
+    const box = b.nextElementSibling; box.hidden = !box.hidden; if (!box.hidden) box.querySelector('input').focus(); }));
+  document.querySelectorAll('[data-right]').forEach(b => b.addEventListener('click', async () => {
+    b.disabled = true;
+    try { await record(b.dataset.right, {choice: 'right', via: 'check'}); b.textContent = 'Recorded right'; } catch (e) { b.textContent = 'Not recorded: ' + e.message; b.disabled = false; }
+  }));
+  document.querySelectorAll('[data-wrong-rec]').forEach(b => b.addEventListener('click', async () => {
+    const id = b.dataset.wrongRec, note = b.previousElementSibling.value.trim();
+    b.disabled = true;
+    try { await record(id, {choice: 'wrong', note, via: 'check'}); b.textContent = 'Recorded'; } catch (e) { b.textContent = 'Not recorded: ' + e.message; b.disabled = false; }
+  }));
+}
+async function lazyCrops() {
+  const sq = (P.trace?.squares || {}).solution;
+  const sol = $('#solcrop');
+  if (sol) {
+    if (sq && sq.cells && Object.keys(sq.cells).length) {
+      const bs = Object.values(sq.cells), bb = [Math.min(...bs.map(b => b[0])), Math.min(...bs.map(b => b[1])), Math.max(...bs.map(b => b[2])), Math.max(...bs.map(b => b[3]))];
+      crop(sq.page.scan, sq.page.leaf, [bb], {line: false, width: 460, pad: 0.03}).then(c => { sol.innerHTML = `<span class="tight t-${esc(sq.tightness)}">${esc(sq.tightness)}</span> <span class="small muted">the solution grid, leaf ${sq.page.leaf}: ${esc(sq.from || '')}</span>`; sol.appendChild(c); })
+        .catch(() => { sol.textContent = 'the page image is not here'; });
+    } else {
+      const pb = puzzleBox('solution');
+      sol.innerHTML = pb ? `not traced: the solution page is leaf ${pb.leaf}` : 'no solution page located';
+    }
+  }
+  const io = new IntersectionObserver(es => es.forEach(async e => {
+    if (!e.isIntersecting) return;
+    io.unobserve(e.target);
+    const id = e.target.dataset.crop, w = where(id);
+    e.target.innerHTML = '';
+    if (!w || !w.boxes || !w.boxes.length) { e.target.innerHTML = `<span class="tight t-page">${w ? 'page only' : 'not traced'}</span> <span class="small muted">open the call to see the page</span>`; return; }
+    try {
+      const c = await crop(w.boxes[0].scan, w.boxes[0].leaf, w.boxes.map(b => b.box), {width: 420, vpad: 0.15, most: 1});
+      e.target.innerHTML = `<span class="tight t-${esc(w.tightness)}">${esc(w.tightness)}</span>`;
+      e.target.appendChild(c);
+    } catch (x) { e.target.textContent = 'the page image is not here'; }
+  }), {rootMargin: '400px'});
+  document.querySelectorAll('[data-crop]').forEach(e => io.observe(e));
+}
+
+// ---- the call ----------------------------------------------------------------------------------------------
+function setUrl() {
+  const q = new URLSearchParams();
+  if (PID) q.set('p', PID);
+  if (CHECK) q.set('check', '1');
+  if (OPEN) q.set('v', OPEN);
+  history.replaceState(null, '', '?' + q.toString());
+}
+function name() { return localStorage.getItem('blitz-name') || ''; }
+async function record(id, call) {
+  const [a, b] = P.voting;
+  const w = where(id);
+  const tightness = id.startsWith('cell:') ? ((w.cells || []).find(c => c.g === 'solution')?.tightness || 'not traced') : (w ? w.tightness : 'not traced');
+  const row = {pid: P.pid, value: id, choice: call.choice, reading: call.reading ?? null, typed: call.typed || null,
+               correction: call.correction || null, note: (call.note || '').slice(0, 500), who: name().slice(0, 40), via: call.via || 'call',
+               shown: {value: valueIn(P.tx, id), chosen: call.reading != null ? valueIn(P.readings[call.reading], id) : null, tightness,
+                       transcription: P.dec.transcription || null}};
+  const r = await DB.insert(row);
+  P.site = await DB.rows(P.pid).catch(() => P.site.concat([r]));
+  draw();
+  return r;
+}
+async function openCall(id) {
+  OPEN = id; setUrl();
+  document.querySelectorAll('.v.on, td.c.on').forEach(e => e.classList.remove('on'));
+  document.querySelectorAll(`[data-v="${CSS.escape(id)}"]`).forEach(e => e.classList.add('on'));
+  const el = $('#call'), [a, b] = P.voting, d = (P.cmp?.differ || []).find(x => x.id === id);
+  const va = valueIn(P.readings[a], id), vb = valueIn(P.readings[b], id), cur = valueIn(P.tx, id);
+  const w = where(id), dbts = (P.dec.doubts || []).filter(x => x.value === id);
+  const calls = P.calls.filter(c => c.value === id);
+  const pend = pendingRows().filter(r => r.value === id);
+  const same = va === vb;
+  const model = n => (P.meta[n] || {}).model || '';
+  const isCell = id.startsWith('cell:'), isGrid = id === 'grid';
+  const tl = isCell ? ((w?.cells || []).find(c => c.g === 'solution') || {}).tightness : w?.tightness;
+  el.innerHTML = `<div class="callhead"><div><div class="small muted">the call on</div><h2>${esc(label(id))} <span class="small muted mono">${esc(id)}</span></h2></div>
+      <div class="bar"><button id="nextwait" title="the next value the puzzle waits on">Next waiting</button><button id="close" aria-label="Close">Close</button></div></div>
+    <div class="big">${cur === null ? '<span class="muted">(not in the transcription)</span>' : esc(cur)}</div>
+    <div>${badges(id)}</div>
+    <table class="rd">
+      <tr><th>Reading A <span class="muted small">(${a}${model(a) ? ', ' + esc(model(a)) : ''})</span></th><td>${va === null ? '<span class="muted">not written</span>' : esc(va)}</td></tr>
+      <tr><th>Reading B <span class="muted small">(${b}${model(b) ? ', ' + esc(model(b)) : ''})</span></th><td>${vb === null ? '<span class="muted">not written</span>' : esc(vb)} ${same ? '<span class="small muted">(the same)</span>' : '<span class="b b-differ">differs</span>'}</td></tr>
+      ${P.extra.map(n => `<tr><th>Extra ${n} <span class="muted small">(${esc(model(n))}, no vote)</span></th><td>${esc(valueIn(P.readings[n], id) ?? '(not written)')}</td></tr>`).join('')}
+      ${d?.settled ? `<tr><th>compare.json</th><td>${d.settled.value !== undefined ? `settled by the ${esc(d.settled.by)}: reading ${esc(d.settled.reading)}` : 'waits: ' + esc(d.settled.waits)}${d.route ? ` <span class="small muted">(${esc(d.route.why || '')})</span>` : ''}</td></tr>` : d?.route ? `<tr><th>compare.json</th><td>sent to ${esc(d.route.to)}: ${esc(d.route.why || '')}</td></tr>` : ''}
+    </table>
+    ${dbts.length ? `<h2>The readers’ doubts</h2><table class="rd">${dbts.map(x => `<tr><th>reading ${x.reading}: ${esc(x.confidence)}, by ${esc(x.how)}</th><td>wrote “${esc(x.wrote)}”${x.alternative ? `; or “${esc(x.alternative)}”` : ''}<br><span class="muted">${esc(x.why)}</span></td></tr>`).join('')}</table>` : ''}
+    <h2>On the page</h2>
+    <div id="cropbox"></div>
+    ${!isCell && w ? `<p class="small"><b>The OCR there:</b> ${w.ocr ? `“${esc(w.ocr)}”` : '<span class="muted">nothing recorded</span>'} <span class="muted">(trace ${esc((P.trace?.version || '').split(' ')[0])}${w.score != null ? ', score ' + w.score : ''})</span></p>` : ''}
+    <div class="bar small" style="margin:.4rem 0"><span class="muted" id="pvwhere"></span><span style="flex:1"></span><button id="zout" aria-label="Zoom out">−</button><button id="zin" aria-label="Zoom in">+</button><button id="zfit">Fit</button></div>
+    <div class="pv" id="pv"><span class="small muted" style="padding:8px;display:block;color:#fff">loading the page…</span></div>
+    ${calls.length || pend.length ? `<h2>Calls on this value</h2><ul class="calls">${calls.map(c => `<li><b>${esc(c.choice)}</b>${c.picked_reading != null ? ' ' + c.picked_reading : ''}${c.chosen != null ? ` “${esc(c.chosen)}”` : ''}${c.correction ? `, correction “${esc(c.correction)}”` : ''}
+        by ${esc(c.who?.kind === 'model' ? 'the model ' + (c.who.model || '') : (c.who?.name || 'a person') + (c.who?.kind && c.who.kind !== 'person' ? ` (${c.who.kind})` : ''))}, ${esc(c.at)}${c.settles ? '' : ` <span class="b b-wrong">${esc(c.waits || 'settles nothing')}</span>`}${c.why ? `<br><span class="muted">${esc(c.why)}</span>` : ''}</li>`).join('')}
+      ${pend.map(r => `<li><span class="b b-site">on the site</span> <b>${esc(r.choice)}</b>${r.reading != null ? ' ' + r.reading : ''}${r.typed ? ` “${esc(r.typed)}”` : ''}${r.correction ? `, correction “${esc(r.correction)}”` : ''} by ${esc(r.who || 'a helper')}, ${esc(r.at)}: not yet taken into calls.jsonl${r.note ? `<br><span class="muted">${esc(r.note)}</span>` : ''}</li>`).join('')}</ul>` : ''}
+    <h2>Make the call</h2>
+    <div class="acts">
+      <div class="row"><label for="who">Your name</label><input type="text" id="who" value="${esc(name())}" placeholder="shown with your call" style="min-width:12em;flex:0"></div>
+      <div class="row">${same ? `<button data-pick="${a}">Both readings: “${esc(va ?? 'not written')}”</button>`
+        : `<button data-pick="${a}">Reading A: “${esc(va ?? 'not written')}”</button><button data-pick="${b}">Reading B: “${esc(vb ?? 'not written')}”</button>`}</div>
+      ${isGrid ? '' : `<div class="row"><button id="typedbtn">Typed…</button><button id="cannot"${isCell ? ' title="the square becomes ? and the puzzle keeps waiting on it (squares-known)"' : ''}>Cannot tell${isCell ? ' (stays ?, keeps waiting)' : ''}</button><button id="misbtn">Misprint…</button><button id="wrongbtn">Wrong…</button></div>
+      <div class="row" id="typedrow" hidden><label>What the page says</label><input type="text" id="typed" value="${esc(cur ?? '')}"><button id="typedrec">Record as typed by hand</button></div>
+      <div class="row" id="misrow" hidden><label>As printed</label><input type="text" id="misprinted" value="${esc(cur ?? '')}" title="the value as printed: kept in the transcription"><label>Proposed correction</label><input type="text" id="miscorr" placeholder="what was meant"><button id="misrec">Record misprint</button></div>`}
+      <div class="row" id="wrongrow" ${isGrid ? '' : 'hidden'}><label>What is wrong</label><input type="text" id="wrongnote" placeholder="optional"><button id="wrongrec">Record wrong</button></div>
+      <div class="row"><label for="note">Note</label><input type="text" id="note" placeholder="why (optional)"></div>
+      <div class="msg" id="msg"></div>
+      <p class="small muted">A call is recorded on ${esc(DB.where)} with your name and the time. It reaches the puzzle’s calls.jsonl when it is taken in (blitz puzzle take-calls), and the puzzle is then remade from it. A later call on the same value takes its place.</p>
+    </div>`;
+  el.classList.add('open');
+  // the crop at the recorded box, with its tightness named
+  const cb = $('#cropbox');
+  if (isCell) {
+    for (const c of (w?.cells || [])) {
+      const div = document.createElement('div');
+      div.innerHTML = `<span class="tight t-${esc(c.tightness)}">${esc(c.tightness)}</span> <span class="small muted">the ${c.g === 'grid' ? 'puzzle grid' : 'printed solution'}, leaf ${c.leaf}</span>`;
+      cb.appendChild(div);
+      crop(c.scan, c.leaf, [c.box], {line: false, width: 240}).then(x => div.appendChild(x)).catch(() => div.append(' (the page image is not here)'));
+    }
+    if (!(w?.cells || []).length) cb.innerHTML = '<span class="tight t-none">not traced</span> <span class="small muted">the squares have no recorded boxes: see the page</span>';
+  } else if (isGrid) {
+    cb.innerHTML = '<span class="small muted">the grid’s shape: see the puzzle grid on the page below</span>';
+  } else if (w && w.boxes.length) {
+    cb.innerHTML = `<span class="tight t-${esc(w.tightness)}">${esc(w.tightness)}</span> <span class="small muted">cut from leaf ${w.boxes[0].leaf} at the box trace.json recorded</span>`;
+    crop(w.boxes[0].scan, w.boxes[0].leaf, w.boxes.map(x => x.box)).then(x => cb.appendChild(x)).catch(() => cb.append(' (the page image is not here)'));
+  } else {
+    cb.innerHTML = `<span class="tight t-${w ? 'page' : 'none'}">${w ? 'page only' : 'not traced'}</span> <span class="small muted">${w ? 'trace found no box: the value is somewhere on the page below' : 'trace.json has no entry for this value'}</span>`;
+  }
+  // the zoomable page
+  const target = isCell ? ((w?.cells || []).find(c => c.g === 'solution') || (w?.cells || [])[0]) && (() => { const c = (w.cells.find(c => c.g === 'solution') || w.cells[0]); return {scan: c.scan, leaf: c.leaf, boxes: [c.box]}; })()
+    : w && w.boxes.length ? {scan: w.boxes[0].scan, leaf: w.boxes[0].leaf, boxes: w.boxes.filter(x => x.leaf === w.boxes[0].leaf).map(x => x.box)}
+    : (() => { const pg = (w?.pages || [])[0] || puzzleBox(isGrid ? 'grid' : id.startsWith('header:') ? 'grid' : 'clues') || puzzleBox('grid'); return pg ? {scan: pg.scan, leaf: pg.leaf, boxes: [], area: (P.puzzle.pages || []).find(x => x.scan === pg.scan && x.leaf === pg.leaf)?.area} : null; })();
+  pageView(target);
+  // the buttons
+  const go = async (call, btn) => {
+    localStorage.setItem('blitz-name', $('#who').value.trim());
+    const m = $('#msg');
+    m.className = 'msg'; m.textContent = 'Recording…';
+    try {
+      const r = await record(id, {note: $('#note').value.trim(), ...call});
+      await openCall(id);
+      $('#msg').className = 'msg ok';
+      $('#msg').textContent = `Recorded on ${DB.where} (row ${r.id}): ${call.choice}. Waiting to be taken into calls.jsonl.`;
+    } catch (e) { m.className = 'msg bad'; m.textContent = 'Not recorded: ' + (e.message || e); }
+  };
+  el.querySelectorAll('[data-pick]').forEach(bt => bt.addEventListener('click', () => go({choice: 'reading', reading: +bt.dataset.pick})));
+  const show = r => { for (const x of ['typedrow', 'misrow', 'wrongrow']) { const e = $('#' + x); if (e) e.hidden = x !== r || !e.hidden; } };
+  $('#typedbtn')?.addEventListener('click', () => { show('typedrow'); $('#typed').focus(); });
+  $('#misbtn')?.addEventListener('click', () => { show('misrow'); $('#miscorr').focus(); });
+  $('#wrongbtn')?.addEventListener('click', () => { show('wrongrow'); $('#wrongnote').focus(); });
+  $('#cannot')?.addEventListener('click', () => go({choice: 'cannot tell'}));
+  $('#typedrec')?.addEventListener('click', () => { const v = $('#typed').value.trim(); if (!v) return; go({choice: 'typed', typed: v}); });
+  $('#misrec')?.addEventListener('click', () => {
+    const pr = $('#misprinted').value.trim(), co = $('#miscorr').value.trim();
+    if (!pr || !co) { $('#msg').className = 'msg bad'; $('#msg').textContent = 'A misprint needs the value as printed and a proposed correction.'; return; }
+    const r = pr === va ? a : pr === vb ? b : null;   // as printed is a reading's value, or typed
+    go(r != null ? {choice: 'misprint', reading: r, correction: co} : {choice: 'misprint', typed: pr, correction: co});
+  });
+  $('#wrongrec').addEventListener('click', () => go({choice: 'wrong', note: [$('#wrongnote').value.trim(), $('#note').value.trim()].filter(Boolean).join('; ')}));
+  $('#close').addEventListener('click', closeCall);
+  $('#nextwait').addEventListener('click', () => {
+    const ids = waitingIds(); const i = ids.indexOf(id);
+    if (ids.length) openCall(ids[(i + 1) % ids.length]);
+  });
+}
+function waitingIds() {   // the values decide recorded the puzzle waits on (decision.waits_on)
+  return [...new Set((P.dec.waits_on || []).map(x => x.value))];
+}
+function closeCall() {
+  $('#call').classList.remove('open'); OPEN = null; setUrl();
+  document.querySelectorAll('.v.on, td.c.on').forEach(e => e.classList.remove('on'));
+}
+let ZOOM = null;
+async function pageView(t) {
+  const pv = $('#pv');
+  if (!t) { pv.innerHTML = '<span class="small" style="padding:8px;display:block;color:#fff">no page recorded for this value</span>'; return; }
+  $('#pvwhere').textContent = `${t.scan}, leaf ${t.leaf}`;
+  let pg;
+  try { pg = await pageImage(t.scan, t.leaf); } catch (e) { pv.innerHTML = '<span class="small" style="padding:8px;display:block;color:#fff">the page image is not here</span>'; return; }
+  const W = pg.info?.width || pg.im.naturalWidth / pg.k, H = pg.info?.height || pg.im.naturalHeight / pg.k;
+  const fit = pv.clientWidth / W;
+  let z = ZOOM || (t.boxes.length ? Math.max(fit, 0.35) : fit);
+  const lay = () => {
+    pv.innerHTML = '';
+    const wrap = document.createElement('div');
+    wrap.style.cssText = `position:relative;width:${W * z}px;height:${H * z}px`;
+    const im = document.createElement('img');
+    im.src = pg.src; im.alt = `${t.scan}, leaf ${t.leaf}`; im.style.cssText = `width:${W * z}px;height:${H * z}px`;
+    wrap.appendChild(im);
+    const boxes = t.boxes.length ? t.boxes : t.area ? [t.area] : [];
+    for (const [x0, y0, x1, y1] of boxes) {
+      const b = document.createElement('div');
+      b.className = 'bx' + (t.boxes.length ? '' : ' area');
+      b.style.cssText = `left:${x0 * z - 4}px;top:${y0 * z - 4}px;width:${(x1 - x0) * z + 8}px;height:${(y1 - y0) * z + 8}px`;
+      wrap.appendChild(b);
+    }
+    pv.appendChild(wrap);
+    if (boxes.length) { const [x0, y0, x1, y1] = boxes[0]; pv.scrollLeft = (x0 + x1) / 2 * z - pv.clientWidth / 2; pv.scrollTop = (y0 + y1) / 2 * z - pv.clientHeight / 2; }
+  };
+  lay();
+  $('#zin').onclick = () => { z = Math.min(z * 1.4, 3); ZOOM = z; lay(); };
+  $('#zout').onclick = () => { z = Math.max(z / 1.4, fit / 2); ZOOM = z; lay(); };
+  $('#zfit').onclick = () => { z = fit; ZOOM = null; lay(); };
+}
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && OPEN) closeCall(); });
+
+// ---- start, and the local server's auto-reload ----------------------------------------------------------------
+async function start() {
+  try {
+    if (!PID) return showIndex();
+    P = await load(PID);
+    draw();
+    if (OPEN) { openCall(OPEN); document.getElementById('v-' + OPEN)?.scrollIntoView({block: 'center'}); }
+  } catch (e) { $('#main').innerHTML = `<p class="msg bad">${esc(e.message || e)}</p><p><a href="?">All puzzles</a></p>`; }
+}
+start();
+if (!SITE) {
+  let last = null;
+  setInterval(async () => {
+    const v = await fetch('/api/version', {cache: 'no-store'}).then(r => r.json()).catch(() => null);
+    if (!v) return;
+    if (last && v.page !== last.page) location.reload();
+    else if (last && v.data !== last.data && PID) { const keep = OPEN; P = await load(PID); draw(); if (keep) openCall(keep); }
+    last = v;
+  }, 1500);
+}
+</script>
+</body>
+</html>
