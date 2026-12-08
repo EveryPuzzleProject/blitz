@@ -79,6 +79,34 @@ Its reading:
 
 Decide said which puzzles ship; nothing else was shipped.
 
+**Redone after the review** (games b5d2ebb). The branch's first ships were undone: xd/, edition/, provenance.jsonl,
+shipped.tsv and pipeline/edition.json went back to e74fc0e, and each folder's `shipped` record came off, with a log
+line. Then the eight folders were decided again (decide/4) and shipped by blitz 80d1ba0, from a clean tree. Same
+xdids, same states. What changed:
+
+- **Proof links.** Every shipped.tsv row links the puzzle page, `https://blitz.xwordapp.com/review/puzzle/?p=<pid>`.
+  `edition.run` now takes the provenance row's own `proof_url`; before, it rebuilt the old proof page's link.
+- **No provenance notes in the xd** (below).
+- **Misprints are recorded.** decide/4 turns a reader's suspected misprint into a proposed correction
+  (`decision.misprints_proposed`). A proposal comes from a "misprint?" doubt, or from a reader saying a space is
+  missing, on a value that ships as printed. Ship hands each one to the edition as a correction of kind "proposed by a
+  reader". The xd keeps the print, and the edition applies the correction with a note. A person's call on the value
+  stands instead. There are five:
+
+  | Puzzle | Value | Printed | Edition |
+  |---|---|---|---|
+  | 1981-01 L048 | D80 | New,in | New, in |
+  | 1981-07 L044 | A90 | "timid' | "timid" |
+  | 1981-07 L044 | A131 | Chèvalier | Chevalier |
+  | 1981-07 L044 | D127 ^Easier | ___nunc | ___ nunc |
+  | 1982-05 L050 | A73 | Ètre | Être |
+
+  One spacing doubt is not a proposal: D1 ^Easier "spacing of printed dots". The reader was unsure how the dots were
+  spaced; nobody said a space was missing.
+- **The stamp** is `blitz 0.1.0+g80d1ba0`, a commit on blitz#148. `blitz puzzle ship` now refuses an uncommitted blitz
+  checkout (`--allow-dirty` is for tests). Trace's stamp in these folders stays `xword-ocr==1.0.1+gd82f708`: the
+  folders were traced before v1.0.1 was tagged, and trace was not re-run.
+
 ### xd diffs (old shipped xd against new)
 
 The full diffs are in `design/rethink-slice5/xd-diffs/` (made by `xd_diffs.py`). **No grid square differs on any of
@@ -88,14 +116,21 @@ the four.**
 |---|---|---|---|---|
 | games1980-11-01c | Assembly, Difficulty, Solution, Text-Review, Title | 2 | 0 / 0 | 5 / 0 |
 | games1981-01-01 | Assembly, Difficulty, Solution, Text-Review, Title | 0 | 0 / 0 | 8 / 0 |
-| games1981-01-01f | Assembly, Clue-Source, Difficulty, Solution, Text-Review | 4 | 0 / 194 | 28 / 1 |
-| games1982-05-01d | Assembly, Clue-Source, Difficulty, Feature, Solution, Source, Text-Review | 3 | 190 / 190 | 31 / 2 |
+| games1981-01-01f | Assembly, Clue-Source, Difficulty, Solution, Text-Review | 4 | 0 / 194 | 28 / 0 |
+| games1982-05-01d | Assembly, Clue-Source, Difficulty, Feature, Solution, Source, Text-Review | 3 | 190 / 190 | 31 / 0 |
 
 **Every puzzle:**
 - The difficulty stars move from the Title to `Difficulty:`.
 - The old pipeline's own headers (`Assembly`, `Solution: matched`, `Text-Review`, `Clue-Source`) and its notes
   blocks ("OCR review flags", the review's change list) are dropped. They are provenance, which belongs in
   `provenance.jsonl` and the folder (memory: what goes in gxd Notes), not in the xd.
+- So are decide's own notes ("Solved, not read", "Settled by a model, from sight", and the rest): since the review,
+  ship keeps them out of the xd (`ship.PROVENANCE_NOTES`). They stay in the transcription, `provenance.jsonl`
+  (`decision`) and the puzzle page's badges.
+- The old xds of L048 and L050 also carried "Printed with puzzle" blocks ("FOLD THIS PAGE...", how to use the two clue
+  sets). Those were printed instructions, not provenance, and are lost here: the readers do not transcribe a puzzle's
+  printed notes, and the transcription has no place for them. The edition's Notes rule (intro, instructions) would
+  keep them if they were read. A follow-up: the readers' rules should transcribe printed instructions as notes.
 
 **L045:** A25 and A41 change `. . .` to `...` (the readers' convention).
 
@@ -103,12 +138,14 @@ the four.**
 - The 194 Easier clue lines are added. The old ship had none: the clue-page failure slice 3 diagnosed.
 - A17 gains its "___".
 - D16 loses a period.
-- D80 keeps "New,in" as printed.
+- D80 keeps "New,in" as printed in the xd. The edition corrects it to "New, in", with a note: a missing space, which
+  reader 1 recorded ("no visible space after comma").
 
 **L050:**
 - The run-on Feature is cut.
 - A14 changes `/B` to `JB`, and D124 changes "ades" to "address".
-- A73 changes to "Ètre", as printed.
+- A73 changes to "Ètre", as printed, in the xd. The edition corrects it to "Être", with a note (reader 1's doubt:
+  "misprint? grave accent printed on the E").
 - 10 Easier lines change.
 - `Source` changes to the main scan's page, the grid page the run located. The old ship pointed at the other scan.
 
@@ -151,14 +188,19 @@ There is also an over-time table across batches.
 
 GAMES batch `games-1980-82-rethink`, as recorded:
 
-> 8 puzzles: 6 shipped (6 clean), 1 waiting, 1 held, $5.41 and 14,063,914 tokens per shipped puzzle.
+> 8 puzzles: 6 shipped (6 clean), 1 waiting, 1 held, $0.65 and 478,914 tokens per shipped puzzle.
+
+Since the review, a cost row has a `kind`: `operating` or `development`. The session that built slice 5 is
+development. It shows on a line of its own and stays out of the totals and the per-puzzle figures, which before the
+review read $5.41 per shipped puzzle. The model's and the map's hours are now recorded in `results/games.json`; the page
+no longer works them out from seconds.
 
 | Cost line | Tokens | Hours | $ |
 |---|---|---|---|
 | Readers and adjudicator (22 readings, extras included) | 2,524,882 | 0.92 | 3.41 |
 | Harvest map, its share | 348,604 | 0.07 | 0.47 |
-| Operating session (this one; 0 owner messages) | 81,509,996 | 2.7 | 28.60 |
-| **All** | 84,383,482 | 3.69 | 32.48 |
+| **All, the batch's running cost** | 2,873,486 | 0.99 | 3.88 |
+| Development, apart: the session that built slice 5 (0 owner messages) | 81,509,996 | 2.7 | 28.60 |
 
 **Accuracy** comes from audit marks. In check mode, the puzzle page now has **Right** and **Wrong** on every value.
 Both are recorded with `via: check`. A `right` mark settles, waits on and changes nothing, and is never the standing
@@ -211,10 +253,11 @@ batch ships, so that working code is not moved twice.
    - `docs/review/puzzle/` (index.html, xd.js): new on the site
    - `docs/review/results/` (index.html): new
    - The other review pages are rebuilt by the same command, unchanged.
-2. **Database** (Supabase, run once each in the SQL editor):
-   - `site/schema-9-calls.sql`: the `calls` table. It is from slice 2, and this check did not confirm whether it is
-     already run.
-   - `site/schema-10-audit-marks.sql`: `via` and `right` on `calls`.
+2. **Database** (Supabase, in the SQL editor, in this order; both scripts are safe to run again):
+   1. `select to_regclass('public.calls');`. If it returns null, run `site/schema-9-calls.sql` (the `calls` table, from
+      slice 2) first.
+   2. `site/schema-10-audit-marks.sql`: `via` and `right` on `calls`. It alters `calls`, so it fails if schema-9 has
+      not run.
    - `edition_publish` and `edition_publishers` (schema-8) are already live.
 3. **R2 files**: `blitz puzzle site-files <folders> --out <dir> --harvest ../games`, with `<dir>` uploaded to the
    bucket's root.
@@ -234,7 +277,11 @@ batch ships, so that working code is not moved twice.
    - `results/`: games.json, harvest-games.json and index.json (3 files, 61 KB).
 4. **Editions** (games repo, on merge):
    - Batch `games-1980-82`, already published: games1980-11-01c, games1981-01-01, games1981-01-01f and
-     games1982-05-01d. Their editions change on merge, and their manifest rows stay `published`.
+     games1982-05-01d. Their editions change on merge, and their manifest rows stay `published`. Their `proof_url`
+     and `page_url` move from the old proof page (`/review/?p=<old packet id>`) to the puzzle page
+     (`/review/puzzle/?p=<pid>`), so publishing the R2 `puzzles/` folders comes first, or with the merge.
+   - Two of those editions now carry misprint corrections with notes: games1981-01-01f (D80) and games1982-05-01d
+     (A73).
    - Batch `games-1980-82-rethink`: games1981-07-01e and games1982-11-01. They stay held as `not-published` until the
      owner publishes that batch's edition (the button on the results page or the batch page).
 5. **gxd**: nothing.
@@ -253,8 +300,8 @@ Ship itself takes about 1 s per puzzle. `results` takes under 2 s, and `site-fil
 
 | Repo | Churn |
 |---|---|
-| blitz | 21 files, +1,932 / −160 against main, before this report and the final commit. New: ship.py (~300), results.py (~260), run/cli.py (204), tests (6 tests), formats/batch.md, schema-10. |
-| xword-ocr | 6 files, +144 / −19 |
+| blitz | 21 files, +1,932 / −160 against main before the review; the review fixes added about +250 / −30. New: ship.py (~300), results.py (~260), run/cli.py (204), tests (6 tests), formats/batch.md, schema-10. |
+| xword-ocr | 6 files, +144 / −19, and the review's fallback and RELEASES fix (+30 / −5) |
 | games | data: 6 puzzle folders, the L050 folder with its readings, edition/, xd/, provenance, shipped.tsv, pipeline/edition.json, batches, results |
 
 ## Architecture issues found
@@ -263,9 +310,8 @@ Ship itself takes about 1 s per puzzle. `results` takes under 2 s, and `site-fil
    published at once on merge, under batch games-1980-82's old publish mark. The results page shows this
    ("re-shipped puzzles keep the batch they first shipped in"). If the owner wants a re-ship to wait for a fresh
    publish, that needs a rule. Today no such rule exists.
-2. **The blitz stamp of these ships ends in `.dirty`.** The ships ran from an uncommitted tree (`blitz
-   0.1.0+g06a17d8.dirty`). Ship runs once, so committing the code does not restamp them. Either accept this for the
-   slice, or add a `--restamp`.
+2. **The blitz stamp ended in `.dirty`.** The first ships ran from an uncommitted tree. Fixed after the review: ship
+   refuses a dirty tree, and the six were re-shipped from 80d1ba0.
 3. **The whole-publication line leaves out operating costs.** Cost rows are per batch, so the whole-publication line
    ($3.29 per shipped) counts only the model and map costs. Operating cost needs a publication-level file, or the
    whole line should sum the batches.
@@ -279,7 +325,13 @@ Ship itself takes about 1 s per puzzle. `results` takes under 2 s, and `site-fil
    slices' extra readings (22 for 8 puzzles). That is the true cost, but it is not the cost of one reading pass.
 7. **Local-test marks.** A local test's `wrong` still sends a shipped puzzle through reopen and decide, and it comes
    back `unchanged`. That is harmless, but it is noise in the log.
-8. **The puzzle list's labels.** The puzzle page's list says "passes every rule: ships" for every located or out
+8. **Printed instructions are lost.** The readers don't transcribe a puzzle's printed instructions ("FOLD THIS
+   PAGE..."), so neither the xd nor the edition has them, where the old pipeline's did. This needs a READ.md rule.
+9. **Misprint proposals rest on the readers' words.** A proposal needs a doubt that says "misprint" or says a space is
+   missing. A reader who reads a misprint silently, or "corrects" it while reading (readers 2 and 3 wrote "New, in"),
+   is caught only when the two readings differ. The edition applies a reader's proposal without a person; a person's
+   call stands instead. The owner may want a person to confirm each one.
+10. **The puzzle list's labels.** The puzzle page's list says "passes every rule: ships" for every located or out
    puzzle: it draws a decision those puzzles never had. Seen while testing, not fixed (out of scope).
 
 ## What works and what doesn't
@@ -289,6 +341,8 @@ Ship itself takes about 1 s per puzzle. `results` takes under 2 s, and `site-fil
 - Re-ships keep their xdids. The pins and the twin found every old id.
 - Calls reopen a puzzle and re-ship it.
 - The results page is a pure view, on the local server and as a site page.
+- After the review, the manifest links the puzzle page, the xd carries only the puzzle, and readers' misprints become
+  edition corrections with notes.
 - The 1.0-only page traced tight.
 
 **Doesn't yet:**

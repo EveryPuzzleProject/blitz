@@ -5,6 +5,12 @@
 -- asked: the call (a value opened), check mode, or a bug report.
 -- Run once in the Supabase SQL editor, after schema-9-calls.sql. Safe to run again.
 
+do $$ begin
+  if to_regclass('public.calls') is null then
+    raise exception 'there is no calls table: run site/schema-9-calls.sql first';
+  end if;
+end $$;
+
 alter table calls add column if not exists via text not null default 'call';
 alter table calls drop constraint if exists calls_via_check;
 alter table calls add constraint calls_via_check check (via in ('call', 'check', 'report'));

@@ -12,7 +12,9 @@ edition is published with that batch).
 
 ## batches/<name>.cost.tsv
 
-What the operating sessions cost, kept as the work goes (a session adds its row when it ends): `at`, `what`,
+What the sessions cost, kept as the work goes (a session adds its row when it ends): `at`, `kind` (`operating`:
+running the batch, counted per shipped puzzle; `development`: building the tools it ran on, shown on its own line and
+never in the totals or the per-puzzle figures; blank is operating), `what`,
 `tokens`, `hours`, `owner_messages`, `dollars` (blank: the blended rate is applied), `by`, `note`. The readers',
 adjudicators' and harvest map's costs are not here: the steps record them in the folders and issues.
 
