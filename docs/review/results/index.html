@@ -236,7 +236,8 @@ function auditSection(b) {   // the batch's audit as blitz puzzle results record
     <div class="small">Wrong lines by kind (as the baseline scored): ${Object.entries(f).map(([k, n]) => `${esc(k)} ${n}`).join(' · ')}. Against ${esc(a.lines.against)}: <b>${esc(a.lines.verdict)}</b>.</div>
     ${(a.wrong_lines || []).length ? `<ul class="items">${a.wrong_lines.map(w => `<li><a href="${esc(callLink('/review/puzzle/?p=' + w.pid + '&v=' + w.value))}">${esc(w.pid)} · ${esc(w.value.split(':').slice(1).join(':'))}</a> <span class="muted">${esc(w.fault)}${w.adjudicated ? ', adjudicated' : ''}: ${esc(w.note || '')} (${esc(w.who || '')})</span></li>`).join('')}</ul>` : ''}
     <details open><summary class="small">The puzzles to check (${a.puzzles.length}): each opens in check mode with only its drawn values</summary>
-      <table><tr><th>puzzle</th><th>lines drawn</th><th>headers</th><th>marked</th><th>wrong</th><th>grid</th></tr>${a.puzzles.map(q => `<tr><td><a href="${esc(callLink(q.link))}">${esc(q.pid)}</a></td><td class="n">${q.lines}</td><td class="n">${q.headers || 0}</td><td class="n">${q.marked}</td><td class="n">${q.wrong}</td><td>${q.grid ? esc(q.grid_mark || 'to check') : ''}</td></tr>`).join('')}</table></details>`;
+      <div class="small" data-prog="${esc(b.batch)}"><span class="muted">Reading the marks recorded so far…</span></div>
+      <table data-progt="${esc(b.batch)}"><tr><th>puzzle</th><th>lines drawn</th><th>headers</th><th>grid</th><th>marked (recorded)</th><th>wrong (recorded)</th><th></th></tr>${a.puzzles.map(q => `<tr data-pq="${esc(q.pid)}"><td><a href="${esc(callLink(q.link))}">${esc(q.pid)}</a></td><td class="n">${q.lines}</td><td class="n">${q.headers || 0}</td><td>${q.grid ? 'drawn' : ''}</td><td class="n" data-c="m">${Object.keys(q.taken || {}).length} of ${q.lines + (q.headers || 0) + (q.grid ? 1 : 0)}</td><td class="n" data-c="w">${q.wrong}</td><td data-c="s"></td></tr>`).join('')}</table></details>`;
 }
 let SB = null, AM_PUBLISHER = false, PUBLIVE = {};
 async function publisher() {
@@ -296,15 +297,60 @@ function drawRun(r) {
 // the check marks on drawn values recorded in the database (the site's calls table, or the local server's file) and not
 // yet taken in: the record lists the rows taken in by source (audit.taken_in), so this counts, and decides nothing
 const AUDITS = {};
+// the database's rows with each attribute row applied, as check mode reads them (puzzle.html siteRows, run/calls.py
+// attributed): an attribute row names the person who made earlier unnamed rows, and is itself no mark
+function attributed(rows) {
+  const names = {};
+  for (const r of rows) if (r.via === "attribute" && (r.who || "").trim()) for (const i of r.ids || []) names[i] = r;
+  return rows.filter(r => r.via !== "attribute").map(r => names[r.id] && !(r.who || "").trim() ? {...r, who: names[r.id].who.trim()} : r);
+}
+// each puzzle's progress: its drawn values the auditor has a mark on, taken in (audit.puzzles[].taken) or recorded and
+// not yet taken in. Whose marks count is the sample's rule (run/audit.py is_auditor): on the site, the auditor's
+// signed-in account; on the local server, the auditor's name or a name the sample records as theirs. Counts only.
+function progress(el, a, rows) {
+  const t = document.querySelector(`[data-progt="${CSS.escape(el.dataset.prog)}"]`), w = a.whose || {};
+  if (!rows) { el.innerHTML = `<span class="muted">The marks recorded could not be read; the counts below are of marks taken in.</span>`; return; }
+  const names = new Set([w.auditor, ...(w.names || [])].filter(Boolean)), accounts = new Set([w.auditor, ...(w.accounts || [])].filter(Boolean));
+  const mine = r => SITE ? accounts.has(r.user_id) : names.has((r.who || "").trim());
+  const drawn = a.drawn_values || {}, last = {};
+  for (const r of rows) {
+    if (r.via !== "check" || !["right", "wrong"].includes(r.choice) || !mine(r) || !drawn[r.pid]) continue;
+    const v = drawn[r.pid].includes(r.value) ? r.value : (String(r.value).startsWith("cell:") && drawn[r.pid].includes("grid") && r.choice === "wrong" ? "grid" : null);
+    if (v) (last[r.pid] ||= {})[v] = r.choice;
+  }
+  let next = null, done = 0, started = 0, marks = 0, total = 0;
+  const qs = a.puzzles.map(q => {
+    const got = {...(q.taken || {}), ...(last[q.pid] || {})};   // a mark recorded after the one taken in stands over it
+    const n = Object.keys(got).length, m = drawn[q.pid].length;
+    marks += n; total += m;
+    return {q, n, m, wrong: Object.values(got).filter(c => c === "wrong").length};
+  });
+  for (const x of qs) { if (x.n >= x.m) done++; else if (x.n) started++; }
+  next = qs.find(x => x.n && x.n < x.m) || qs.find(x => !x.n);
+  for (const x of qs) {
+    const tr = t.querySelector(`tr[data-pq="${CSS.escape(x.q.pid)}"]`);
+    tr.querySelector('[data-c="m"]').textContent = `${x.n} of ${x.m}`;
+    tr.querySelector('[data-c="w"]').textContent = x.wrong;
+    tr.querySelector('[data-c="s"]').innerHTML = x === next ? `<b>next →</b> ${x.n ? "in progress" : "not started"}` : x.n >= x.m ? "✓ done" : x.n ? "in progress" : "";
+    tr.style.background = x === next ? "var(--hl, #fff6cc)" : "";
+    tr.style.opacity = x.n >= x.m ? "0.6" : "";
+  }
+  if (next) t.querySelector("tr").after(t.querySelector(`tr[data-pq="${CSS.escape(next.q.pid)}"]`));
+  el.innerHTML = `<b>Progress, as recorded:</b> ${marks} of ${total} drawn values marked by ${esc(w.auditor || "the auditor")}${(w.names || []).length ? ` (or as ${esc(w.names.join(", "))})` : ""}: ${done} puzzle${done === 1 ? "" : "s"} done, ${started} in progress, ${qs.length - done - started} not started.`
+    + (next ? ` Next: <a href="${esc(callLink(next.q.link))}">${esc(next.q.pid)}</a>, moved to the top.` : " All marked.")
+    + ` <span class="muted">Counts marks recorded ${SITE ? "on the site (by signed-in account)" : "on this local server (by name)"} as well as taken in; the rates above count only marks taken in.</span>`;
+}
 async function pendingMarks() {
   const els = document.querySelectorAll("[data-pend]");
   if (!els.length) return;
   let rows = null, src = "";
   if (SITE) {
     src = "supabase:" + new URL(SITE.supabaseUrl).hostname.split(".")[0];
-    rows = await fetch(`${SITE.supabaseUrl}/rest/v1/calls?select=id,pid,value,via,choice&via=eq.check`,
+    rows = await fetch(`${SITE.supabaseUrl}/rest/v1/calls?select=*&via=in.(check,attribute)&order=id`,
                        {headers: {apikey: SITE.supabaseAnonKey}, cache: "no-cache"}).then(r => r.ok ? r.json() : null).catch(() => null);
   } else { src = "local:"; rows = await getj("/api/calls"); }
+  rows = rows && attributed(rows);
+  document.querySelectorAll("[data-prog]").forEach(el => progress(el, AUDITS[el.dataset.prog], rows));
   els.forEach(el => {
     const a = AUDITS[el.dataset.pend], span = el.querySelector("span");
     if (!rows) { span.textContent = "The marks recorded and not yet taken in could not be read."; return; }
