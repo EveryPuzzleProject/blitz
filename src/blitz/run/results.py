@@ -15,7 +15,10 @@ publication):
   hours and owner messages kept as the work goes (`batches/<name>.cost.tsv`); dollars at the stated blended rate; and
   each per shipped puzzle;
 - **what waits for a person**: each value a puzzle waits on, opening its call (`/review/puzzle/?p=<pid>&v=<value>`);
-  each held puzzle and why; each out not yet confirmed (the count page).
+  each held puzzle and why; each puzzle counted and never located, with the gate its count step recorded, opening the
+  count page at its grid's page (a repeat the map named and its check did not pass gets a button to confirm it, which
+  records a decision in issues/<issue>/decisions.jsonl that count honors); each out not yet confirmed (the count page).
+- **accuracy** counts only the audit's auditor's marks (audit.json names the auditor).
 
 Run once: the file is rewritten only when what it says changes (apart from when it was made).
 """
@@ -78,11 +81,9 @@ def _title(d: Path) -> str:
 
 
 def audit(d: Path) -> dict:
-    """{values, wrong}: the values a person marked in check mode (the latest audit mark on each)."""
-    last = {}
-    for c in C.read(d):
-        if (c.get("who") or {}).get("kind") == "person" and c.get("via") == "check" and c.get("choice") in ("right", "wrong"):
-            last[c["value"]] = c["choice"]
+    """{values, wrong}: the values the audit's auditor marked in check mode (the latest audit mark on each; any person's
+    when the puzzle's sample names no auditor)."""
+    last = {v: c["choice"] for v, c in AU.marks(d, AU.auditor_of(d)).items()}
     return {"values": len(last), "wrong": sum(v == "wrong" for v in last.values())}
 
 
@@ -108,7 +109,25 @@ def puzzle_row(d: Path) -> dict:
             "model": {"readings": len(reads), "tokens": sum(int(r.get("tokens") or 0) for r in reads) + int(adj.get("tokens") or 0),
                       "seconds": round(sum(_num(r.get("seconds")) for r in reads) + _num(adj.get("seconds")), 1),
                       "adjudicator_tokens": int(adj.get("tokens") or 0)},
-            "audit": audit(d), "thumb": thumb(p)}
+            "audit": audit(d), "thumb": thumb(p), **({"not_located": not_located(p)} if state == "counted" else {})}
+
+
+REPEAT = "repeat unchecked"
+
+
+def not_located(p: dict) -> dict:
+    """Why count left a puzzle counted and did not locate it: the doubts its count step recorded (located_by.doubts:
+    the gate that failed, or a repeat the map named whose check did not pass), and where to look (the count page at
+    its grid's page). A repeat the map named gives the grid and the one it repeats, for a person to confirm."""
+    lb = p.get("located_by") or {}
+    g = next((x for x in p.get("pages") or [] if x.get("role") == "grid"), {}) or {}
+    grid = g.get("grid") or ""
+    page = grid.rsplit("-g", 1)[0] if grid else ""
+    rep = next((x for x in lb.get("doubts") or [] if x.startswith(REPEAT)), "")
+    same = rep.split("repeats ", 1)[1].split(";", 1)[0].strip() if "repeats " in rep else ""
+    return {"doubts": lb.get("doubts") or ["count recorded no reason"], "grid": grid, "page": page,
+            "link": f"/review/count/?pub={p.get('publication', '')}&issue={p.get('issue', '')}" + (f"&page={page}" if page else ""),
+            **({"repeat": {"pub": p.get("publication", ""), "issue": p.get("issue", ""), "grid": grid, "same_as": same}} if same else {})}
 
 
 def thumb(p: dict) -> dict | None:
@@ -197,6 +216,11 @@ def batch_result(repo: Path, name: str, pids: list[str]) -> dict:
         elif r["state"] == "held":
             waits += [{"pid": r["pid"], "title": r["title"], "value": "", "why": f"held: {h}", "link": f"{PAGE}{r['pid']}", "thumb": r["thumb"]}
                       for h in r["held_why"]]
+        elif r["state"] == "counted":   # counted, never located: the gate count recorded, opening the count page there
+            nl = r["not_located"]
+            waits += [{"pid": r["pid"], "title": r["title"], "value": "", "why": f"counted, not located: {w}", "link": nl["link"],
+                       "thumb": r["thumb"], **({"repeat": nl["repeat"]} if w.startswith(REPEAT) and nl.get("repeat") else {})}
+                      for w in nl["doubts"]]
     line = (f"{len(rows)} puzzles: {shipped} shipped" + (f" ({', '.join(f'{n} {g}' for g, n in sorted(grades.items()))})" if grades else "")
             + f", {states['waiting']} waiting, {states['held']} held"
             + (f", ${cost['per_shipped']['dollars']:.2f} and {cost['per_shipped']['tokens']:,.0f} tokens per shipped puzzle" if shipped else ""))

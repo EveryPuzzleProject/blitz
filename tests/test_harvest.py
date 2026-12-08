@@ -281,3 +281,39 @@ def test_run_fits_asks_for_the_gpu_only_where_xword_ocr_has_it(tmp_path, monkeyp
     assert calls[-1][4:6] == ["--extra", "gpu"] and calls[-1][-2:] == ["--device", "auto"]
     PR.run_fits(jobs, rules, new, tmp_path, None, "cpu")
     assert "--extra" not in calls[-1] and calls[-1][-2:] == ["--device", "cpu"]
+
+
+def test_a_person_confirms_a_repeat_whose_check_failed(tmp_path: Path):
+    """An insert over the page fails the repeat check: the grid is counted on its own, and the results page lists it
+    with a button; a person's `repeat confirmed` decision makes count treat it as a repeat and the counted folder out."""
+    from blitz.harvest import count as C
+    from blitz.run import results as RS
+    (tmp_path / "rules").mkdir()
+    (tmp_path / "rules" / "harvest.json").write_text(json.dumps(RULES), encoding="utf-8")
+    idir = tmp_path / "issues" / "1980-03-01"
+    idir.mkdir(parents=True)
+    cells = ["..#..", ".....", "#...#", ".....", "..#.."]
+    pages = [{"id": f"s0-L0{n}", "s": 0, "scan": "x", "leaf": n, "folio": n, "records": {}, "blocks": [],
+              "grids": [{"id": f"s0-L0{n}-g1", "box": [0, 0, 50, 50], "rows": 5, "cols": 5, "cells": cells, "filled": False,
+                         "from": "layout"}]} for n in (10, 11)]
+    (idir / "pages.json").write_text(json.dumps({"version": "pages/1", "scans": [{"n": 0, "scan": "x"}], "pages": pages}),
+                                     encoding="utf-8")
+    first = {"grid": "s0-L010-g1", "page": "s0-L010", "kind": "crossword", "checks": []}
+    e = {"grid": "s0-L011-g1", "page": "s0-L011", "kind": "crossword", "same_as": "s0-L010-g1", "checks": [], "repeat_ok": False}
+    (idir / "map.json").write_text(json.dumps({"grids": [first, e], "doubts": []}), encoding="utf-8")
+    ct = C.write(RULES, "1980-03-01", tmp_path)
+    pid = "games1980-03-01-L011"
+    assert [z["pid"] for z in ct["puzzles"]] == ["games1980-03-01-L010", pid]
+    (tmp_path / "batches").mkdir()
+    (tmp_path / "batches" / "b.tsv").write_text(f"pid\tadded\tby\tnote\n{pid}\tx\tt\t\n", encoding="utf-8")
+    w = [x for x in RS.make(tmp_path)["batches"][0]["waits"] if x["pid"] == pid]
+    assert w and all(x["why"].startswith("counted, not located: ") for x in w) and "/review/count/?" in w[0]["link"]
+    rep = next(x["repeat"] for x in w if x.get("repeat"))
+    assert rep == {"pub": "games", "issue": "1980-03-01", "grid": "s0-L011-g1", "same_as": "s0-L010-g1"}
+    with pytest.raises(ValueError):   # only a repeat the map named
+        V.confirm_repeat(tmp_path, {**rep, "same_as": "s0-L099-g1", "by": "a"})
+    V.confirm_repeat(tmp_path, {**rep, "by": "a"})
+    ct = C.write(RULES, "1980-03-01", tmp_path)
+    assert [z["pid"] for z in ct["puzzles"]] == ["games1980-03-01-L010"] and ct["repeats_out"] == [pid]
+    p = json.loads((tmp_path / "puzzles" / pid / "puzzle.json").read_text(encoding="utf-8"))
+    assert p["state"] == "out" and "a repeat of s0-L010-g1" in p["out"] and "confirmed by a" in p["out"]

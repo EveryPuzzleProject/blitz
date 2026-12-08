@@ -329,10 +329,13 @@ function auditCard() {
   const a = P.audit;
   if (!CHECK || !a) return '';
   const stale = a.transcription && a.transcription !== P.dec.transcription;
-  const marked = new Set(P.calls.filter(c => c.via === 'check' && c.who?.kind === 'person').map(c => c.value));
+  // the auditor's marks only (audit.json names the auditor): anyone else's mark is shown on its value, never counted here
+  const mine = w => w?.kind === 'person' && (!a.auditor || w.name === a.auditor || w.account === a.auditor);
+  const marked = new Set(P.calls.filter(c => c.via === 'check' && mine(c.who)).map(c => c.value));
   const ids = [...(a.values || []), ...(a.grid ? ['grid'] : [])];
-  return `<div class="card note"><b>The audit of ${esc(a.batch)}</b> (seed ${esc(a.seed)}, <span class="mono small">${esc(a.sample)}</span>):
-    ${(a.values || []).length} clue line${(a.values || []).length === 1 ? '' : 's'}${a.grid ? ' and the grid' : ''} of this puzzle were drawn.
+  const nh = (a.headers || []).length, nl = (a.values || []).length - nh;
+  return `<div class="card note"><b>The audit of ${esc(a.batch)}</b> (seed ${esc(a.seed)}, <span class="mono small">${esc(a.sample)}</span>${a.auditor ? `, auditor <b>${esc(a.auditor)}</b>` : ''}):
+    ${nl} clue line${nl === 1 ? '' : 's'}${nh ? `, ${nh} header${nh === 1 ? '' : 's'}` : ''}${a.grid ? ' and the grid' : ''} of this puzzle were drawn.
     Check each against its crop and mark it Right or Wrong; on Wrong, say what kind of error. ${ids.filter(i => marked.has(i)).length} of ${ids.length} marked and taken in so far.
     ${stale ? '<br><b>The transcription changed since this sample was drawn</b>: the values shown are today’s.' : ''}
     <a href="?${new URLSearchParams({p: P.pid, check: '1', ...(ALL ? {} : {all: '1'})}).toString()}">${ALL ? 'Show only the drawn values' : 'Show every value'}</a></div>`;

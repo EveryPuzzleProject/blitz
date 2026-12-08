@@ -169,7 +169,8 @@ def serve(dirs: dict[str, Path], cache: Path, calls_file: Path, port: int = 8765
     """harvest: publication repos whose count page and harvest results are served too (/review/count/,
     /review/results/; blitz.harvest.views). The count page's marks are the one thing this server writes:
     issues/<issue>/marks.jsonl and issues/<issue>/decisions.jsonl (outs confirmed) in that repo, and
-    harvest/decisions.jsonl (truth corrections confirmed): decision files, never a puzzle folder."""
+    harvest/decisions.jsonl (truth corrections confirmed), and issues/<issue>/decisions.jsonl again for a repeat a person
+    confirmed on the results page: decision files, never a puzzle folder."""
     from ..harvest import views as V
 
     calls = LocalCalls(calls_file)
@@ -256,7 +257,7 @@ def serve(dirs: dict[str, Path], cache: Path, calls_file: Path, port: int = 8765
 
         def do_POST(self):
             hp = urlparse(self.path).path
-            if hp in ("/api/count/mark", "/api/count/confirm", "/api/results/confirm"):
+            if hp in ("/api/count/mark", "/api/count/confirm", "/api/results/confirm", "/api/results/confirm-repeat"):
                 try:
                     row = json.loads(self.rfile.read(int(self.headers.get("Content-Length") or 0)) or b"{}")
                     pub = row.get("pub")
@@ -268,6 +269,8 @@ def serve(dirs: dict[str, Path], cache: Path, calls_file: Path, port: int = 8765
                         if row.get("issue") not in V.all_issues(repos[pub]):
                             raise ValueError("not an issue of the harvest")
                         return self.json(V.confirm_exclusions(repos[pub], row["issue"], row), 201)
+                    if hp == "/api/results/confirm-repeat":
+                        return self.json(V.confirm_repeat(repos[pub], row), 201)
                     return self.json(V.confirm_correction(repos[pub], row), 201)
                 except ValueError as e:
                     return self.json({"error": str(e)}, 400)

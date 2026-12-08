@@ -9,7 +9,7 @@ steps, as the harvest's do (src/blitz/harvest/cli.py).
     ship        settled puzzles into xd/, provenance.jsonl, their editions and shipped.tsv (run/ship.py); the site's
                 calls are taken in first, and a puzzle with new calls is decided again
     results     the results page's record, results/<pub>.json (run/results.py)
-    audit-sample  draw a batch's audit: random clue lines and grids of its shipped puzzles, seed recorded (run/audit.py)
+    audit-sample  draw a batch's audit: random clue lines and grids of its shipped puzzles and their headers, seed recorded (run/audit.py)
     serve       the puzzle page, the call and the results page on a local server; site-files: their files for R2
     take-calls  the site's calls into each puzzle's calls.jsonl
 """
@@ -61,7 +61,11 @@ def add_parser(sub, fn) -> None:
     q.add_argument("--person", help="take-calls --local-ok: the person who made the local server's check-mode marks "
                                     "(right and wrong, via check: the owner's audit on the local server); only those rows "
                                     "are recorded as that person's, every other local row stays a local test's")
-    q.add_argument("--seed", type=int, help="audit-sample: the seed (recorded)")
+    q.add_argument("--seed", type=int, help="audit-sample: a chosen seed (recorded as chosen); by default the seed is derived "
+                                            "from the batch id and the population's sha, so no one chooses it")
+    q.add_argument("--auditor", help="audit-sample: the person whose check-mode marks are scored (name or site account); "
+                                     "other people's marks are shown apart, never scored")
+    q.add_argument("--why", help="audit-sample --again: why the sample is redrawn (recorded with the sample it replaces)")
     q.add_argument("--lines", type=int, default=600, help="audit-sample: clue lines to draw")
     q.add_argument("--grids", type=int, default=10, help="audit-sample: grids to draw")
     q.add_argument("--again", action="store_true", help="audit-sample: draw anew over a sample already drawn")
@@ -157,13 +161,14 @@ def main(a) -> None:
     cache, store = Path(a.cache or home / "ia"), Path(a.store or home / "artifacts")
     if a.step == "audit-sample":
         from . import audit as AU, results as RS
-        if a.seed is None or not a.batch:
-            raise SystemExit("audit-sample needs --batch and --seed (the seed is recorded)")
+        if not a.batch or not a.auditor:
+            raise SystemExit("audit-sample needs --batch and --auditor (whose marks are scored)")
         for repo in map(Path, a.folders):
             pids = RS.batches(repo).get(a.batch)
             if pids is None:
                 raise SystemExit(f"{repo}: no batches/{a.batch}.tsv")
-            out = AU.draw(repo, a.batch, pids, a.seed, a.lines, a.grids, again=a.again)
+            out = AU.draw(repo, a.batch, pids, a.seed, a.lines, a.grids, again=a.again, auditor=a.auditor,
+                          why=a.why or "")
             print(f"{repo}: {out['path']}: seed {out['seed']}, drawn {out['drawn']}" + ("" if out["changed"] else " (unchanged)"))
         return
     if a.step == "results":

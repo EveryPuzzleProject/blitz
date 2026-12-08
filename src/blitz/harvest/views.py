@@ -140,6 +140,35 @@ def confirm_correction(repo: Path, row: dict) -> dict:
     return {"added": 1}
 
 
+def confirmed_repeats(repo: Path, issue: str) -> dict[str, dict]:
+    """{grid: the latest decision on it} for the repeats a person confirmed (or refused: agree false) in this issue."""
+    out = {}
+    for d in decisions(repo, issue):
+        if d.get("what") == "repeat confirmed":
+            out[d["grid"]] = d
+    return out
+
+
+def confirm_repeat(repo: Path, row: dict) -> dict:
+    """Record that a person looked at a grid the map said repeats another, whose check did not pass (an insert over
+    the page, a photo at another angle), and agrees it is the same printed page (or not: agree false). Count then
+    treats it as a repeat (count.build) and the counted folder goes out at the next `blitz harvest count`."""
+    if not (row.get("by") or "").strip():
+        raise ValueError("a confirmation needs a name (by)")
+    issue, grid, same = row.get("issue", ""), row.get("grid", ""), row.get("same_as", "")
+    ct = F.load(Path(repo) / "issues" / issue, "count.json")
+    z = next((z for z in (ct or {}).get("puzzles", []) if z.get("grid") == grid), None)
+    if z is None or not any(d.startswith("repeat unchecked") and f"repeats {same};" in d for d in z.get("doubts") or []):
+        raise ValueError("confirm only a grid count.json counted with a repeat the map named and its check did not pass")
+    rec = {"at": _now(), "issue": issue, "what": "repeat confirmed", "grid": grid, "same_as": same, "pid": z["pid"],
+           "agree": bool(row.get("agree", True)), "by": row["by"].strip(),
+           "source": "the results page (blitz puzzle serve --harvest), what waits: counted, not located",
+           "count_json": F.text_sha(Path(repo) / "issues" / issue / "count.json"),
+           **({"note": row["note"]} if row.get("note") else {})}
+    _append(Path(repo) / "issues" / issue / DECISIONS, rec)
+    return {"added": 1}
+
+
 def _append(f: Path, rec: dict) -> None:
     f.parent.mkdir(parents=True, exist_ok=True)
     with f.open("a", encoding="utf-8", newline="\n") as fh:

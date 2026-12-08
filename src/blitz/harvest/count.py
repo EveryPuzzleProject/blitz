@@ -56,10 +56,17 @@ def build(rules: dict, issue: str, repo: Path) -> tuple[dict, list[dict]]:
     twins: dict[str, list[str]] = {}
     for a, b in pg.get("duplicates", []):
         twins.setdefault(b, []).append(a)
+    from . import views as V
+    confirmed = {g: d for g, d in V.confirmed_repeats(repo, issue).items() if d.get("agree", True)}
+
     def repeat(e: dict) -> str | None:
-        """The grid this one repeats, only when map-collect's check passed. A repeat that failed its check, or was
-        never checked (a map collected before the check), is counted as its own grid, with a doubt."""
-        return e.get("same_as") if e.get("same_as") and e.get("repeat_ok") is True else None
+        """The grid this one repeats, when map-collect's check passed or a person confirmed it (decisions.jsonl,
+        `repeat confirmed`: an insert over the page fails the check). A repeat that failed its check, or was never
+        checked (a map collected before the check), is counted as its own grid, with a doubt."""
+        if not e.get("same_as"):
+            return None
+        ok = e.get("repeat_ok") is True or (confirmed.get(e["grid"]) or {}).get("same_as") == e["same_as"]
+        return e["same_as"] if ok else None
 
     for e in mp["grids"]:  # the map's repeats: the same printed page photographed twice in one scan
         if repeat(e):
@@ -152,7 +159,9 @@ def build(rules: dict, issue: str, repo: Path) -> tuple[dict, list[dict]]:
                         "batches": [], "state": state, "log": []})
     count = {"format": FORMAT, "version": VERSION, "issue": issue, "publication": rules["publication"],
              "made": F.now(), "tool": F.TOOL,
-             "inputs": {"pages.json": F.text_sha(idir / "pages.json"), "map.json": F.text_sha(idir / "map.json")},
+             "inputs": {"pages.json": F.text_sha(idir / "pages.json"), "map.json": F.text_sha(idir / "map.json"),
+                        **({"decisions.jsonl": F.text_sha(idir / V.DECISIONS)} if confirmed else {})},
+             "repeats_confirmed": [{"grid": g, "same_as": d["same_as"], "by": d["by"], "at": d["at"]} for g, d in sorted(confirmed.items())],
              "puzzles": records, "answer_grids": answer_grids, "not_puzzles": not_puzzles, "doubts": mp.get("doubts", []),
              "counts": {"printed": len(records), "by_kind": {k: sum(1 for r in records if r["kind"] == k) for k in PUZZLE_KINDS},
                         "in_scope": sum(1 for r in records if r["in_scope"]),
@@ -192,6 +201,22 @@ def write(rules: dict, issue: str, repo: Path, dry: bool = False) -> dict:
                                   + f"; {len(pz['pages'])} page(s)"})
         if not dry:
             F.save(d, "puzzle.json", pz)
+    # a folder counted before for a grid a person has since confirmed is a repeat: not a puzzle of its own, so out
+    emitted = {pz["id"] for pz in folders}
+    for rc in count.get("repeats_confirmed") or []:
+        for d in sorted((Path(repo) / "puzzles").glob(f"*{issue}*")):
+            old = F.load(d, "puzzle.json")
+            if not old or d.name in emitted or old.get("issue") != issue or old.get("state") not in ("counted", "located"):
+                continue
+            if not any(g.get("grid") == rc["grid"] for g in old.get("pages") or []):
+                continue
+            old["state"] = "out"
+            old["out"] = (f"a repeat of {rc['same_as']}: the same printed page photographed again, confirmed by {rc['by']} "
+                          f"{rc['at'][:10]} (issues/{issue}/decisions.jsonl)")
+            old.setdefault("log", []).append({"at": F.now(), "step": "count", "tool": F.TOOL, "state": "out", "says": old["out"]})
+            count.setdefault("repeats_out", []).append(d.name)
+            if not dry:
+                F.save(d, "puzzle.json", old)
     def same(c: dict | None) -> dict | None:  # count.json less when it was made and what this run kept
         if c is None:
             return None
