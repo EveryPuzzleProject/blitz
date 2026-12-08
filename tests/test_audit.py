@@ -53,7 +53,7 @@ def test_a_redraw_derives_its_seed_and_records_what_it_replaces(tmp_path):
 
 def test_marks_score_by_fault_with_a_bound(tmp_path):
     repo, d = shipped(tmp_path)
-    AU.draw(repo, "b1", [PID], seed=7, lines=3, grids=1, auditor="Pat")
+    AU.draw(repo, "b1", [PID], seed=7, lines=3, grids=1, auditor="u1")   # a site mark counts by its account (u1), not its typed name
     vs = [v for v in F.load(d, "audit.json")["values"] if v.startswith("clue:")]
     C.take_in(d.parent, [shown_now(d, row(1, vs[0], "right", via="check")),
                          shown_now(d, row(2, vs[1], "wrong", via="check", note="[punctuation] a comma dropped")),
@@ -81,7 +81,9 @@ def test_only_the_auditors_marks_are_scored(tmp_path):
     assert a["lines"]["marked"] == 0 and a["others"]["marks"] == 1 and a["others"]["people"] == ["Pat"]
     assert results.make(repo)["batches"][0]["accuracy"]["audited_values"] == 0
     (repo / "batches" / "b1.audit.json").unlink()
-    AU.draw(repo, "b1", [PID], seed=7, lines=3, grids=1, auditor="Pat")
+    AU.draw(repo, "b1", [PID], seed=7, lines=3, grids=1, auditor="Pat")   # on the site a typed name is not enough
+    assert results.make(repo)["batches"][0]["audit"]["lines"]["wrong"] == 0
+    AU.add_name(repo, "b1", "u1", "test", account=True)
     assert results.make(repo)["batches"][0]["audit"]["lines"]["wrong"] == 1
 
 
@@ -120,5 +122,28 @@ def test_unnamed_local_marks_are_the_persons_only_once_attributed(tmp_path):
     C.take_in(d.parent, C.local_rows(f), "local:calls.jsonl", local_ok=True, person="Alex")
     got = {c["value"]: c for c in C.read(d)}
     assert got[vs[0]]["who"]["kind"] == "person" and "attributed by row 4" in got[vs[0]]["site"]["attested"]
-    assert got[vs[1]]["who"]["kind"] == "local test" and got[vs[2]]["who"]["kind"] == "local test"
+    assert vs[1] not in got and vs[2] not in got   # unnamed, or named someone else: left pending, never spent as a test
     assert results.make(repo)["batches"][0]["audit"]["lines"]["marked"] == 1
+
+
+def test_a_mark_under_another_name_stays_pending_until_the_name_is_recorded(tmp_path):
+    repo, d = shipped(tmp_path)
+    AU.draw(repo, "b1", [PID], seed=7, lines=3, grids=1, auditor="oops6498")
+    vs = [v for v in F.load(d, "audit.json")["values"] if v.startswith("clue:")]
+    rows = [shown_now(d, row(1, vs[0], "wrong", via="check", who="alex", note="[words] x")),
+            shown_now(d, row(2, vs[1], "right", via="check", who="oops6498"))]
+    r = C.take_in(d.parent, rows, "local:calls.jsonl", local_ok=True, person="oops6498")
+    assert [p[1] for p in r["pending"]] == [1] and vs[0] not in {c["value"] for c in C.read(d)}
+    assert results.make(repo)["batches"][0]["audit"]["lines"]["marked"] == 1
+    out = AU.add_name(repo, "b1", "alex", "the owner, via the PM session, 2026-12-08")
+    s = F.load(repo / "batches", "b1.audit.json")
+    assert out["changed"] and s["names"][0]["source"].startswith("the owner") and F.load(d, "audit.json")["names"] == s["names"]
+    assert s["seed"] == 7 and AU.add_name(repo, "b1", "alex", "again")["changed"] is False
+    r = C.take_in(d.parent, rows, "local:calls.jsonl", local_ok=True, person="oops6498")
+    got = {c["value"]: c for c in C.read(d)}
+    assert r["pending"] == [] and r["already"] == 1
+    assert got[vs[0]]["who"]["name"] == "oops6498" and "made as alex" in got[vs[0]]["site"]["attested"]
+    a = results.make(repo)["batches"][0]["audit"]
+    assert a["lines"]["marked"] == 2 and a["lines"]["wrong"] == 1 and a["task"]["names"] == ["alex"]
+    src = next(iter(a["taken_in"]))
+    assert sorted(a["taken_in"][src]) == [1, 2] and vs[0] in a["drawn_values"][PID]

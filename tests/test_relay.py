@@ -43,3 +43,5 @@ def test_the_ship_queue_says_what_to_decide():
     assert "overrules the hold" in RS.ask_of("held: shape: reading 2: gimmick")
     assert "No button" in RS.ask_of("check headers-present: no Author")
     assert "The same page as" in RS.ask_of("counted, not located: repeat unchecked: the map says it repeats s0-L048-g1")
+    assert "guessed" in RS.ask_of("reading 2 guessed “X” (faint)")
+    assert "guessed" not in RS.ask_of("reading 2's doubts.tsv names clue:A9, not in the reading")

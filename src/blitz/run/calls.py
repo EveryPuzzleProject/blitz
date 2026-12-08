@@ -179,7 +179,7 @@ def take_in(puzzles: Path, rows: list[dict], source: str, local_ok: bool = False
     if not source:
         raise ValueError("take_in needs the rows' source (supabase:<ref> or local:<file>)")
     rows = attributed(rows)
-    taken_, refused, no_folder, already = {}, [], [], 0
+    taken_, refused, no_folder, already, pending = {}, [], [], 0, []
     now = F.now()
     for pid in sorted({r.get("pid") for r in rows if r.get("pid")}):
         d = Path(puzzles) / pid
@@ -198,19 +198,34 @@ def take_in(puzzles: Path, rows: list[dict], source: str, local_ok: bool = False
                                                   "(take it only with --local-ok, recorded as a test)"))
                 continue
             kind = ("agent" if agent else "local test") if local else "person"
-            # an audit mark is the named person's only when the row names them (itself, or by an attribute row)
-            audit_mark = (local and person and r.get("via") == "check" and r.get("choice") in ("right", "wrong")
-                          and (r.get("who") or "").strip() == person)
+            # with --person, a local check mark is the person's when the row names them: the person's own name, a name
+            # the puzzle's audit sample records as theirs (blitz puzzle audit-name), or an attribute row's. A check
+            # mark that names no one or someone else is left pending, not taken as a test: taken, it could never be
+            # credited later.
+            audit_mark = local and person and r.get("via") == "check" and r.get("choice") in ("right", "wrong")
+            said = (r.get("who") or "").strip()
+            alias = None
+            if audit_mark and said != person:
+                a = F.load(d, "audit.json") or {}
+                alias = next((n for n in a.get("names") or [] if a.get("auditor") == person and n.get("name") == said), None)
+                if alias is None:
+                    pending.append((pid, r.get("id"), f"a check mark named {said or 'no one'}, not {person} or a name the "
+                                                      f"audit sample records as {person}'s (blitz puzzle audit-name)"))
+                    continue
             if audit_mark:
                 kind = "person"
+                r = {**r, "who": person}
             line, why = to_line(d, r, now, source, kind, agent)
             if line is not None and source.startswith(RELAYED):
                 line["site"]["attested"] = (f"{source[len(RELAYED):]}: the person's words relayed in chat, recorded by an "
-                                            "agent as that person's call (blitz puzzle record-call)")
+                                            "agent as that person's call (blitz puzzle record-call); its `at` is when it "
+                                            "was recorded, not when it was said")
             if line is not None and audit_mark:
                 line["site"]["attested"] = (f"a local server's audit mark, recorded as {person}'s on the maintainer's word"
                                             + (f"; the row was unnamed and attributed by row {r['attributed']['by']}: "
-                                               f"{r['attributed']['why']}" if r.get("attributed") else ""))
+                                               f"{r['attributed']['why']}" if r.get("attributed") else "")
+                                            + (f"; made as {alias['name']}, a name the audit sample records as {person}'s "
+                                               f"({alias['source']})" if alias else ""))
             if line is None:
                 refused.append((pid, r.get("id"), why))
                 continue
@@ -223,7 +238,7 @@ def take_in(puzzles: Path, rows: list[dict], source: str, local_ok: bool = False
                   + ", ".join(f"{ln['value'].split(':', 1)[-1]} {ln['choice']} by {ln['who']['name']} ({ln['who']['kind']})"
                               for ln in lines[:8]))
             taken_[pid] = len(lines)
-    return {"taken": taken_, "already": already, "refused": refused, "no_folder": no_folder}
+    return {"taken": taken_, "already": already, "refused": refused, "no_folder": no_folder, "pending": pending}
 
 
 ATTRIBUTE = "attribute"

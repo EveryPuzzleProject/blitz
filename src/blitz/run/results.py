@@ -25,6 +25,7 @@ Run once: the file is rewritten only when what it says changes (apart from when 
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
 
 from . import audit as AU
@@ -127,7 +128,7 @@ ASKS = [
                            "that matches); if not, press Typed… and say what the page says."),
     ("the readings differ", "the two readers wrote it differently. Open it: the call shows both beside the crop; press the "
                             "reading that matches the print, or Typed… if neither does."),
-    ("reading ", "a reader guessed this value. Open it: press the reading that matches the print, or Typed…, or Cannot tell."),
+    (re.compile(r"reading \S+ guessed "), "a reader guessed this value. Open it: press the reading that matches the print, or Typed…, or Cannot tell."),
     ("marked wrong", "someone marked this value wrong. Open it: press the reading that matches the print, or Typed…."),
     ("held: shape", "a reader said the file cannot hold this puzzle's form. Open it: if the grid as read holds the puzzle, "
                     "press the grid's reading on its call (that overrules the hold); if not, it waits for a new xd form."),
@@ -144,7 +145,7 @@ ASKS = [
 
 
 def ask_of(why: str) -> str:
-    return next((a for k, w in ASKS if why.startswith(k) for a in [w]), "open it and choose the value that matches the scan.")
+    return next((a for k, w in ASKS if (k.match(why) if isinstance(k, re.Pattern) else why.startswith(k)) for a in [w]), "open it and choose the value that matches the scan.")
 
 
 def not_located(p: dict) -> dict:

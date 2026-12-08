@@ -342,15 +342,16 @@ function auditCard() {
   const ids = [...(a.values || []), ...(a.grid ? ['grid'] : [])];
   const nh = (a.headers || []).length, nl = (a.values || []).length - nh;
   const me = name(), ms = ids.map(markOf).filter(Boolean), taken = ms.filter(m => m.taken).length;
-  const notAuditor = me && a.auditor && me !== a.auditor;
+  const notAuditor = me && a.auditor && !auditorNames().includes(me);
   return `<div class="card note" id="auditcard"><b>A random check, not a flag.</b> These values were drawn at random from everything ${esc(a.batch)} shipped:
-    nothing flagged them, and most should be right. The aim is to measure the error rate of what ships (about 1 in 70 or better).
+    nothing flagged them; mark each as you find it. The aim is to measure the error rate of what ships (about 1 in 70 or better).
     Here, ${nl} clue line${nl === 1 ? '' : 's'}${nh ? `, ${nh} header${nh === 1 ? '' : 's'}` : ''}${a.grid ? ' and the grid' : ''} of this puzzle were drawn.
     Check each against its crop and mark it Right or Wrong; on Wrong, say what kind of error.
     <div class="small muted">The audit of ${esc(a.batch)}: seed ${esc(a.seed)}, <span class="mono">${esc(a.sample)}</span>${a.auditor ? `, auditor ${esc(a.auditor)}` : ''}.</div>
     <div class="who"><label>Marking as <input id="auditname" value="${esc(me)}" placeholder="your name" aria-label="Your name: your marks are recorded under it"></label>
       ${me ? '' : '<b class="bad">Put your name in first: marks are recorded under it, and only the auditor’s are scored.</b>'}
-      ${notAuditor ? `<span class="small">Not the auditor (${esc(a.auditor)}): your marks are recorded and shown, never scored.</span>` : ''}</div>
+      ${notAuditor ? `<span class="small">Not a name the sample records as the auditor's (${esc(auditorNames().join(', '))}): your marks are recorded and shown; taken in, only the auditor's are scored.</span>` : ''}
+      ${SITE ? '<div class="small muted">On the review site a mark counts for the audit only from an account the sample records as the auditor’s, not by the name typed here.</div>' : ''}</div>
     <div class="count"><b>${ms.length} of ${ids.length} marked</b>${me ? ` by ${esc(me)}` : ''}${ms.length ? ` (${taken} taken into the puzzle, ${ms.length - taken} recorded and not yet taken in)` : ''}.</div>
     ${stale ? '<br><b>The transcription changed since this sample was drawn</b>: the values shown are today’s.' : ''}
     <a href="?${new URLSearchParams({p: P.pid, check: '1', ...(ALL ? {} : {all: '1'})}).toString()}">${ALL ? 'Show only the drawn values' : 'Show every value'}</a></div>`;
@@ -406,12 +407,16 @@ function row(id, pair) {
       <div class="wr">${markButtons(id)}</div>` : ''}</div>`;
 }
 // the latest check mark on a value by the name in the banner: from calls.jsonl, or recorded and not yet taken in
+// the auditor's names as the sample records them (audit.json: the auditor and its recorded names)
+const auditorNames = () => P.audit?.auditor ? [P.audit.auditor, ...(P.audit.names || []).map(n => n.name)] : [];
 function markOf(id) {
   const me = name();
   if (!me) return null;
-  const taken = P.calls.filter(c => c.value === id && c.via === 'check' && ['right', 'wrong'].includes(c.choice) && (c.who?.name === me || c.who?.account === me))
+  // a mark taken in under the auditor's name shows to any name the sample records as the auditor's
+  const mine = auditorNames().includes(me) ? auditorNames() : [me];
+  const taken = P.calls.filter(c => c.value === id && c.via === 'check' && ['right', 'wrong'].includes(c.choice) && (mine.includes(c.who?.name) || c.who?.account === me))
     .map(c => ({choice: c.choice, note: c.note || '', at: c.at || '', taken: true}));
-  const waiting = pendingRows().filter(r => r.value === id && r.via === 'check' && ['right', 'wrong'].includes(r.choice) && (r.who || '').trim() === me)
+  const waiting = pendingRows().filter(r => r.value === id && r.via === 'check' && ['right', 'wrong'].includes(r.choice) && mine.includes((r.who || '').trim()))
     .map(r => ({choice: r.choice, note: r.note || '', at: r.at || '', taken: false, attributedBy: r.attributedBy}));
   const all = taken.concat(waiting);
   return all.length ? all[all.length - 1] : null;
@@ -757,7 +762,6 @@ async function start() {
   try {
     if (!PID) return showIndex();
     P = await load(PID);
-    if (P.audit?.auditor && !name()) localStorage.setItem('blitz-name', P.audit.auditor);   // the sample's auditor, shown and changeable in the banner
     draw();
     if (OPEN) { openCall(OPEN); document.getElementById('v-' + OPEN)?.scrollIntoView({block: 'center'}); }
   } catch (e) { $('#main').innerHTML = `<p class="msg bad">${esc(e.message || e)}</p><p><a href="?">All puzzles</a></p>`; }
