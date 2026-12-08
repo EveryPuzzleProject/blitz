@@ -352,3 +352,24 @@ Ship itself takes about 1 s per puzzle. `results` takes under 2 s, and `site-fil
 - 1982-05 L044 still waits on D15, which trace cannot box (the down-list-start failure, memory: down-list-start
   diagnosis).
 - 1981-11 L020 is held for shape. That is right: it is a gimmick puzzle.
+
+## Follow-ups
+
+1. **Only accent, punctuation and spacing proposals apply on their own** (the reviewer's should-fix, accepted
+   2026-12-08). Today decide/4 hands every reader's misprint proposal to the edition, and the edition applies it
+   unless a person's call stands on the value. The rule to build:
+   - **Applies automatically:** a proposal whose printed and meant forms have the same letters, once accents are
+     taken off and punctuation and spaces are ignored. All five so far are of this kind:
+     - A73 Ètre → Être
+     - A131 Chèvalier → Chevalier
+     - A90 "timid' → "timid"
+     - D80 New,in → New, in
+     - D127 ^Easier ___nunc → ___ nunc
+   - **Waits for a person:** a proposal that changes a letter (adds, drops or swaps one: "Felin" → "Feline"). The
+     puzzle waits on that value, with the proposal shown on the call, until a person makes a misprint call (or a
+     reading call to keep it as printed).
+   - The check is mechanical, so it can be a test: the same letters after NFKD with the combining marks dropped, keeping
+     only letters and digits.
+2. **The readers transcribe printed instructions** ("FOLD THIS PAGE...", how to use the two clue sets) as notes, so
+   the edition's Notes rule (intro, instructions) can keep them. Today they are lost (xd diffs, above).
+3. **The puzzle list's labels** (issue 10): draw each puzzle's own decision, or none.
