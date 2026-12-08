@@ -25,6 +25,7 @@ Run once: the file is rewritten only when what it says changes (apart from when 
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
 
 from . import audit as AU
@@ -118,6 +119,33 @@ def puzzle_row(d: Path) -> dict:
 
 
 REPEAT = "repeat unchecked"
+
+# What a person is asked to decide for each kind of wait, and where the button is: the ship queue says it in words, so
+# no one has to work out from the reason what to do. Matched on the start of the reason decide or count recorded.
+ASKS = [
+    ("no box on the page", "the trace found no box for this clue, so nobody has checked it against the scan. Open it: "
+                           "the call shows the page. If the clue reads as printed, press “Both readings” (or the reading "
+                           "that matches); if not, press Typed… and say what the page says."),
+    ("the readings differ", "the two readers wrote it differently. Open it: the call shows both beside the crop; press the "
+                            "reading that matches the print, or Typed… if neither does."),
+    (re.compile(r"reading \S+ guessed "), "a reader guessed this value. Open it: press the reading that matches the print, or Typed…, or Cannot tell."),
+    ("marked wrong", "someone marked this value wrong. Open it: press the reading that matches the print, or Typed…."),
+    ("held: shape", "a reader said the file cannot hold this puzzle's form. Open it: if the grid as read holds the puzzle, "
+                    "press the grid's reading on its call (that overrules the hold); if not, it waits for a new xd form."),
+    ("held:", "held: open it to see why; the call for the value named says what would release it."),
+    ("check headers-present", "a Title or Author the puzzle should have was not read (often because it is not printed). "
+                              "No button settles this yet: a call on a header neither reader wrote is refused. Say in "
+                              "the puzzle's report whether the page prints one."),
+    ("check ", "a check failed. Open it: the check names the values to look at, each with its call."),
+    ("counted, not located: repeat unchecked", "is this grid the same printed page as the one named (an insert over the "
+                                               "page fails the check)? Press “The same page as …” or “Not the same” here."),
+    ("counted, not located:", "count found this puzzle but could not place its clues. Open the count page at its page "
+                              "and look: the gate named failed there."),
+]
+
+
+def ask_of(why: str) -> str:
+    return next((a for k, w in ASKS if (k.match(why) if isinstance(k, re.Pattern) else why.startswith(k)) for a in [w]), "open it and choose the value that matches the scan.")
 
 
 def not_located(p: dict) -> dict:
@@ -218,7 +246,7 @@ def batch_result(repo: Path, name: str, pids: list[str]) -> dict:
                      for w in r["waits"] if not any(w.startswith(x["value"] + ":") for x in r["waits_on"])
                      and not w.startswith("no box on the page for")]
             waits += named + other
-        elif r["state"] == "held":
+        elif r["state"] == "held":  # (each wait gets its ask below)
             waits += [{"pid": r["pid"], "title": r["title"], "value": "", "why": f"held: {h}", "link": f"{PAGE}{r['pid']}", "thumb": r["thumb"]}
                       for h in r["held_why"]]
         elif r["state"] == "counted":   # counted, never located: the gate count recorded, opening the count page there
@@ -226,6 +254,8 @@ def batch_result(repo: Path, name: str, pids: list[str]) -> dict:
             waits += [{"pid": r["pid"], "title": r["title"], "value": "", "why": f"counted, not located: {w}", "link": nl["link"],
                        "thumb": r["thumb"], **({"repeat": nl["repeat"]} if w.startswith(REPEAT) and nl.get("repeat") else {})}
                       for w in nl["doubts"]]
+    for w in waits:
+        w["ask"] = ask_of(w["why"])
     line = (f"{len(rows)} puzzles: {shipped} shipped" + (f" ({', '.join(f'{n} {g}' for g, n in sorted(grades.items()))})" if grades else "")
             + f", {states['waiting']} waiting, {states['held']} held"
             + (f", ${cost['per_shipped']['dollars']:.2f} and {cost['per_shipped']['tokens']:,.0f} tokens per shipped puzzle" if shipped else ""))

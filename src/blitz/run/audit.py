@@ -167,28 +167,70 @@ def fault_of(c: dict) -> str:
     return m.group(1).lower() if m else "unstated"
 
 
-def is_auditor(who: dict | None, auditor: str) -> bool:
-    """A mark is the auditor's when the person's name or account is the auditor (no auditor named: any person)."""
-    who = who or {}
+def is_auditor(who: dict | None, auditor: str | dict, source: str = "") -> bool:
+    """A mark is the auditor's (no auditor named: any person's). `auditor` is the name, or the sample's record
+    {auditor, names, accounts}.
+    - A mark from the site (source supabase:…) counts by its signed-in account only: the auditor or one of the
+      sample's `accounts`. Anyone can type a name there.
+    - Any other mark (a local server's, taken in on the maintainer's word; a relayed call) counts by name: the
+      auditor, or one of the sample's `names`, each recorded with its source (blitz puzzle audit-name)."""
+    rec = auditor if isinstance(auditor, dict) else {"auditor": auditor or ""}
+    who, a = who or {}, rec.get("auditor") or ""
     if who.get("kind") != "person":
         return False
-    return not auditor or auditor in (who.get("name"), who.get("account"))
+    if not a:
+        return True
+    if str(source or "").startswith("supabase:"):
+        return who.get("account") in {a} | set(rec.get("accounts") or [])
+    return who.get("name") in {a} | {n["name"] for n in rec.get("names") or []}
 
 
-def marks(d: Path, auditor: str = "", others: bool = False) -> dict[str, dict]:
+def marks(d: Path, auditor: str | dict = "", others: bool = False) -> dict[str, dict]:
     """{value: the latest audit mark the auditor made on it in check mode}; with others, the latest by any other person."""
     last = {}
     for c in C.read(d):
         who = c.get("who") or {}
         if who.get("kind") == "person" and c.get("via") == "check" and c.get("choice") in ("right", "wrong") \
-                and is_auditor(who, auditor) != others:
+                and is_auditor(who, auditor, (c.get("site") or {}).get("source", "")) != others:
             last[c["value"]] = c
     return last
 
 
-def auditor_of(d: Path) -> str:
-    """The auditor named by the sample this puzzle was drawn in ("" when none, or not drawn)."""
-    return (F.load(d, "audit.json") or {}).get("auditor", "")
+def auditor_of(d: Path) -> dict:
+    """Whose marks the sample this puzzle was drawn in scores: {auditor, names, accounts} (auditor "" when none)."""
+    a = F.load(d, "audit.json") or {}
+    return {"auditor": a.get("auditor", ""), "names": a.get("names") or [], "accounts": a.get("accounts") or []}
+
+
+def add_name(repo: Path, batch: str, name: str, source: str, account: bool = False) -> dict:
+    """Record another name (or, with account, a site account) as the auditor's, with its source, in the sample and in
+    each drawn puzzle's audit.json. The draw is unchanged: who marks is not what was drawn."""
+    if not (name.strip() and source.strip()):
+        raise SystemExit("audit-name needs --name and --source (whose word it is)")
+    repo = Path(repo)
+    s = F.load(repo / "batches", f"{batch}.audit.json")
+    if not s:
+        raise SystemExit(f"no batches/{batch}.audit.json")
+    key = "accounts" if account else "names"
+    have = s.get(key) or []
+    if any((x if account else x["name"]) == name.strip() for x in have):
+        return {"changed": False, key: have}
+    if account:
+        s[key] = have + [name.strip()]
+        s.setdefault("accounts_from", []).append({"account": name.strip(), "source": source.strip(), "at": F.now()})
+    else:
+        s[key] = have + [{"name": name.strip(), "source": source.strip(), "at": F.now()}]
+    F.save(repo / "batches", f"{batch}.audit.json", s)
+    sha = F.text_sha(repo / "batches" / f"{batch}.audit.json")
+    pids = sorted({x["pid"] for x in s["lines"] + (s.get("headers") or [])} | set(s["grids"]))
+    for pid in pids:
+        d = repo / "puzzles" / pid
+        a = F.load(d, "audit.json")
+        if not a or a.get("batch") != batch:
+            continue
+        F.save(d, "audit.json", {**a, "names": s.get("names") or [], "accounts": s.get("accounts") or [], "sample_sha256": sha})
+        F.log(d, "audit", f"{'account' if account else 'name'} {name.strip()} recorded as the auditor's ({source.strip()})")
+    return {"changed": True, key: s[key], "puzzles": len(pids)}
 
 
 def score(repo: Path, batch: str) -> dict | None:
@@ -198,10 +240,18 @@ def score(repo: Path, batch: str) -> dict | None:
     if not s:
         return None
     auditor = s.get("auditor", "")
+    who = {"auditor": auditor, "names": s.get("names") or [], "accounts": s.get("accounts") or []}
     heads = s.get("headers") or []
     pids = sorted({x["pid"] for x in s["lines"] + heads} | set(s["grids"]))
-    by_pid = {pid: marks(repo / "puzzles" / pid, auditor) for pid in pids}
-    other = {pid: marks(repo / "puzzles" / pid, auditor, others=True) for pid in pids} if auditor else {}
+    by_pid = {pid: marks(repo / "puzzles" / pid, who) for pid in pids}
+    other = {pid: marks(repo / "puzzles" / pid, who, others=True) for pid in pids} if auditor else {}
+    # the database rows already taken in, by source: the results page counts the check marks recorded and not yet taken
+    taken_in = {}
+    for pid in pids:
+        for c in C.read(repo / "puzzles" / pid):
+            site = c.get("site") or {}
+            if c.get("via") == "check" and site.get("source") and site.get("id") is not None:
+                taken_in.setdefault(site["source"], []).append(site["id"])
     rows = []
     for x in s["lines"] + heads:
         m = by_pid[x["pid"]].get(x["value"])
@@ -237,8 +287,22 @@ def score(repo: Path, batch: str) -> dict | None:
         per_puzzle.setdefault(g["pid"], {"pid": g["pid"], "lines": 0, "headers": 0, "marked": 0, "wrong": 0, "grid": True})
         per_puzzle[g["pid"]]["grid_mark"] = g["mark"]
     om = [m for ms in other.values() for m in ms.values()]
+    total = len(rows) + len(grid_rows)
+    task = {"auditor": auditor or "any person", "puzzles": len(per_puzzle), "marks": total,
+            "marked": len(marked) + len(gmarked), "left": total - len(marked) - len(gmarked),
+            "names": [n["name"] for n in who["names"]],
+            "says": (f"The audit is {auditor or 'a person'}'s{' (also marking as ' + ', '.join(n['name'] for n in who['names']) + ')' if who['names'] else ''}: open each of the {len(per_puzzle)} puzzles below; each opens in "
+                     f"check mode; mark every drawn value Right or Wrong (on Wrong, say what kind of error). "
+                     f"{total - len(marked) - len(gmarked)} of {total} marks left, as of the marks taken into the puzzles (each puzzle's "
+                     f"page counts the marks made since, recorded and not yet taken in).")}
     kind = lambda k: [r for r in marked if r["kind"] == k]
-    return {"sample": f"batches/{batch}.audit.json", "seed": s["seed"], "seed_from": s.get("seed_from", ""), "made": s["made"],
+    drawn_values = {}
+    for x in s["lines"] + heads:
+        drawn_values.setdefault(x["pid"], []).append(x["value"])
+    for pid in s["grids"]:
+        drawn_values.setdefault(pid, []).append("grid")
+    return {"task": task, "taken_in": {k: sorted(set(v)) for k, v in taken_in.items()}, "drawn_values": drawn_values,
+            "sample": f"batches/{batch}.audit.json", "seed": s["seed"], "seed_from": s.get("seed_from", ""), "made": s["made"],
             "how": s["how"], "auditor": auditor or "any person (no auditor named)", "replaces": s.get("replaces"),
             "population": {k: s["population"].get(k) for k in ("puzzles", "lines", "headers", "puzzles_with_grid")},
             "drawn": {"headers": 0, "items": s["drawn"]["lines"], **s["drawn"]},

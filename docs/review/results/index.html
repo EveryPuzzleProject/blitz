@@ -89,7 +89,7 @@ document.addEventListener("click", async ev => {
   if (!b) return;
   const by = document.getElementById("who").value.trim();
   if (!by) { alert("Type your name first (it is recorded with the confirmation)."); return; }
-  localStorage.setItem("blitz-count-who", by);
+  localStorage.setItem("blitz-name", by);
   const r = await fetch("/api/results/confirm", {method: "POST", headers: {"Content-Type": "application/json"},
     body: JSON.stringify({...JSON.parse(b.dataset.c), by, agree: b.dataset.agree === "1"})});
   if (!r.ok) { alert((await r.json()).error); return; }
@@ -190,7 +190,7 @@ function costLine(c) {
 }
 function waitsList(b) {
   if (!(b.waits || []).length) return `<p class="muted small">Nothing waits for a person.</p>`;
-  return `<ul class="items">${b.waits.map((w, i) => `<li>${w.thumb && b.waits.findIndex(x => x.pid === w.pid) === i ? `<span class="th" data-th="${esc(JSON.stringify(w.thumb))}"></span>` : ""}<a href="${esc(callLink(w.link))}">${esc(w.pid)}${w.value ? " · " + esc(w.value.split(":").slice(1).join(":") || w.value) : ""}</a> ${esc(w.title || "")} <span class="muted">${esc(w.why)}</span>${w.repeat && !SITE ? ` <button data-rp="${esc(JSON.stringify(w.repeat))}" data-agree="1">The same page as ${esc(w.repeat.same_as)}</button> <button data-rp="${esc(JSON.stringify(w.repeat))}" data-agree="0">Not the same</button>` : ""}</li>`).join("")}</ul>`;
+  return `<ul class="items">${b.waits.map((w, i) => `<li>${w.thumb && b.waits.findIndex(x => x.pid === w.pid) === i ? `<span class="th" data-th="${esc(JSON.stringify(w.thumb))}"></span>` : ""}<a href="${esc(callLink(w.link))}">${esc(w.pid)}${w.value ? " · " + esc(w.value.split(":").slice(1).join(":") || w.value) : ""}</a> ${esc(w.title || "")} <span class="muted">${esc(w.why)}</span>${w.ask ? `<div class="small ask"><b>What to decide:</b> ${esc(w.ask)}</div>` : ""}${w.repeat && !SITE ? ` <button data-rp="${esc(JSON.stringify(w.repeat))}" data-agree="1">The same page as ${esc(w.repeat.same_as)}</button> <button data-rp="${esc(JSON.stringify(w.repeat))}" data-agree="0">Not the same</button>` : ""}</li>`).join("")}</ul>`;
 }
 // a repeat the map named and its check did not pass (an insert over the page): a person says whether it is the same
 // printed page (issues/<issue>/decisions.jsonl, "repeat confirmed"); count honors it at its next run
@@ -199,7 +199,7 @@ document.addEventListener("click", async ev => {
   if (!b) return;
   const by = document.getElementById("who").value.trim();
   if (!by) { alert("Type your name first (it is recorded with the decision)."); return; }
-  localStorage.setItem("blitz-count-who", by);
+  localStorage.setItem("blitz-name", by);
   const r = await fetch("/api/results/confirm-repeat", {method: "POST", headers: {"Content-Type": "application/json"},
     body: JSON.stringify({...JSON.parse(b.dataset.rp), by, agree: b.dataset.agree === "1"})});
   if (!r.ok) { alert((await r.json()).error); return; }
@@ -220,7 +220,10 @@ function auditSection(b) {   // the batch's audit as blitz puzzle results record
   const a = b.audit;
   if (!a) return `<p class="muted small">No audit sample drawn (blitz puzzle audit-sample).</p>`;
   const f = a.lines.by_fault || {};
-  return `<div class="small">Drawn with seed <b>${esc(a.seed)}</b> <span class="muted">(${esc(a.seed_from || 'recorded')})</span> (${esc(a.sample)}, ${esc((a.made || '').slice(0, 10))}) for the auditor <b>${esc(a.auditor || '')}</b>: ${a.drawn.lines} clue lines of ${fmt(a.population.lines)} on ${a.population.puzzles} shipped puzzles, every header of each puzzle drawn (${a.drawn.headers || 0}), and ${a.drawn.grids} grids of ${a.population.puzzles_with_grid}. <span class="muted">${esc(a.how)}</span>
+  AUDITS[b.batch] = a;
+  return `${a.task ? `<p class="note"><b>Your task, if you are the auditor (${esc(a.task.auditor)}):</b> ${esc(a.task.says)}</p>` : ""}
+    <div class="small" data-pend="${esc(b.batch)}"><b>Every count here is of marks taken into the puzzles</b> (blitz puzzle take-calls), not of marks recorded. <span class="muted">Looking for marks recorded and not yet taken in…</span></div>
+    <div class="small">Drawn with seed <b>${esc(a.seed)}</b> <span class="muted">(${esc(a.seed_from || 'recorded')})</span> (${esc(a.sample)}, ${esc((a.made || '').slice(0, 10))}) for the auditor <b>${esc(a.auditor || '')}</b>: ${a.drawn.lines} clue lines of ${fmt(a.population.lines)} on ${a.population.puzzles} shipped puzzles, every header of each puzzle drawn (${a.drawn.headers || 0}), and ${a.drawn.grids} grids of ${a.population.puzzles_with_grid}. <span class="muted">${esc(a.how)}</span>
     ${a.replaces ? `<br><b>This sample replaces</b> the one drawn ${esc((a.replaces.made || '').slice(0, 16))} with seed ${esc(a.replaces.seed)} (${esc(a.replaces.sha256 || '')}): ${esc(a.replaces.why || '')}` : ''}</div>
     <table><tr><th></th><th>marked</th><th>wrong</th><th>rate and 95% bound</th></tr>
       <tr><td>clue lines and headers (the stop rule's basis)</td><td class="n">${a.lines.marked} of ${a.drawn.items || a.drawn.lines}</td><td class="n">${a.lines.wrong}</td><td>${esc(a.lines.says)}</td></tr>
@@ -285,13 +288,37 @@ function drawRun(r) {
       <div class="small"><b>Accuracy</b>: ${b.accuracy.audited_values ? `${b.accuracy.wrong} wrong of ${b.accuracy.audited_values} values audited on ${b.accuracy.puzzles} puzzle(s) (the audit marks in check mode)` : "no audit yet"}</div>
       ${editionLine(b)}
       <div class="small" style="margin-top:6px"><b>The cost line</b></div>${costLine(b.cost)}
-      <div class="small" style="margin-top:6px"><b>What waits for a person</b> <span class="muted">(each opens its call)</span></div>${waitsList(b)}${repeatsOut(b)}
+      <div class="small" style="margin-top:6px"><b>The ship queue: what waits for a person before a puzzle ships</b> <span class="muted">(each opens its call; separate from the audit above, and optional for the auditor)</span></div>${waitsList(b)}${repeatsOut(b)}
       <div class="small" style="margin-top:6px"><b>Letter corrections applied, unconfirmed</b> <span class="muted">(a reader proposed each; the edition applies it with a note; a reading call that keeps the print undoes it)</span></div>${unconfirmedList(b)}
       <details><summary class="small">the puzzles (${b.rows.length})</summary><table><tr><th>puzzle</th><th>title</th><th>state</th><th>grade</th><th>xdid</th><th>tokens</th></tr>
         ${b.rows.map(x => `<tr><td><a href="${esc(callLink("/review/puzzle/?p=" + x.pid))}">${esc(x.pid)}</a></td><td>${esc(x.title)}</td><td>${esc(x.state)}${x.shipped_before ? " (shipped before)" : ""}</td><td>${esc(x.grade || "")}</td><td class="mono">${esc(x.xdid)}</td><td class="n">${fmt(x.model.tokens)}</td></tr>`).join("")}</table></details>`).join("")}`;
 }
+// the check marks on drawn values recorded in the database (the site's calls table, or the local server's file) and not
+// yet taken in: the record lists the rows taken in by source (audit.taken_in), so this counts, and decides nothing
+const AUDITS = {};
+async function pendingMarks() {
+  const els = document.querySelectorAll("[data-pend]");
+  if (!els.length) return;
+  let rows = null, src = "";
+  if (SITE) {
+    src = "supabase:" + new URL(SITE.supabaseUrl).hostname.split(".")[0];
+    rows = await fetch(`${SITE.supabaseUrl}/rest/v1/calls?select=id,pid,value,via,choice&via=eq.check`,
+                       {headers: {apikey: SITE.supabaseAnonKey}, cache: "no-cache"}).then(r => r.ok ? r.json() : null).catch(() => null);
+  } else { src = "local:"; rows = await getj("/api/calls"); }
+  els.forEach(el => {
+    const a = AUDITS[el.dataset.pend], span = el.querySelector("span");
+    if (!rows) { span.textContent = "The marks recorded and not yet taken in could not be read."; return; }
+    const taken = new Set(Object.entries(a.taken_in || {}).filter(([k]) => k.startsWith(src)).flatMap(([, ids]) => ids));
+    const drawn = a.drawn_values || {};
+    const p = rows.filter(r => r.via === "check" && ["right", "wrong"].includes(r.choice) && (drawn[r.pid] || []).includes(r.value) && !taken.has(r.id));
+    const vals = new Set(p.map(r => r.pid + " " + r.value));
+    span.className = "";
+    span.textContent = p.length ? `${p.length} mark${p.length === 1 ? "" : "s"} on ${vals.size} drawn value${vals.size === 1 ? "" : "s"} recorded ${SITE ? "on the site" : "on this local server"} and not yet taken in (any name; only the auditor's are scored once taken in).`
+                                : `No marks recorded ${SITE ? "on the site" : "on this local server"} wait to be taken in.`;
+  });
+}
 async function main() {
-  document.getElementById("who").value ||= localStorage.getItem("blitz-count-who") || "";
+  document.getElementById("who").value ||= localStorage.getItem("blitz-name") || localStorage.getItem("blitz-count-who") || "";
   const all = await loadAll(), r = {results: all.harvest};
   const runHtml = all.run.map(drawRun).join("");
   if (!r.results.length && !runHtml) { document.getElementById("out").innerHTML = `<p class="muted">No results recorded yet (blitz puzzle results, blitz harvest results).</p>`; return; }
@@ -309,6 +336,7 @@ async function main() {
       <details ${l.items.length <= 12 ? "open" : ""}><summary>show</summary><ul class="items">${l.items.map(i => `<li>${i.link ? `<a href="${esc(i.link)}">${esc(i.text)}</a>` : esc(i.text)}${i.note ? ` <span class="muted">${esc(i.note)}</span>` : ""}${i.confirm ? confirmed(res, i.confirm) : ""}${i.confirm && i.confirm.field === "clue_pages+" ? `<div class="ev" data-ev="${esc(JSON.stringify(i.confirm))}"><span class="muted small">…</span></div>` : ""}</li>`).join("")}</ul></details>`).join("")}
   `).join("");
   document.querySelectorAll("[data-ev]").forEach(el => evidence(el, JSON.parse(el.dataset.ev)));
+  pendingMarks();
   // each waiting or held puzzle's thumbnail: its grid page, cut to the area its milestone recorded (puzzle.json pages)
   document.querySelectorAll("[data-th]").forEach(async el => {
     const t = JSON.parse(el.dataset.th);
