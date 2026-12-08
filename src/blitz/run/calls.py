@@ -29,7 +29,11 @@ from pathlib import Path
 
 from . import folder as F
 
-CHOICES = ("reading", "typed", "cannot tell", "misprint", "wrong")
+CHOICES = ("reading", "typed", "cannot tell", "misprint", "wrong", "right")
+# How the page asked: the call (a value opened), check mode (the audit: a person checks values against the scan and
+# marks each right or wrong), or a bug report. `right` is an audit mark only: it settles and changes nothing, and is
+# never a standing call; the results page counts right and wrong marks made in check mode as the audited sample.
+VIA = ("call", "check", "report")
 UNREADABLE = "[unreadable]"
 VALUE_ID = re.compile(r"(header:[A-Za-z][\w-]*|grid|cell:r\d+c\d+|clue:[AD]\d+(\^[A-Za-z][\w-]*)?)")
 
@@ -45,7 +49,7 @@ def standing(puzzle: Path) -> dict[str, dict]:
     """{value id: the person's call that stands on it}: each value's latest call by a person."""
     out: dict[str, dict] = {}
     for c in read(puzzle):
-        if (c.get("who") or {}).get("kind") == "person":
+        if (c.get("who") or {}).get("kind") == "person" and c.get("choice") != "right":
             out[c["value"]] = c
     return out
 
@@ -103,7 +107,12 @@ def to_line(puzzle: Path, row: dict, taken_at: str, source: str = "", kind: str 
         return None, f"choice {ch!r} is not one of {', '.join(CHOICES)}"
     vals = _values(puzzle)
     a, b = F.voting(puzzle)
-    if vid == "grid" and ch not in ("reading", "wrong"):
+    via = row.get("via") or "call"
+    if via not in VIA:
+        return None, f"via {via!r} is not one of {', '.join(VIA)}"
+    if ch == "right" and via != "check":
+        return None, "a right mark is made in check mode (the audit)"
+    if vid == "grid" and ch not in ("reading", "wrong", "right"):
         return None, "the grid's shape takes only a reading or a wrong mark"
     shown_all = row.get("shown") or {}
     if "value" not in shown_all:
@@ -114,7 +123,7 @@ def to_line(puzzle: Path, row: dict, taken_at: str, source: str = "", kind: str 
                       "make the call again")
     in_reading = any(vid in v for v in vals.values())
     if not in_reading and vid != "grid":
-        if not (vid in _slot_clues(puzzle) and ch in ("typed", "wrong", "cannot tell")):
+        if not (vid in _slot_clues(puzzle) and ch in ("typed", "wrong", "cannot tell", "right")):
             return None, (f"{vid} is a value of neither reading" + (" (a clue neither reader wrote can be typed)"
                                                                      if vid in _slot_clues(puzzle) else ""))
     pick, chosen = None, None
@@ -146,8 +155,8 @@ def to_line(puzzle: Path, row: dict, taken_at: str, source: str = "", kind: str 
             "seen": None, "who": ({"kind": "agent", "name": agent} if kind == "agent" else
                                   {"kind": kind, "name": who[:40], **({"account": row["user_id"]} if row.get("user_id") else {})}),
             "how": "sight", "crop": {"tightness": (row.get("shown") or {}).get("tightness") or "not shown"},
-            "why": (row.get("note") or "").strip(), "settles": ch != "wrong" and kind == "person",
-            **({"waits": f"marked wrong by {who}" + (f": {row['note'].strip()}" if (row.get("note") or "").strip() else "")}
+            "why": (row.get("note") or "").strip(), "settles": ch not in ("wrong", "right") and kind == "person", "via": via,
+            **({} if ch == "right" else {"waits": f"marked wrong by {who}" + (f": {row['note'].strip()}" if (row.get("note") or "").strip() else "")}
                if ch == "wrong" else {"waits": f"{'an agent' if kind == 'agent' else 'a local test'}'s call settles nothing: a person's is needed"} if kind != "person" else {}),
             "site": {"source": source, "id": row.get("id")}, "taken_in": taken_at,
             "shown": {"value": shown_all["value"], **({"transcription": shown_all["transcription"]} if shown_all.get("transcription") else {})}}

@@ -1,0 +1,48 @@
+--- old/xd/games1980-11-01c.xd
++++ new/xd/games1980-11-01c.xd
+@@ -1,12 +1,10 @@
+-Title: Over the Rainbow **
++Title: Over the Rainbow
++Difficulty: ★★
+ Author: Grace Fabbroni
++Byline: by Grace Fabbroni
+ Date: 1980-11-01
+-Byline: by Grace Fabbroni
+-Solution: matched
++Source: https://archive.org/details/Games-Magazine-November-December-1980-images/page/n45/mode/2up
+ Solution-Source: https://archive.org/details/Games-Magazine-November-December-1980-images/page/n104/mode/2up
+-Source: https://archive.org/details/Games-Magazine-November-December-1980-images/page/n45/mode/2up
+-Assembly: hands-off: the harvest's regions, parts linked by assembly (xword-ocr), no person's edits
+-Text-Review: AI reviewer (claude-fable-5-1): 4 change(s), listed in the review
+ 
+ 
+ SLOB#SCANS#SURF
+@@ -38,7 +36,7 @@
+ A20. Telephone book section: 3 wds. ~ THEYELLOWPAGES
+ A23. Blackguards ~ CADS
+ A24. Gray mineral ~ EMERY
+-A25. "We'll have a blue ___ . . ." ~ ROOM
++A25. "We'll have a blue ___ ..." ~ ROOM
+ A27. Cubic meter ~ STERE
+ A30. Brass instrument ~ TUBA
+ A31. Off the track ~ AFIELD
+@@ -46,7 +44,7 @@
+ A36. Kipling poem, with "The": 3 wds. ~ WHITEMANSBURDEN
+ A39. Table scrap ~ ORT
+ A40. Use a blue pencil ~ DELETE
+-A41. ___, meeny . . . ~ EENY
++A41. ___, meeny ... ~ EENY
+ A42. Coins for Trevi Fountain ~ LIRAS
+ A43. June 6, 1944 ~ DDAY
+ A44. Of the eye ~ OPTIC
+@@ -103,10 +101,3 @@
+ D53. Racetrack shape ~ OVAL
+ D54. Verne's Captain ~ NEMO
+ D58. Cheesecloth, for instance ~ NET
+-
+-
+-OCR review flags:
+-A25: blank-from-image
+-A41: blank-from-image
+-D6: blank-from-image
+-D47: blank-from-image

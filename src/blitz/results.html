@@ -3,12 +3,14 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Harvest results</title>
+<title>Results</title>
 <style>
-/* The harvest results page, smallest form (blitz design/rethink.md section 4, slice 3). Draws each publication's
-   harvest/results.json as recorded by `blitz harvest results` (the scoring's output): stop conditions, scores,
-   cost per tier, and lists of what waits for a person, each line linking to the page that shows it. It
-   computes nothing. */
+/* The results page (blitz design/rethink.md section 4; slices 3 and 5). Draws, as recorded, each publication's run
+   results (results/<pub>.json, `blitz puzzle results`: per batch and over time, the count, shipped by grade, waiting,
+   held by reason, accuracy from the audited sample, the cost line, and what waits for a person, each line opening its
+   call) and its harvest results (harvest/results.json, `blitz harvest results`: stop conditions, scores, cost per tier).
+   It computes nothing: every number is the record's. On the review site (config.js) it reads the files from R2
+   (`blitz puzzle site-files`); the local server's confirm buttons are not shown there. */
 :root { --paper:#f3f4f1; --sheet:#fff; --ink:#1d2124; --muted:#5d6468; --rule:#d9dcd6; --red:#b8322a; --red-soft:#f6dcd8;
   --green:#2f6b4f; --green-soft:#dcebe2; --amber:#8a5a00; --amber-soft:#fbecc5; --blue:#2f5aa8;
   --f-body:"Source Sans 3","Segoe UI",system-ui,sans-serif; --f-display:"Source Serif 4",Georgia,serif; --f-mono:"IBM Plex Mono",ui-monospace,Consolas,monospace }
@@ -43,13 +45,14 @@ details summary { cursor: pointer; color: var(--blue) }
 </head>
 <body>
 <div class="wrap">
-  <h1>Harvest results</h1>
-  <div class="muted small">Each publication's <span class="mono">harvest/results.json</span>, as the scoring recorded it. <a href="/review/count/">The count page</a> · <a href="/review/puzzle/">the puzzles</a></div>
-  <div class="muted small" style="margin-top:6px">Your name <input id="who" size="14" placeholder="your name"> (recorded with a confirmation)</div>
+  <h1>Results</h1>
+  <div class="muted small">Each publication's run results (<span class="mono">results/&lt;pub&gt;.json</span>) and harvest results (<span class="mono">harvest/results.json</span>), as recorded. <a href="../count/">The count page</a> · <a href="../puzzle/">the puzzles</a></div>
+  <div class="muted small" style="margin-top:6px" id="wholine">Your name <input id="who" size="14" placeholder="your name"> (recorded with a confirmation or a publish)</div>
   <div id="out"></div>
 </div>
 <script src="../puzzle/xd.js"></script>
 <script>
+// (the site build puts config.js and supabase-js before this script)
 const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 const cell = v => (typeof v === "number") ? `<td class="n">${v}</td>` : `<td>${v && typeof v === "object" && v.link ? `<a href="${esc(v.link)}">${esc(v.text)}</a>` : esc(v)}</td>`;
 function verdict(s) {
@@ -59,6 +62,7 @@ function verdict(s) {
 // A truth correction is confirmed by a person who looked at the puzzle's proof page: the latest decision
 // naming the correction (harvest/decisions.jsonl, drawn as recorded) stands.
 function confirmed(res, c) {
+  if (SITE) return "";   // the local server's confirm buttons write the repo's decision files: not on the site
   const d = (res.decisions || []).filter(x => x.what === "truth correction confirmed" && x.pid === c.pid && x.field === c.field && JSON.stringify(x.value) === JSON.stringify(c.value)).pop();
   const arg = esc(JSON.stringify({pub: res.publication, ...c}));
   return d ? ` <span class="pill ${d.agree ? "pass" : "met"}">${d.agree ? "confirmed" : "disputed"} by ${esc(d.by)} ${esc(d.at.slice(0, 10))}</span>`
@@ -82,7 +86,7 @@ document.addEventListener("click", async ev => {
 const getj = u => fetch(u, {cache: "no-store"}).then(r => r.ok ? r.json() : null).catch(() => null);
 const gett = u => fetch(u, {cache: "no-store"}).then(r => r.ok ? r.text() : null).catch(() => null);
 async function leafImage(scan, leaf) {
-  const n = `/files/scans/${encodeURIComponent(scan)}/leaf${String(leaf).padStart(4, "0")}`;
+  const n = `${PFILES}/scans/${encodeURIComponent(scan)}/leaf${String(leaf).padStart(4, "0")}`;
   const [info, im] = await Promise.all([getj(n + ".json"), new Promise((ok, no) => { const i = new Image(); i.onload = () => ok(i); i.onerror = no; i.src = n + ".jpg"; })]);
   return {im, k: im.naturalWidth / ((info && info.width) || im.naturalWidth), W: (info && info.width) || im.naturalWidth, H: (info && info.height) || im.naturalHeight};
 }
@@ -97,7 +101,7 @@ function draw(pg, r, boxes, w) {
   return c;
 }
 async function evidence(el, c) {
-  const [scan, leaf] = c.value, pid = c.pid, base = `/files/${encodeURIComponent(pid)}`;
+  const [scan, leaf] = c.value, pid = c.pid, base = `${PFILES}/${encodeURIComponent(pid)}`;
   const [pj, tr, tx] = await Promise.all([getj(`${base}/puzzle.json`), getj(`${base}/trace.json`), gett(`${base}/transcription.xd`)]);
   const page = ((pj && pj.pages) || []).find(g => g.scan === scan && +g.leaf === +leaf);
   const x = parseXd(tx || ""), main = x.clues;   // the puzzle page's own parser (../puzzle/xd.js)
@@ -105,7 +109,7 @@ async function evidence(el, c) {
   const on = v => ((v && v.boxes) || []).filter(b => b.box && b.scan === scan && +b.leaf === +leaf);
   const here = alt.filter(a => on((tr && tr.values || {})[a.id]).length);
   const first = here.slice(0, 4), setName = (page && page.set) || (here[0] ? here[0].set + " Clues" : `clues on leaf ${leaf}`);
-  const link = `/review/puzzle/?p=${encodeURIComponent(pid)}&check=1${first[0] ? "&v=" + encodeURIComponent(first[0].id) : ""}`;
+  const link = callLink(`/review/puzzle/?p=${encodeURIComponent(pid)}&check=1${first[0] ? "&v=" + encodeURIComponent(first[0].id) : ""}`);
   let html = `<div class="q">Are these the ${esc(setName)} for this puzzle? <span class="muted small">(${esc(scan)} leaf ${esc(leaf)})</span></div>`;
   if (first.length) {
     html += `<div class="small">How the transcription pairs them: each ${esc(first[0].set)} clue carries the number of a clue and its answer. The first ${first.length} of ${here.length} on this leaf:</div>
@@ -122,7 +126,7 @@ async function evidence(el, c) {
     const pg = await leafImage(scan, leaf), imgs = el.querySelector(".imgs");
     // with nothing paired, the named leaf's scan is the evidence: drawn large, the full scan a click away
     const whole = draw(pg, [0, 0, pg.W, pg.H], boxes, first.length ? 240 : 420), full = document.createElement("a");
-    full.href = `/files/scans/${encodeURIComponent(scan)}/leaf${String(leaf).padStart(4, "0")}.jpg`; full.target = "_blank"; full.rel = "noopener";
+    full.href = `${PFILES}/scans/${encodeURIComponent(scan)}/leaf${String(leaf).padStart(4, "0")}.jpg`; full.target = "_blank"; full.rel = "noopener";
     full.title = "the full scan"; full.appendChild(whole); imgs.appendChild(full);
     if (boxes.length) {
       const u = [Math.min(...boxes.map(b => b[0])), Math.min(...boxes.map(b => b[1])), Math.max(...boxes.map(b => b[2])), Math.max(...boxes.map(b => b[3]))];
@@ -131,11 +135,106 @@ async function evidence(el, c) {
     }
   } catch (e) { el.querySelector(".imgs").innerHTML = `<span class="muted small">the page image is not here</span>`; }
 }
+// ---- the run's results (results/<pub>.json): drawn as recorded -------------------------------------------------------
+const SITE = window.BLITZ_SITE || null;   // on the review site (config.js); absent on the local server
+const FILES = SITE ? SITE.filesBase.replace(/\/$/, "") + "/results" : null;
+const PFILES = SITE ? SITE.filesBase.replace(/\/$/, "") + "/puzzles" : "/files";   // the puzzle folders' files
+async function loadAll() {
+  if (!SITE) {
+    const [run, harvest] = await Promise.all([getj("/api/run-results"), getj("/api/results")]);
+    return {run: (run && run.results) || [], harvest: (harvest && harvest.results) || []};
+  }
+  const idx = await getj(`${FILES}/index.json`) || {run: [], harvest: []};
+  const run = await Promise.all((idx.run || []).map(n => getj(`${FILES}/${n}`)));
+  const harvest = await Promise.all((idx.harvest || []).map(n => getj(`${FILES}/${n}`)));
+  return {run: run.filter(Boolean), harvest: harvest.filter(Boolean)};
+}
+const fmt = (v, d = 0) => v === null || v === undefined ? "—" : Number(v).toLocaleString("en-US", {minimumFractionDigits: d, maximumFractionDigits: d});
+const callLink = l => SITE ? "../puzzle/" + l.replace(/^\/review\/puzzle\//, "") : l;
+function states(b) {
+  const s = b.states, g = Object.entries(b.shipped_by_grade || {}).map(([k, n]) => `${n} ${esc(k)}`).join(", ");
+  const h = Object.entries(b.held_by_reason || {}).map(([k, n]) => `${n} ${esc(k)}`).join(", ");
+  return `<table><tr><th>the issues printed</th><th>in this batch</th><th>counted</th><th>located</th><th>read</th><th>settled</th><th>shipped, by grade</th><th>waiting</th><th>held, by reason</th><th>out</th></tr>
+    <tr><td>${fmt(b.printed.in_scope)} in scope, ${fmt(b.printed.out)} out <span class="muted small">(${b.printed.issues} issue${b.printed.issues === 1 ? "" : "s"}, count.json)</span></td>
+    <td class="n">${b.puzzles}</td><td class="n">${s.counted}</td><td class="n">${s.located}</td><td class="n">${s.read}</td><td class="n">${s.settled}</td>
+    <td>${s.shipped}${g ? ` <span class="muted small">(${g})</span>` : ""}</td>
+    <td>${s.waiting}${(b.reopened || []).length ? ` <span class="muted small">(${b.reopened.length} shipped before a call sent ${b.reopened.length === 1 ? "it" : "them"} back)</span>` : ""}</td>
+    <td>${s.held}${h ? ` <span class="muted small">(${h})</span>` : ""}</td><td class="n">${s.out}</td></tr></table>`;
+}
+function costLine(c) {
+  const p = c.per_shipped || {};
+  return `<table><tr><th></th><th>tokens</th><th>hours</th><th>owner messages</th><th>$</th><th>from</th></tr>
+    <tr><td>readers and adjudicator</td><td class="n">${fmt(c.model.tokens)}</td><td class="n">${fmt(c.model.hours, 2)}</td><td></td><td class="n">${fmt(c.model.dollars, 2)}</td><td class="small muted">${esc(c.model.from)} (${c.model.readings} readings)</td></tr>
+    <tr><td>harvest map, its share</td><td class="n">${fmt(c.harvest_map.tokens)}</td><td class="n">${fmt(c.harvest_map.hours, 2)}</td><td></td><td class="n">${fmt(c.harvest_map.dollars, 2)}</td><td class="small muted">${esc(c.harvest_map.from)}</td></tr>
+    <tr><td>operating sessions</td><td class="n">${fmt(c.operating.tokens)}</td><td class="n">${fmt(c.operating.hours, 2)}</td><td class="n">${fmt(c.operating.owner_messages)}</td><td class="n">${fmt(c.operating.dollars, 2)}</td><td class="small muted">${esc(c.operating.from)}</td></tr>
+    <tr><th>all</th><th class="n">${fmt(c.tokens)}</th><th class="n">${fmt(c.hours, 2)}</th><th class="n">${fmt(c.owner_messages)}</th><th class="n">${fmt(c.dollars, 2)}</th><td></td></tr>
+    <tr><th>per shipped puzzle</th><th class="n">${fmt(p.tokens)}</th><th class="n">${fmt(p.hours, 2)}</th><th class="n">${fmt(p.owner_messages, 2)}</th><th class="n">${fmt(p.dollars, 2)}</th><td></td></tr></table>
+    ${c.development && c.development.rows.length ? `<div class="small" style="margin-top:4px">Apart from the above: <b>development</b> (building the tools this batch ran on), ${fmt(c.development.tokens)} tokens, ${fmt(c.development.hours, 2)} hours, ${fmt(c.development.owner_messages)} owner messages, $${fmt(c.development.dollars, 2)} <span class="muted">(${esc(c.development.from)})</span></div>` : ""}
+    <div class="muted small note">${esc(c.rate)}</div>`;
+}
+function waitsList(b) {
+  if (!(b.waits || []).length) return `<p class="muted small">Nothing waits for a person.</p>`;
+  return `<ul class="items">${b.waits.map(w => `<li><a href="${esc(callLink(w.link))}">${esc(w.pid)}${w.value ? " · " + esc(w.value.split(":").slice(1).join(":") || w.value) : ""}</a> ${esc(w.title || "")} <span class="muted">${esc(w.why)}</span></li>`).join("")}</ul>`;
+}
+let SB = null, AM_PUBLISHER = false, PUBLIVE = {};
+async function publisher() {
+  if (!SITE || !window.supabase) return;
+  SB ||= window.supabase.createClient(SITE.supabaseUrl, SITE.supabaseAnonKey);
+  try {
+    const {data: {session}} = await SB.auth.getSession();
+    if (session && session.user) {
+      const r = await SB.from("edition_publishers").select("user_id").eq("user_id", session.user.id);
+      AM_PUBLISHER = !r.error && (r.data || []).length > 0;
+    }
+    const rows = await fetch(`${SITE.supabaseUrl}/rest/v1/edition_publish?select=batch,who,published,at&order=at`, {headers: {apikey: SITE.supabaseAnonKey}, cache: "no-cache"}).then(r => r.ok ? r.json() : []);
+    for (const r of rows) PUBLIVE[r.batch] = r;
+  } catch (e) { AM_PUBLISHER = false; }
+}
+function editionLine(b) {
+  const e = b.editions || {}, rows = Object.entries(e.rows || {}).map(([k, n]) => `${n} ${esc(k)}`).join(", ");
+  const others = (e.shipped_in || []).filter(x => x !== b.batch);
+  const live = PUBLIVE[b.batch], now = live ? !!live.published : !!e.published;
+  return `<div class="small"><b>The edition</b>: ${e.published ? `published ${esc((e.published.at || "").slice(0, 10))} by ${esc(e.published.by)}` : "this batch's edition is not published"}${rows ? ` · shipped.tsv rows: ${rows}` : ""}`
+    + (others.length ? ` · <span class="muted">re-shipped puzzles keep the batch they first shipped in (${others.map(x => `${esc(x)}: ${(e.shipped_in_published || {})[x] ? "published" : "not published"}`).join("; ")})</span>` : "")
+    + (live && !!live.published !== !!e.published ? ` <span class="muted">· since the record: ${live.published ? "published" : "taken back"} on the site ${esc((live.at || "").slice(0, 10))}; <code>blitz puzzle ship</code> takes it in</span>` : "")
+    + (SITE && AM_PUBLISHER ? ` <button data-pub="${esc(b.batch)}" data-on="${now ? 0 : 1}">${now ? "Take the edition back" : "Publish the edition"}</button>` : "") + `</div>`;
+}
+document.addEventListener("click", async ev => {
+  const b = ev.target.closest("button[data-pub]");
+  if (!b) return;
+  const on = b.dataset.on === "1", batch = b.dataset.pub;
+  if (!confirm(on ? `Publish the edition of ${batch}? Its puzzles' editions are listed as published once blitz puzzle ship takes the mark in.` : `Take the edition of ${batch} back? This recalls nothing a reader already took.`)) return;
+  b.disabled = true;
+  try {
+    let {data: {session}} = await SB.auth.getSession();
+    if (!session) { const x = await SB.auth.signInAnonymously(); if (x.error) throw x.error; session = x.data.session; }
+    const w = await SB.from("edition_publish").upsert({batch, user_id: session.user.id, who: (document.getElementById("who").value || "").slice(0, 40), published: on,
+      note: on ? "edition published on the results page" : "taken back on the results page", at: new Date().toISOString()});
+    if (w.error) throw w.error;
+    await publisher(); main();
+  } catch (e) { b.disabled = false; b.insertAdjacentHTML("afterend", `<span class="small" style="color:var(--red)"> not recorded: ${esc(e.message || e)}</span>`); }
+});
+function drawRun(r) {
+  const bs = r.batches || [];
+  return `<h2>${esc(r.publication)}: the run</h2>
+    <div class="muted small">recorded ${esc((r.made || "").slice(0, 16).replace("T", " "))} (blitz puzzle results) · every puzzle folder: ${esc(r.whole.line)}</div>
+    ${bs.length > 1 || bs.length ? `<h3>Over time</h3><table><tr><th>batch</th><th>began</th><th>puzzles</th><th>shipped</th><th>waiting</th><th>held</th><th>tokens</th><th>$</th><th>$ per shipped</th><th>owner messages</th><th>accuracy</th></tr>
+      ${(r.over_time || []).map(o => `<tr><td><a href="#b-${esc(o.batch)}">${esc(o.batch)}</a></td><td>${esc(o.began)}</td><td class="n">${o.puzzles}</td><td class="n">${o.shipped}</td><td class="n">${o.waiting}</td><td class="n">${o.held}</td><td class="n">${fmt(o.tokens)}</td><td class="n">${fmt(o.dollars, 2)}</td><td class="n">${fmt(o.dollars_per_shipped, 2)}</td><td class="n">${fmt(o.owner_messages)}</td><td>${esc(o.accuracy)}</td></tr>`).join("")}</table>` : ""}
+    ${bs.map(b => `<h3 id="b-${esc(b.batch)}">Batch ${esc(b.batch)}</h3><div class="small">${esc(b.line)}</div>
+      ${states(b)}
+      <div class="small"><b>Accuracy</b>: ${b.accuracy.audited_values ? `${b.accuracy.wrong} wrong of ${b.accuracy.audited_values} values audited on ${b.accuracy.puzzles} puzzle(s) (the audit marks in check mode)` : "no audit yet"}</div>
+      ${editionLine(b)}
+      <div class="small" style="margin-top:6px"><b>The cost line</b></div>${costLine(b.cost)}
+      <div class="small" style="margin-top:6px"><b>What waits for a person</b> <span class="muted">(each opens its call)</span></div>${waitsList(b)}
+      <details><summary class="small">the puzzles (${b.rows.length})</summary><table><tr><th>puzzle</th><th>title</th><th>state</th><th>grade</th><th>xdid</th><th>tokens</th></tr>
+        ${b.rows.map(x => `<tr><td><a href="${esc(callLink("/review/puzzle/?p=" + x.pid))}">${esc(x.pid)}</a></td><td>${esc(x.title)}</td><td>${esc(x.state)}${x.shipped_before ? " (shipped before)" : ""}</td><td>${esc(x.grade || "")}</td><td class="mono">${esc(x.xdid)}</td><td class="n">${fmt(x.model.tokens)}</td></tr>`).join("")}</table></details>`).join("")}`;
+}
 async function main() {
   document.getElementById("who").value ||= localStorage.getItem("blitz-count-who") || "";
-  const r = await (await fetch("/api/results")).json();
-  if (!r.results.length) { document.getElementById("out").innerHTML = `<p class="muted">No results recorded yet (blitz harvest results).</p>`; return; }
-  document.getElementById("out").innerHTML = r.results.map(res => `
+  const all = await loadAll(), r = {results: all.harvest};
+  const runHtml = all.run.map(drawRun).join("");
+  if (!r.results.length && !runHtml) { document.getElementById("out").innerHTML = `<p class="muted">No results recorded yet (blitz puzzle results, blitz harvest results).</p>`; return; }
+  document.getElementById("out").innerHTML = runHtml + r.results.map(res => `
     <h2>${esc(res.title || res.publication)}</h2>
     <div class="muted small">scored ${esc((res.made || "").slice(0, 16).replace("T", " "))} · recorded ${esc((res.recorded || "").slice(0, 16).replace("T", " "))} · ${esc(res.scope || "")}</div>
     ${res.summary ? `<p class="note">${esc(res.summary)}</p>` : ""}
@@ -149,8 +248,16 @@ async function main() {
       <details ${l.items.length <= 12 ? "open" : ""}><summary>show</summary><ul class="items">${l.items.map(i => `<li>${i.link ? `<a href="${esc(i.link)}">${esc(i.text)}</a>` : esc(i.text)}${i.note ? ` <span class="muted">${esc(i.note)}</span>` : ""}${i.confirm ? confirmed(res, i.confirm) : ""}${i.confirm && i.confirm.field === "clue_pages+" ? `<div class="ev" data-ev="${esc(JSON.stringify(i.confirm))}"><span class="muted small">…</span></div>` : ""}</li>`).join("")}</ul></details>`).join("")}
   `).join("");
   document.querySelectorAll("[data-ev]").forEach(el => evidence(el, JSON.parse(el.dataset.ev)));
+  if (SITE) document.querySelectorAll('a[href*="/count/"]').forEach(x => {   // the count page is the local server's only
+    const t = document.createElement("span"); t.textContent = x.textContent; t.title = "the count page is on the local server"; x.replaceWith(t); });
+  if (SITE) {   // a puzzle whose folder is not on the site (R2 puzzles/index.json) is named, not linked: no link leads nowhere
+    const idx = await getj(`${PFILES}/index.json`), on = new Set(((idx && idx.puzzles) || []).map(p => p.id));
+    document.querySelectorAll('a[href*="puzzle/?p="]').forEach(x => {
+      if (on.has(new URL(x.href, location.href).searchParams.get("p"))) return;
+      const t = document.createElement("span"); t.textContent = x.textContent; t.title = "this puzzle's folder is not on the site yet"; x.replaceWith(t); });
+  }
 }
-main();
+publisher().then(main, main);
 </script>
 </body>
 </html>

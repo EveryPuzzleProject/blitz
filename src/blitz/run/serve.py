@@ -63,11 +63,17 @@ def leaf_info(cache: Path, scan: str, leaf: int) -> dict | None:
         return {"scan": scan, "leaf": leaf, "width": im.width, "height": im.height}
 
 
-def bundle(dirs: dict[str, Path], cache: Path, out: Path, width: int = 2400) -> dict:
-    """The page's files in a folder (for R2's `puzzles/` prefix): index.json, each folder's files, and each page
-    image the folders name, at most `width` pixels wide, with its full-scan size."""
+def bundle(dirs: dict[str, Path], cache: Path, root: Path, harvest: list[Path] = (), width: int = 2400) -> dict:
+    """The pages' files in a folder laid out as the R2 bucket is (upload `root` to the bucket's root):
+    - puzzles/: index.json, each folder's files, and each page image the folders name, at most `width` pixels
+      wide, with its full-scan size (the puzzle page and the call);
+    - results/: each harvest repo's run results (results/<pub>.json, `blitz puzzle results`) and harvest
+      results (harvest-<pub>.json, harvest/results.json with its confirmations), and an index.json naming them
+      (the results page)."""
     from PIL import Image
-    out = Path(out)
+    root = Path(root)
+    res = write_results(harvest, root / "results") if harvest else None
+    out = root / "puzzles"
     out.mkdir(parents=True, exist_ok=True)
     (out / "index.json").write_text(json.dumps(index(dirs), indent=1, ensure_ascii=False) + "\n", encoding="utf-8", newline="\n")
     leaves, n = set(), 0
@@ -92,7 +98,33 @@ def bundle(dirs: dict[str, Path], cache: Path, out: Path, width: int = 2400) -> 
                 im = im.resize((width, round(im.height * width / im.width)), Image.LANCZOS)
             im.save(out / "scans" / scan / f"leaf{leaf:04d}.jpg", "JPEG", quality=82, optimize=True)
         (out / "scans" / scan / f"leaf{leaf:04d}.json").write_text(json.dumps(info) + "\n", encoding="utf-8")
-    return {"puzzles": len(dirs), "files": n, "pages": len(leaves) - len(missing), "missing": missing}
+    return {"puzzles": len(dirs), "files": n, "pages": len(leaves) - len(missing), "missing": missing, "results": res}
+
+
+def run_results(repos: list[Path]) -> dict:
+    """Each repo's run results (results/<pub>.json), as `blitz puzzle results` recorded them."""
+    out = []
+    for r in repos:
+        for f in sorted((Path(r) / "results").glob("*.json")):
+            out.append(json.loads(f.read_text(encoding="utf-8")))
+    return {"results": out}
+
+
+def write_results(repos: list[Path], out: Path) -> dict:
+    """The results page's files for R2's `results/` prefix (copies of the records; nothing computed here)."""
+    from ..harvest import views as V
+    out.mkdir(parents=True, exist_ok=True)
+    idx = {"run": [], "harvest": []}
+    for r in run_results(repos)["results"]:
+        name = f"{r['publication']}.json"
+        (out / name).write_text(json.dumps(r, indent=1, ensure_ascii=False) + "\n", encoding="utf-8", newline="\n")
+        idx["run"].append(name)
+    for r in V.results(list(repos))["results"]:
+        name = f"harvest-{r.get('publication', 'x')}.json"
+        (out / name).write_text(json.dumps(r, indent=1, ensure_ascii=False) + "\n", encoding="utf-8", newline="\n")
+        idx["harvest"].append(name)
+    (out / "index.json").write_text(json.dumps(idx, indent=1) + "\n", encoding="utf-8", newline="\n")
+    return idx
 
 
 # ---- the local server ---------------------------------------------------------------------------------------
@@ -110,7 +142,7 @@ class LocalCalls:
         return [r for r in rows if pid is None or r.get("pid") == pid]
 
     def insert(self, row: dict) -> dict:
-        keep = ("pid", "value", "choice", "reading", "typed", "correction", "note", "who", "shown")
+        keep = ("pid", "value", "choice", "reading", "typed", "correction", "note", "who", "shown", "via")
         with self.lock:
             rows = self.rows()
             r = {"id": max([x.get("id", 0) for x in rows] + [0]) + 1, **{k: row.get(k) for k in keep},
@@ -183,6 +215,8 @@ def serve(dirs: dict[str, Path], cache: Path, calls_file: Path, port: int = 8765
                 if pub not in repos or issue not in V.all_issues(repos[pub]):
                     return self.json({"error": "not an issue of the harvest"}, 404)
                 return self.json(V.count_data(repos[pub], issue))
+            if path == "/api/run-results":
+                return self.json(run_results(list(repos.values())))
             if path == "/api/results":
                 return self.json(V.results(list(repos.values())))
             m = CROP.fullmatch(path)

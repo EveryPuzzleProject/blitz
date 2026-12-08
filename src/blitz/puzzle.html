@@ -52,7 +52,7 @@ input[type=text] { font-weight: 400; cursor: text }
 .b-doubt, .b-guess { background: var(--amber-soft); color: var(--amber) }
 .b-solved { background: var(--blue-soft); color: var(--blue) }
 .b-typed { background: var(--violet-soft); color: var(--violet) }
-.b-call, .b-model { background: var(--green-soft); color: var(--green) }
+.b-call, .b-model, .b-right { background: var(--green-soft); color: var(--green) }
 .b-site { background: var(--hl); color: var(--ink) }
 .b-agent { background: transparent; color: var(--muted); border: 1px solid var(--muted) }
 .b-nobox { background: transparent; color: var(--muted); border: 1px dashed var(--muted) }
@@ -203,9 +203,12 @@ function facts(id) {
   for (const x of dbts) out.push([x.confidence === 'guess' ? 'guess' : 'doubt', `${x.confidence === 'guess' ? 'guess' : 'doubt'} (${x.reading})`]);
   if (has('solved_not_read')) out.push(['solved', 'solved, not read']);
   if (has('typed')) out.push(['typed', 'typed by hand']);
+  for (const x of (d.misprints_proposed || []).filter(x => x.value === id))   // decide's record: the edition corrects it, with a note
+    out.push(['doubt', `misprint? the edition reads '${x.meant}' for '${x.printed}' (${x.by})`]);
   const cs = P.calls.filter(c => c.value === id);
-  if (cs.some(c => c.who?.kind === 'person' && c.choice !== 'wrong')) out.push(['call', 'call']);
+  if (cs.some(c => c.who?.kind === 'person' && !['wrong', 'right'].includes(c.choice))) out.push(['call', 'call']);
   else if (cs.some(c => c.who?.kind === 'model' && c.settles)) out.push(['model', 'model call']);
+  if (cs.some(c => c.who?.kind === 'person' && c.choice === 'right')) out.push(['right', 'checked right']);
   if (cs.some(c => c.who?.kind === 'agent' || c.who?.kind === 'local test')) out.push(['agent', 'agent or test call: settles nothing']);
   if (pendingRows().some(r => r.value === id)) out.push(['site', 'on the site, not taken in']);
   if (id.startsWith('clue:') || id.startsWith('header:')) {
@@ -346,7 +349,7 @@ function row(id, pair) {
   return `<div class="v${alt && pair ? ' alt' : ''}${OPEN === id ? ' on' : ''}" tabindex="0" data-v="${esc(id)}" id="v-${esc(id)}"><span class="k">${esc(k)}</span>
     <span class="t">${v === null ? '<span class="muted">(not in the transcription)</span>' : esc(v)}${c?.answer ? `<span class="ans">${esc(c.answer)}</span>` : ''}${badges(id)}${pair ? traceTag(id) : ''}</span>
     ${CHECK ? `<div class="crop" data-crop="${esc(id)}"><span class="small muted">…</span></div>
-      <div class="wr"><button data-wrong="${esc(id)}">Wrong</button><span class="wrbox" hidden><input type="text" placeholder="What is wrong (optional)" aria-label="What is wrong"> <button data-wrong-rec="${esc(id)}">Record wrong</button></span></div>` : ''}</div>`;
+      <div class="wr"><button data-right="${esc(id)}" title="Checked against the scan: right (an audit mark; it changes nothing)">Right</button> <button data-wrong="${esc(id)}">Wrong</button><span class="wrbox" hidden><input type="text" placeholder="What is wrong (optional)" aria-label="What is wrong"> <button data-wrong-rec="${esc(id)}">Record wrong</button></span></div>` : ''}</div>`;
 }
 function draw() {
   const p = P.puzzle, d = P.dec, t = P.tx;
@@ -384,6 +387,7 @@ function draw() {
       <span class="muted small">decide ${esc(d.version || '')} · checks ${ch.passed ?? '?'} passed, ${ch.failed ?? '?'} failed${ch.skipped ? `, ${ch.skipped} skipped` : ''} · ${(P.cmp?.counts?.agreed ?? '?')} of ${(P.cmp?.counts?.values ?? '?')} values agreed</span>
       <span style="flex:1"></span>
       <button id="mode" aria-pressed="${CHECK}">Check mode</button></div>
+    ${shippedLine(p)}
     ${why.length ? `<ul class="why">${why.map(w => `<li>${esc(w)}</li>`).join('')}</ul>` : ''}
     ${(d.waits_on || []).length ? `<p class="small">Open the call on: ${d.waits_on.slice(0, 24).map(x => `<a href="#" data-open="${esc(x.value)}">${esc(label(x.value))}</a> <span class="muted">(${esc(x.why)})</span>`).join(', ')}</p>` : ''}
     ${pending.length ? `<p class="note">${pending.length} call${pending.length === 1 ? '' : 's'} recorded on ${esc(DB.where)} and not yet taken into calls.jsonl: ${pending.map(r => `<a href="#" data-open="${esc(r.value)}">${esc(label(r.value))}</a> (${esc(r.choice)}, ${esc(r.who || 'a helper')})`).join(', ')}. The puzzle is remade when they are taken in.</p>` : ''}
@@ -395,6 +399,7 @@ function draw() {
     ${P.txText ? '' : pagesCard(p)}
     <div class="cols">
       <div class="card"><h2 style="margin-top:0">Headers</h2><div class="vals">${heads.map(row).join('')}</div>
+        ${(p.shipped?.headers || []).length ? `<h2>Headers the ship added</h2><p class="small muted">In the shipped xd, not in the transcription: each with where it came from.</p><ul class="small calls">${p.shipped.headers.map(h => `<li><b>${esc(h.header)}</b>: ${/^https?:/.test(h.value) ? `<a href="${esc(h.value)}" target="_blank" rel="noopener">${esc(h.value)}</a>` : esc(h.value)} <span class="muted">(${esc(h.from)})</span></li>`).join('')}</ul>` : ''}
         ${CHECK ? '' : `<h2>Grid <span class="small muted">${esc(t.grid.length ? t.grid[0].length + 'x' + t.grid.length : '')}</span>${badges('grid')}</h2>${gridHtml(t.grid)}`}
         ${t.notes.length ? `<h2>Notes in the transcription</h2><ul class="small">${t.notes.map(n => `<li>${esc(n)}</li>`).join('')}</ul>` : ''}
         <h2>How it got here</h2><ul class="small calls">${(p.log || []).slice(-10).map(logLine).join('')}</ul>
@@ -435,6 +440,16 @@ function drawPages(p) {
     }).catch(() => { a.textContent = 'the page image is not here'; });
   });
 }
+// what the ship recorded in puzzle.json (blitz puzzle ship): the xdid, the batch, the edition and its manifest row
+function shippedLine(p) {
+  const s = p.shipped;
+  if (!s) return '';
+  const e = s.edition || {}, m = s.manifest || {};
+  const now = p.state === 'shipped' ? 'Shipped' : 'Shipped before; a call since has it waiting, and the shipped xd and edition stand until it ships again';
+  return `<p class="small"><b>${now}</b> as <span class="mono">${esc(s.xdid)}</span> (${esc(s.xdid_from || '')}) on ${esc((s.at || '').slice(0, 10))}, batch ${esc(s.batch)}, grade ${esc(s.grade || '')} ·
+    the edition: ${esc(e.status || 'not made')}${(e.held || []).length ? ` (held: ${esc(e.held.join(', '))})` : ''} · manifest: ${esc(m.status || '')}${m.why ? ` <span class="muted">(${esc(m.why)})</span>` : ''}
+    ${(p.ships || []).length ? ` · shipped ${p.ships.length + 1} times` : ''} <span class="muted">· ${esc(Object.entries(s.tools || {}).map(([k, v]) => String(v).startsWith(k) ? v : `${k} ${v}`).join(', '))}</span></p>`;
+}
 const logLine = l => `<li><span class="muted">${esc(l.at)} ${esc(l.step)}</span> ${esc(l.says)}</li>`;
 function bind() {
   document.querySelectorAll('[data-v]').forEach(e => {
@@ -445,10 +460,14 @@ function bind() {
   $('#mode').addEventListener('click', () => { CHECK = !CHECK; setUrl(); draw(); });
   document.querySelectorAll('[data-wrong]').forEach(b => b.addEventListener('click', () => {
     const box = b.nextElementSibling; box.hidden = !box.hidden; if (!box.hidden) box.querySelector('input').focus(); }));
+  document.querySelectorAll('[data-right]').forEach(b => b.addEventListener('click', async () => {
+    b.disabled = true;
+    try { await record(b.dataset.right, {choice: 'right', via: 'check'}); b.textContent = 'Recorded right'; } catch (e) { b.textContent = 'Not recorded: ' + e.message; b.disabled = false; }
+  }));
   document.querySelectorAll('[data-wrong-rec]').forEach(b => b.addEventListener('click', async () => {
     const id = b.dataset.wrongRec, note = b.previousElementSibling.value.trim();
     b.disabled = true;
-    try { await record(id, {choice: 'wrong', note}); b.textContent = 'Recorded'; } catch (e) { b.textContent = 'Not recorded: ' + e.message; b.disabled = false; }
+    try { await record(id, {choice: 'wrong', note, via: 'check'}); b.textContent = 'Recorded'; } catch (e) { b.textContent = 'Not recorded: ' + e.message; b.disabled = false; }
   }));
 }
 async function lazyCrops() {
@@ -493,7 +512,7 @@ async function record(id, call) {
   const w = where(id);
   const tightness = id.startsWith('cell:') ? ((w.cells || []).find(c => c.g === 'solution')?.tightness || 'not traced') : (w ? w.tightness : 'not traced');
   const row = {pid: P.pid, value: id, choice: call.choice, reading: call.reading ?? null, typed: call.typed || null,
-               correction: call.correction || null, note: (call.note || '').slice(0, 500), who: name().slice(0, 40),
+               correction: call.correction || null, note: (call.note || '').slice(0, 500), who: name().slice(0, 40), via: call.via || 'call',
                shown: {value: valueIn(P.tx, id), chosen: call.reading != null ? valueIn(P.readings[call.reading], id) : null, tightness,
                        transcription: P.dec.transcription || null}};
   const r = await DB.insert(row);

@@ -251,3 +251,26 @@ For tens or hundreds of puzzles at once, the maintainer can skip claims and PRs:
 then `import-reviews`. See "Importing a large reviewed set" in xword-ocr 0.x's
 `docs/review-runbook.md` (branch `0.x`) (that's how Judge's 298 went in on 2026-10-09). The
 PR flow above is the one volunteers use, and the one to keep exercised.
+
+## The puzzle-folder run: ship, results, the site (rethink slice 5)
+
+Puzzles read by the new run (`puzzles/<pid>/` in the publication repo; design/rethink.md) ship from their folder,
+one puzzle at a time:
+
+```
+blitz puzzle ship ../games/puzzles/<pid> ... [--batch <name>] [--dry-run]
+blitz puzzle results ../games
+```
+
+`ship` first takes the site's calls in (`--no-calls` skips it; `--calls-file` reads the local stand-in), then ships
+each settled folder: `xd/<xdid>.xd`, a `provenance.jsonl` row, and that puzzle's edition and `shipped.tsv` row
+(formats/puzzle-folder.md, "Shipping"). A puzzle whose batch's edition is not published yet ships `held:
+not-published`; the owner publishes the batch's edition with the button on the results page (or the batch page),
+and the next `ship` takes the mark in. `results` writes `results/<pub>.json` for the results page
+(formats/batch.md). Add a row to `batches/<name>.cost.tsv` when an operating session ends.
+
+Locally: `blitz puzzle serve ../games/puzzles --harvest ../games` serves the puzzle page, the call and the results
+page (calls go to a local file that settles nothing). For the site: `blitz puzzle site-files ../games/puzzles --out
+<dir> --harvest ../games` and upload `<dir>` to the bucket's root (`puzzles/`, `results/`); `blitz site-build`
+makes docs/review/puzzle/ and docs/review/results/. The site's calls need site/schema-9-calls.sql and
+site/schema-10-audit-marks.sql, run once in Supabase.

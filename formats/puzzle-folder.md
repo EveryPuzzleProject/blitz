@@ -16,6 +16,7 @@ file here and adds a line to `puzzle.json`'s log. Written by `blitz puzzle <step
 | `checks.json` | each mechanical check, pass, fail or skipped | checks |
 | `calls.jsonl` | every call on a value: by a model adjudicator, or by a person on the call page | adjudicate; take-calls |
 | `transcription.xd` | the puzzle as printed, made from the readings and calls by rule | decide |
+| `puzzle.json#shipped`, `#ships` | the ship: its xdid, batch, xd, edition, manifest row and tools; earlier ships | ship |
 
 Text files are written with LF line ends, and a recorded hash of a text file (`xd`, `transcription`) is
 taken over its LF form, so it holds on Windows and after a git checkout. A step never overwrites a
@@ -115,10 +116,13 @@ was shown, and the crop's `sha256` for a model), `why`, `settles` (true when the
   take-calls`): `who` `{"kind": "person", "name", "account"}`; `choice` one of `reading` (`picked_reading`),
   `typed` (`"typed": true`), `cannot tell` (a clue or header becomes `[unreadable]`, a square `?`), `misprint`
   (the value as printed, from a reading or typed, and `correction`, the proposed correction for the edition step)
-  or `wrong` (settles nothing: the puzzle waits on the value until a later call); `site`: `{"source", "id"}`,
+  or `wrong` (settles nothing: the puzzle waits on the value until a later call), or `right` (an audit mark from
+  check mode: settles, waits on and changes nothing, and is never the standing call on a value); `site`: `{"source", "id"}`,
   the row it came from (`supabase:<project ref>` or `local:<file>`; a row is taken once, by both); `taken_in`:
   when; `shown`: the value the page showed (`value`, checked at take-in) and the transcription's hash. The latest
-  person's call on a value stands, over both readings and any model's settle.
+  person's call on a value stands, over both readings and any model's settle. `via` (since slice 5): how the page
+  asked, `call` (a value opened), `check` (check mode: the audit) or `report` (a bug report). The results page's
+  accuracy counts people's `right` and `wrong` marks with `via: check`, the latest per value.
 - **A local test's or an agent's call** (rows from the local stand-in, taken only with `--local-ok`): `who.kind`
   `local test` or `agent`, `settles: false`. Kept and shown; it settles nothing.
 
@@ -130,9 +134,45 @@ reader decided by context and rated likely), `Settled by a model, from sight: <i
 `Called by a person: <id> (<name>, <choice>)`, `Typed by hand: <ids>`, `Left unreadable by a person: <ids>` and
 `Misprint, as printed: <id> (proposed correction: <text>)`.
 
-## puzzle.json `decision` (decide/3)
+## puzzle.json `decision` (decide/4)
 
 `decision` (`ship`, `wait`, `hold`), `grade`, `held`, `waits` (each reason, naming its value id first where
-there is one), `solved_not_read`, `settled_by_model`, `called_by_person`, `typed`, `misprints`, `marked_wrong`,
+there is one), `solved_not_read`, `settled_by_model`, `called_by_person`, `typed`, `misprints`, `marked_wrong`, `misprints_proposed` (decide/4: a reader's suspected misprint on a value that ships as printed, from a
+"misprint?" doubt or a reader saying a space is missing: `{value, printed, meant, by, why}`; ship hands each to the
+edition as a correction of kind `proposed by a reader`; a person's call on the value stands instead),
 `unsettled` (differences no call settles), `doubts` (each reader's doubt with the value id it names: what the
 puzzle page badges), `transcription` (its sha256) and `inputs`. The puzzle page draws these as recorded.
+
+## Shipping: `puzzle.json` `shipped` and `ships` (ship/1)
+
+`blitz puzzle ship <folders> [--batch B] [--dry-run] [--no-calls]` (src/blitz/run/ship.py; design/rethink.md
+slice 5). First it takes the site's calls in (as take-calls; `--no-calls` skips it): each puzzle with a new call
+other than a `right` mark goes back to `waiting` on those values if it had shipped, and decide runs again. Then it
+ships each folder that is ready: state `settled`, decision `ship`, the transcription the decision names, and no
+input changed since decide. A ship touches only its puzzle:
+
+- `xd/<xdid>.xd` in the publication repo: `transcription.xd` without decide's provenance notes (`Solved, not read`,
+  `Settled by a model`, ...: they stay in the folder and `provenance.jsonl`), with the headers the ship adds after its own (`Date`
+  from the issue; `Source` and `Solution-Source`, archive.org links to the grid and solution pages), each recorded
+  with where it came from;
+- a line appended to `provenance.jsonl` (`run: "puzzle folder"`, `folder`, `pid`, `batch`, `xd` fingerprint,
+  `shipped {at, made, rule, grade, by, why}`, `corrections` (people's misprint calls, and the readers' proposals), `check`, `sources`,
+  `transcription_sha256`, `decision`, `headers_added`, `tools`, `proof_url`, and `replaces`: the old pipeline's
+  row when the folder re-ships a puzzle that shipped before it);
+- the edition step (`edition.run`, only that xdid): `edition/<xdid>.xd`, its row of `shipped.tsv` and its entry in
+  `pipeline/edition.json`. Every other puzzle's row and entry are carried over as they were.
+
+The xdid is, in order: the one it shipped with; an alias in `pipeline/ids.tsv`; the pin in `fixes/xdids.tsv` for
+the grid page, or for the same grid in the other scan (`count.json` `twins`); else the date's next free letter,
+pinned in `fixes/xdids.tsv`. The batch is the one it shipped in, else `--batch`, the batch file listing it
+(`batches/<name>.tsv`), or `puzzle.json` `batches[0]`.
+
+`shipped`: `version`, `at`, `xdid`, `xdid_from`, `batch`, `xd` (its path), `xd_sha256`, `xd_fp`, `transcription`
+(sha256), `headers` (`[{header, value, from}]`), `edition` (`status`, `path`, `sha256`, `held`, `kinds`),
+`manifest` (`status`, `why`, `updated_at`: its row of shipped.tsv; `held` with `not-published` until the owner
+publishes the batch's edition), `tools` (`blitz`, `ship`, `decide`, `trace`, `edition`) and `grade`. A re-ship
+moves the earlier `shipped` to the end of `ships` and keeps its xdid and batch. Run once: a folder whose
+transcription and xd are the ones it shipped is `unchanged` (a puzzle decided again with nothing new goes back to
+`shipped`). State `shipped`; a call or bug report taken in puts it in `waiting`, with `shipped` kept, and its xd,
+edition and manifest row stand until it ships again.
+
