@@ -271,6 +271,8 @@ and the next `ship` takes the mark in. `results` writes `results/<pub>.json` for
 
 Locally: `blitz puzzle serve ../games/puzzles --harvest ../games` serves the puzzle page, the call and the results
 page (calls go to a local file that settles nothing). For the site: `blitz puzzle site-files ../games/puzzles --out
-<dir> --harvest ../games` and upload `<dir>` to the bucket's root (`puzzles/`, `results/`); `blitz site-build`
+<dir> --harvest ../games`, then `uv run --extra site blitz puzzle site-upload <dir>` (it merges `puzzles/index.json`
+and `results/index.json` with what the bucket lists: never copy a bundle up by hand, its index has only its own
+puzzles); `blitz site-build`
 makes docs/review/puzzle/ and docs/review/results/. The site's calls need site/schema-9-calls.sql and
 site/schema-10-audit-marks.sql, run once in Supabase.

@@ -41,17 +41,25 @@ def index(dirs: dict[str, Path]) -> dict:
     """The list of puzzles the page opens with: what puzzle.json and transcription.xd record, nothing worked out."""
     rows = []
     for pid, d in sorted(dirs.items()):
-        p = F.load(d, "puzzle.json") or {}
-        dec = p.get("decision") or {}
         t = d / "transcription.xd"
-        title = F.parse_xd(t.read_text(encoding="utf-8"))["headers"].get("Title", "") if t.exists() else ""
-        rows.append({"id": pid, "publication": p.get("publication"), "issue": p.get("issue"), "title": title,
-                     "state": p.get("state"), "decision": dec.get("decision"), "grade": dec.get("grade"),
-                     "waits": dec.get("waits") or [], "held": dec.get("held") or [],
-                     "pages": [{"scan": pg["scan"], "leaf": pg["leaf"], "role": pg["role"], "area": pg.get("area")} for pg in p.get("pages") or []],
-                     "files": [f for f in ("puzzle.json", "compare.json", "checks.json", "trace.json", "calls.jsonl", "transcription.xd", "audit.json")
-                               if (d / f).exists()] + [f"readings/{f.name}" for f in sorted((d / "readings").glob("*")) if f.is_file()]})
+        have = {f.relative_to(d).as_posix() for f in d.rglob("*") if f.is_file()}
+        rows.append(row(pid, F.load(d, "puzzle.json") or {}, t.read_text(encoding="utf-8") if t.exists() else None, have))
     return {"format": "puzzle-index/1", "made": F.now(), "puzzles": rows}
+
+
+INDEX_FILES = ("puzzle.json", "compare.json", "checks.json", "trace.json", "calls.jsonl", "transcription.xd", "audit.json")
+
+
+def row(pid: str, p: dict, transcription: str | None, have: set[str]) -> dict:
+    """One puzzle's index entry from its puzzle.json, its transcription's text and the names of its files (a folder's,
+    or the bucket's copy of it: run/upload.py)."""
+    dec = p.get("decision") or {}
+    title = F.parse_xd(transcription)["headers"].get("Title", "") if transcription is not None else ""
+    return {"id": pid, "publication": p.get("publication"), "issue": p.get("issue"), "title": title,
+            "state": p.get("state"), "decision": dec.get("decision"), "grade": dec.get("grade"),
+            "waits": dec.get("waits") or [], "held": dec.get("held") or [],
+            "pages": [{"scan": pg["scan"], "leaf": pg["leaf"], "role": pg["role"], "area": pg.get("area")} for pg in p.get("pages") or []],
+            "files": [f for f in INDEX_FILES if f in have] + sorted(f for f in have if f.startswith("readings/") and f.count("/") == 1)}
 
 
 def leaf_info(cache: Path, scan: str, leaf: int) -> dict | None:
