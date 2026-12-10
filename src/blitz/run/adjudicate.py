@@ -54,7 +54,11 @@ def route(d: dict, tr: dict) -> tuple[str, str]:
     if k == "grid":
         return "person", "the readings' grids differ in shape"
     if i == "header:Difficulty":
-        return "person", "difficulty marks have no box"
+        return "person", "difficulty marks are not text: their box is the title line's"
+    if i == f"header:{F.SPECIAL}":
+        return "person", "whether the squares are circled or shaded is the grid's form: a person looks at the puzzle grid"
+    if k == "cell" and None not in d["values"].values() and len({v.upper() for v in d["values"].values()}) == 1:
+        return "person", "one reader marked the square circled or shaded and the other did not: a person looks at the puzzle grid"
     if k == "cell":
         sq = (tr.get("squares") or {}).get("solution") or {}
         return ("adjudicate", "cell") if sq.get("tightness") == "tight" else ("person", f"the solution square's box is {sq.get('tightness', 'none')}")

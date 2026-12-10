@@ -49,7 +49,7 @@ def population(repo: Path, pids: list[str]) -> list[dict]:
         x = F.parse_xd(t.read_text(encoding="utf-8"))
         dec = p.get("decision") or {}
         out.append({"pid": pid, "transcription": F.text_sha(t), "lines": [f"clue:{k}" for k in x["order"]],
-                    "headers": [f"header:{h}" for h in x["headers"]],
+                    "headers": [f"header:{h}" for h in x["headers"] if h != F.SPECIAL],   # Special is the grid's form
                     "adjudicated": sorted(v for v in dec.get("settled_by_model") or [] if v.startswith(("clue:", "header:"))),
                     "grid": bool(x["grid"])})
     return out

@@ -162,6 +162,13 @@ function states(b) {
     <td>${s.waiting}${(b.reopened || []).length ? ` <span class="muted small">(${b.reopened.length} shipped before a call sent ${b.reopened.length === 1 ? "it" : "them"} back)</span>` : ""}</td>
     <td>${s.held}${h ? ` <span class="muted small">(${h})</span>` : ""}</td><td class="n">${s.out}</td></tr></table>`;
 }
+// the batch's tight-box share as each puzzle's trace.json recorded it (blitz run/results.py boxes)
+function boxesLine(x) {
+  if (!x || !x.puzzles) return '<div class="small"><b>Tight boxes</b>: <span class="muted">no trace recorded</span></div>';
+  const v = x.values, sq = t => Object.entries(x.squares[t] || {}).map(([k, n]) => `${n} ${k}`).join(', ') || 'none',
+        d = Object.entries(x.difficulty || {}).filter(([, n]) => n).map(([k, n]) => `${n} ${k}`).join(', ') || 'none in a transcription';
+  return `<div class="small"><b>Tight boxes</b>: ${x.share != null ? (100 * x.share).toFixed(1) + '%' : '?'} of traced values (${fmt(x.tight)} of ${fmt(x.of)}: clue lines ${v.clues.tight} tight, ${v.clues.loose} loose, ${v.clues.page} page only; headers ${v.headers.tight} tight, ${v.headers.loose} loose, ${v.headers.page} page only), on ${x.puzzles} traced puzzles. Squares: grid ${esc(sq('grid'))}; solution ${esc(sq('solution'))}. Difficulty: ${esc(d)} <span class="muted">(its marks are boxed by the title's line)</span></div>`;
+}
 function costLine(c) {
   const p = c.per_shipped || {};
   return `<table><tr><th></th><th>tokens</th><th>hours</th><th>owner messages</th><th>$</th><th>from</th></tr>
@@ -272,6 +279,7 @@ function drawRun(r) {
       ${states(b)}
       <div class="small" id="audit-${esc(b.batch)}" style="margin-top:6px"><b>The audit</b></div>${auditSection(b)}
       <div class="small"><b>Accuracy</b>: ${b.accuracy.audited_values ? `${b.accuracy.wrong} wrong of ${b.accuracy.audited_values} values audited on ${b.accuracy.puzzles} puzzle(s) (the audit marks in check mode)` : "no audit yet"}</div>
+      ${boxesLine(b.boxes)}
       ${editionLine(b)}
       <div class="small" style="margin-top:6px"><b>The cost line</b></div>${costLine(b.cost)}
       <div class="small" style="margin-top:6px"><b>The ship queue: what waits for a person before a puzzle ships</b> <span class="muted">(each opens its call; separate from the audit above, and optional for the auditor)</span></div>${waitsList(b)}${repeatsOut(b)}

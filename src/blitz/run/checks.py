@@ -15,7 +15,7 @@ from pathlib import Path
 from . import folder as F
 from ..check import slots
 
-VERSION = "checks/4"  # 4: sets-named (each clue set the located pages name is in the transcription)
+VERSION = "checks/5"  # 5: special (xd v3 circled or shaded squares, lower case, with their Special header); 4: sets-named
 _NUM_IN = re.compile(r"(?<![\d,.$/:-])(\d{1,3})(?:\.|\s+)\s*[A-Z\"'][a-z]")
 
 
@@ -93,7 +93,7 @@ def merge(puzzle: Path) -> dict:
     for k in order:
         c = clues[k]
         if not c["set"] and (c["dir"], c["num"]) in sl:
-            c["answer"] = sl[(c["dir"], c["num"])][0]
+            c["answer"] = sl[(c["dir"], c["num"])][0].upper()
     order.sort(key=lambda k: (clues[k]["dir"], clues[k]["num"], clues[k]["set"] != "", clues[k]["set"]))
     return {"headers": {h: headers[h] for h in list(F.HEADERS) + [h for h in headers if h not in F.HEADERS] if h in headers},
             "grid": rows, "clues": clues, "order": order, "unsettled": unsettled, "why": why,
@@ -111,7 +111,15 @@ def run_checks(x: dict) -> list[dict]:
     add("grid-rectangular", True, f"{len(grid[0])}x{len(grid)}")
     cells = "".join(grid)
     solved = any(ch.isalpha() for ch in cells)
-    odd = sorted({ch for ch in cells if not (ch.isalpha() and ch.isupper()) and ch not in "#_.?"})
+    special = x["headers"].get(F.SPECIAL)
+    lower = sum(1 for ch in cells if ch.isalpha() and ch.islower())
+    if special or lower:
+        ok = special in F.SPECIAL_KINDS and lower > 0
+        add("special", ok, f"{lower} {special} square(s), lower case" if ok else
+            f"Special: {special} is not one of {', '.join(F.SPECIAL_KINDS)}" if special and special not in F.SPECIAL_KINDS else
+            f"Special: {special}, but no square is lower case" if special else
+            f"{lower} lower-case square(s) and no Special header to say what they are")
+    odd = sorted({ch for ch in cells if not (ch.isalpha() and (ch.isupper() or special)) and ch not in "#_.?"})
     add("squares-letters", not odd, "every square a letter, black or outside" if not odd else f"squares that are not one letter: {' '.join(odd)}")
     unknown = cells.count("?") + (cells.count(".") if solved else 0)
     add("squares-known", None if not solved else unknown == 0,
@@ -130,7 +138,7 @@ def run_checks(x: dict) -> list[dict]:
             + (f"; no slot for {', '.join(f'{d}{n}' for d, n in no_slot[:12])}" if no_slot else ""))
     if solved:
         bad = [k for k, c in clues.items() if not c["set"] and (c["dir"], c["num"]) in sl and c.get("answer")
-               and c["answer"] != sl[(c["dir"], c["num"])][0]]
+               and c["answer"] != sl[(c["dir"], c["num"])][0].upper()]   # answers are upper case; a special square is not
         missing = [k for k, c in clues.items() if not c["set"] and (c["dir"], c["num"]) in sl and not c.get("answer")]
         add("answers-fit", not bad and not missing, "every clue's answer is its slot's letters" if not bad and not missing
             else f"answer not the slot's: {', '.join(bad[:12])}" + (f"; no answer: {', '.join(missing[:12])}" if missing else ""))

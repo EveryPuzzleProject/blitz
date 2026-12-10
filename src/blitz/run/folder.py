@@ -19,7 +19,11 @@ ROLES = ("grid", "clues", "continuation", "solution")
 HERE = Path(__file__).resolve().parent
 READER_RULES = HERE / "READ.md"
 ADJUDICATOR_RULES = HERE / "ADJUDICATE.md"
-HEADERS = ("Title", "Feature", "Difficulty", "Author", "Byline")
+HEADERS = ("Title", "Feature", "Difficulty", "Author", "Byline")   # the printed headers (traced, audited)
+# xd v3's form header (xdformat doc/xd-format.md): lower-case letter squares are circled or shaded, as it says. Not
+# printed text: it is the grid's, so it is compared like a header but not traced or audited as one
+SPECIAL = "Special"
+SPECIAL_KINDS = ("circle", "shaded")
 
 
 def now() -> str:

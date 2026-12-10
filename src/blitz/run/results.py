@@ -181,6 +181,37 @@ def issue_count(repo: Path, issue: str) -> dict:
             "counted": bool(ct)}
 
 
+def boxes(repo: Path, pids: list[str]) -> dict:
+    """The batch's tight-box share, as each puzzle's trace.json recorded it: clue lines and headers (tight, loose, page
+    only), the grid and solution squares, and Difficulty apart (its marks are boxed by the Title's line, trace/3)."""
+    vals = {k: {"tight": 0, "loose": 0, "page": 0} for k in ("clues", "headers")}
+    sq = {k: {} for k in ("grid", "solution")}
+    diff = {"tight": 0, "loose": 0, "page": 0, "not traced": 0}
+    traced = 0
+    for pid in pids:
+        d = Path(repo) / "puzzles" / pid
+        tr = F.load(d, "trace.json")
+        if not tr:
+            continue
+        traced += 1
+        for k in vals:
+            for t, n in ((tr.get("counts") or {}).get(k) or {}).items():
+                vals[k][t] = vals[k].get(t, 0) + n
+        for k, t in ((tr.get("counts") or {}).get("squares") or {}).items():
+            if k in sq:
+                sq[k][t] = sq[k].get(t, 0) + 1
+        tx = d / "transcription.xd"
+        if tx.exists() and F.parse_xd(tx.read_text(encoding="utf-8"))["headers"].get("Difficulty"):
+            v = (tr.get("values") or {}).get("header:Difficulty")
+            diff[v["tightness"] if v else "not traced"] += 1
+    tight = vals["clues"]["tight"] + vals["headers"]["tight"]
+    total = sum(vals["clues"].values()) + sum(vals["headers"].values())
+    return {"puzzles": traced, "values": vals, "tight": tight, "of": total, "share": round(tight / total, 4) if total else None,
+            "squares": sq, "difficulty": diff,
+            "from": "each puzzle's trace.json counts (clue lines and headers) and its squares; Difficulty from the value itself, "
+                    "for each transcription that has one"}
+
+
 def _dollars(tokens: float) -> float:
     return round(tokens * PER_M / 1e6, 2)
 
@@ -265,7 +296,7 @@ def batch_result(repo: Path, name: str, pids: list[str]) -> dict:
                         "in_scope": sum(i["in_scope"] or 0 for i in issues), "out": sum(i["out"] or 0 for i in issues)},
             "states": states, "shipped_by_grade": grades, "held_by_reason": held,
             "reopened": [r["pid"] for r in rows if r["shipped_before"]],
-            "accuracy": accuracy, "cost": cost, "waits": waits, "rows": rows, "line": line,
+            "accuracy": accuracy, "cost": cost, "boxes": boxes(repo, pids), "waits": waits, "rows": rows, "line": line,
             "repeats_out": [{"pid": r["pid"], "title": r["title"], "thumb": r["thumb"], **r["repeat_out"]} for r in rows if r.get("repeat_out")],
             "audit": AU.score(repo, name) if not name.startswith("(") else None,
             "unconfirmed": [{"pid": r["pid"], "title": r["title"], "state": r["state"], **x, "link": f"{PAGE}{r['pid']}&v={x['value']}"}

@@ -5,11 +5,18 @@ has the method, the B§4c aligner, and the tightness rules: tight, loose, page).
 request from the folder (the voting readings' clues and headers in printed order, the puzzle's text pages, its
 grid and its grid and solution pages), runs the pinned release (toolset.py), and writes trace.json: the tool's
 values and squares, with what they were made from (inputs), the counts, and the toolset that made them.
+
+Difficulty (trace/3): the marks (★★★) are printed on the title line, after the title, and are not text the OCR reads
+as letters (it reads them as `*`, or not at all). So Difficulty is asked for `within` the Title, as Author is within
+Byline. When the tool gives it no box of its own, this step gives it the Title's box (difficulty()), and says so in
+the value's `from`: `tight` when the Title's OCR line holds marks after the title's own text, else `loose` (the marks
+are near the title but were not seen in its line). Never nothing, while the Title has a box.
 """
 from __future__ import annotations
 
 import json
 import os
+import re
 import subprocess
 import tempfile
 import time
@@ -18,7 +25,8 @@ from pathlib import Path
 from .. import toolset
 from . import folder as F
 
-VERSION = "trace/2"  # the tool's own version string is in trace.json's `version`
+VERSION = "trace/3"  # 3: Difficulty asked within the Title, with the Title's box when it has none. The tool's own
+# version string is in trace.json's `version`; this one is `request`
 
 
 def request(puzzle: Path) -> tuple[dict, list[str], dict]:
@@ -39,15 +47,52 @@ def request(puzzle: Path) -> tuple[dict, list[str], dict]:
     items = [{"id": f"clue:{k}", "group": groups[k], "texts": texts[k]} for k in order]
     for h in F.HEADERS:
         vals = [xs[n]["headers"][h] for n in ns if xs[n]["headers"].get(h)]
-        if h != "Difficulty" and vals:
+        if vals:
             it = {"id": f"header:{h}", "group": f"header:{h}", "texts": list(dict.fromkeys(vals))}
             if h == "Author":
                 it["within"] = "header:Byline"  # an Author printed inside the Byline shares its box
+            if h == "Difficulty":
+                it["within"] = "header:Title"  # the marks are printed on the title line, after the title
             items.append(it)
     pages = [{"scan": pg["scan"], "leaf": pg["leaf"]} for pg in p["pages"] if pg["role"] in ("grid", "clues", "continuation")]
     grid = next((xs[n]["grid"] for n in ns if xs[n]["grid"]), [])
     sq = [{k: pg[k] for k in ("role", "scan", "leaf", "area") if k in pg} for pg in p["pages"] if pg["role"] in ("grid", "solution")]
     return {"format": "trace-request/1", "items": items, "pages": pages, "squares": {"grid": grid, "pages": sq}}, order, ns
+
+
+MARKS = re.compile(r"[*★☆✩✪✫✬✭✮✯]")
+
+
+def difficulty(values: dict) -> None:
+    """Give header:Difficulty the Title's box when the tool found none for it (the module's doc), in place."""
+    d, t = values.get("header:Difficulty"), values.get("header:Title")
+    if not d or d.get("tightness") in ("tight", "loose") or not t or not t.get("boxes"):
+        return
+    ocr, said = t.get("ocr") or "", t.get("aligned_text") or ""
+    # the marks the OCR read on the title's line, after the title's own text (the text it was aligned to)
+    tail = ocr.replace(" | ", " ")
+    k = _end_of(tail, said)
+    marks = "".join(MARKS.findall(tail[k:])) if k is not None else ""
+    seen = bool(marks)
+    d.pop("pages", None)
+    d.update(tightness=t["tightness"] if seen else "loose", boxes=[dict(b) for b in t["boxes"]], ocr=ocr,
+             score=t.get("score"), within="header:Title",
+             **{"from": (f"the Title's box: its OCR line has the marks “{marks}” after the title" if seen else
+                         "the Title's box: the marks are printed on the title line, but its OCR did not read them")})
+
+
+def _end_of(text: str, said: str) -> int | None:
+    """Where the title's own text ends in its OCR line (letters and digits matched in order, case aside)."""
+    want = [c.lower() for c in said if c.isalnum()]
+    if not want:
+        return None
+    i = 0
+    for k, c in enumerate(text):
+        if c.isalnum() and c.lower() == want[i]:
+            i += 1
+            if i == len(want):
+                return k + 1
+    return None
 
 
 def run_tool(req: dict, records: Path, store: Path, cache: Path, xword_ocr: Path | None = None) -> dict:
@@ -80,14 +125,17 @@ def run(puzzle: Path, records: Path, store: Path, legacy: Path, xword_ocr: Path 
         xo = toolset.pinned(xword_ocr)
         stamp = toolset.stamp_of(xo).get("stamp")
         # run once: the same readings and pages, traced by the same code, are not traced again
-        if was and stamp and was.get("toolset") == stamp and was.get("inputs") == inputs and was.get("readings") == ns:
+        if (was and stamp and was.get("toolset") == stamp and was.get("inputs") == inputs and was.get("readings") == ns
+                and was.get("request") == VERSION):
             return was
         xword_ocr = xo
     res = (tool or run_tool)(req, records, store, legacy, xword_ocr)
     values, squares = res["values"], res["squares"]
+    difficulty(values)
     clue_ids = [f"clue:{k}" for k in order]
     count = lambda ids: {t: sum(1 for i in ids if values[i]["tightness"] == t) for t in ("tight", "loose", "page")}
-    out = {"format": "trace/1", "tool": F.TOOL, "toolset": res["tool"], "version": res["version"], "made": F.now(),
+    out = {"format": "trace/1", "tool": F.TOOL, "toolset": res["tool"], "version": res["version"], "request": VERSION,
+           "made": F.now(),
            "readings": ns, "inputs": inputs,
            "pages": res["pages"], "counts": {"clues": count(clue_ids), "headers": count([i for i in values if i.startswith("header:")]),
                                              "squares": {k: v["tightness"] for k, v in squares.items()}},
