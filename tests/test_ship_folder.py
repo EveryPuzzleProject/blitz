@@ -205,3 +205,12 @@ def test_the_auto_apply_rule_cases():
     for a, b in waits:
         assert classify(a, b)[1] is False, (a, b)
     assert classify("Felin", "Feline") == ("letters", True)
+
+
+def test_a_whole_word_taken_out_or_put_in_waits():
+    # GAMES 1984-03 D66: a reader proposed "The Silent Spring" be "Silent Spring"; as a letter fix the edition
+    # refused it (no meant text) and the edition was held
+    from blitz.run.decide import classify
+    assert classify("The", "") == ("a word removed", False)
+    assert classify("Silent", "The Silent") == ("a word added", False)
+    assert classify("Berkhampshire", "Berkhamsted") == ("letters", True)
