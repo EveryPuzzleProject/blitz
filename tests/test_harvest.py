@@ -373,3 +373,26 @@ def test_a_person_says_a_split_grid_is_one_puzzle(tmp_path: Path):
     ct = C.write(RULES, "1980-03-01", tmp_path)
     assert [z["pid"] for z in ct["puzzles"]] == [whole, part]
     assert json.loads((tmp_path / "puzzles" / part / "puzzle.json").read_text(encoding="utf-8"))["state"] == "counted"
+
+
+def test_pages_join_a_blank_grid_the_finder_split():
+    """GAMES 1984-09-01 "R-r-r-rip!": a 15x15 found as 15x10 and 15x5, 0.18 squares apart: joined. Separate grids
+    printed apart (1983-05-01's four 7x7 game grids, 0.4 squares apart) and filled answer grids edge to edge are not."""
+    from blitz.harvest import pages as P
+
+    def g(id_, box, rows, cols, filled=False, quad=None):
+        return {"id": id_, "box": box, "quad": quad or [[box[0], box[1]], [box[2], box[1]], [box[2], box[3]], [box[0], box[3]]],
+                "rows": rows, "cols": cols, "filled": filled, "cells": [("." * (cols - 1)) + ("#" if filled else ".")] * rows,
+                "pitch": 145.0, "from": "layout"}
+    right = g("s0-L030-g1", [3109, 608, 4567, 2785], 15, 10)
+    left = g("s0-L030-g2", [2338, 629, 3083, 2793], 15, 5)
+    out = P.join_split([right, left])
+    assert len(out) == 1
+    j = out[0]
+    assert (j["id"], j["rows"], j["cols"], j["box"]) == ("s0-L030-g2", 15, 15, [2338, 608, 4567, 2793])
+    assert j["cells"][0] == left["cells"][0] + right["cells"][0] and j["joined"]["with"] == "s0-L030-g1"
+    assert j["quad"] == [left["quad"][0], right["quad"][1], right["quad"][2], left["quad"][3]]
+    apart = [g("a", [0, 0, 1015, 1015], 7, 7), g("b", [1080, 0, 2095, 1015], 7, 7)]   # 0.45 squares apart
+    assert P.join_split(apart) == apart
+    keys = [g("k1", [0, 0, 725, 725], 5, 5, filled=True), g("k2", [725, 0, 1450, 725], 5, 5, filled=True)]
+    assert P.join_split(keys) == keys
