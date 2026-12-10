@@ -60,6 +60,45 @@ def test_agreeing_readings_ship(tmp_path):
     assert formats.check_puzzle_folder(d) == []
 
 
+SPECIAL_HEAD = HEAD.replace("\n\n\n", "\nSpecial: circle\n\n\n")
+SPECIAL_GRID = "CaT\nA#O\nbEE\n\n\n"
+
+
+def test_circled_squares_ship_as_xd_v3(tmp_path):
+    """xd v3: lower-case squares are circled or shaded, as the Special header says; answers stay upper case."""
+    d = make(tmp_path, SPECIAL_HEAD + SPECIAL_GRID + CLUES, SPECIAL_HEAD + SPECIAL_GRID + CLUES)
+    out = run_all(d)
+    assert out["decision"] == "ship", out
+    ch = {c["code"]: c for c in F.load(d, "checks.json")["checks"]}
+    assert ch["special"]["ok"] is True and ch["squares-letters"]["ok"] is True and ch["answers-fit"]["ok"] is True
+    tx = (d / "transcription.xd").read_text(encoding="utf-8")
+    assert "Special: circle" in tx and "CaT\nA#O\nbEE" in tx and "A1. Feline ~ CAT" in tx and "D1. Taxi ~ CAB" in tx
+
+
+@pytest.mark.parametrize("head, grid, says", [
+    (HEAD, SPECIAL_GRID, "no Special header"),
+    (SPECIAL_HEAD, GRID, "no square is lower case"),
+    (HEAD.replace("\n\n\n", "\nSpecial: dotted\n\n\n"), SPECIAL_GRID, "not one of"),
+])
+def test_special_squares_need_their_header(tmp_path, head, grid, says):
+    d = make(tmp_path, head + grid + CLUES, head + grid + CLUES)
+    out = run_all(d)
+    ch = {c["code"]: c for c in F.load(d, "checks.json")["checks"]}
+    assert ch["special"]["ok"] is False and says in ch["special"]["says"] and out["decision"] == "wait"
+
+
+def test_a_square_circled_by_one_reader_goes_to_a_person(tmp_path):
+    d = make(tmp_path, SPECIAL_HEAD + SPECIAL_GRID + CLUES, SPECIAL_HEAD + SPECIAL_GRID.replace("CaT", "CAT") + CLUES)
+    c = compare.run(d)
+    assert [x["id"] for x in c["differ"]] == ["cell:r1c2"]
+    tr = {"squares": {"solution": {"tightness": "tight"}}}
+    assert adjudicate.route(c["differ"][0], tr)[0] == "person"
+    d2 = make(tmp_path / "b", SPECIAL_HEAD + SPECIAL_GRID + CLUES, HEAD + SPECIAL_GRID.replace("a", "A").replace("b", "B") + CLUES)
+    c2 = compare.run(d2)
+    sp = next(x for x in c2["differ"] if x["id"] == "header:Special")
+    assert adjudicate.route(sp, tr)[0] == "person"
+
+
 def test_difference_waits_until_settled_from_sight(tmp_path):
     d = make(tmp_path, HEAD + GRID + CLUES, HEAD + GRID + CLUES.replace("Buzzer", "Buzzar"))
     c = compare.run(d)

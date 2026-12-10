@@ -1,4 +1,4 @@
-# Read one printed crossword from its page scans (reader rules, version 2)
+# Read one printed crossword from its page scans (reader rules, version 3)
 
 You are given a task folder with scans of printed pages and a `task.txt` that says which puzzle on them
 is meant. Write a faithful transcription of that one puzzle, working only from the images. Another
@@ -30,6 +30,7 @@ Feature: <the name of the recurring feature or series it is printed under, if an
 Difficulty: <the printed difficulty marks, e.g. ★★, or Hard: ★★★; Easier: ★ ; omit if none>
 Author: <the constructor's name as printed, without "by">
 Byline: <the credit line exactly as printed, e.g. by Ann Bee>
+Special: <circle, or shaded: only when the grid has circled or shaded letter squares (see Grid)>
 
 
 ROW1LETTERS##MORE
@@ -43,7 +44,7 @@ A5. Next clue ~ ANSWER
 D1. First down clue ~ ANSWER
 ```
 
-- Headers first, one per line, `Name: value`; leave out a header that is not printed. Use only these five
+- Headers first, one per line, `Name: value`; leave out a header that is not printed. Use only these six
   names.
 - Two blank lines after the headers, two after the grid, one blank line between Across and Down. Nothing
   after the clues: notes go in `notes.md`.
@@ -54,6 +55,13 @@ D1. First down clue ~ ANSWER
   you cannot determine; `.` every letter square when no printed solution is supplied (do not solve it).
   The letters come from the printed solution; if it disagrees with the puzzle grid, write what the
   solution prints and add a doubt.
+- **Circled or shaded letter squares.** When letter squares of the puzzle grid are printed with a circle in
+  them, or shaded (a tint behind the letter, not a black square of the lattice), write each such square's
+  letter in **lower case** (`a`-`z`; `.` stays `.` when there is no solution) and add the header
+  `Special: circle` or `Special: shaded`, whichever the puzzle grid shows. Look at the puzzle grid for this, not
+  the answer key (a key may shade what the puzzle circles). Every other letter stays upper case. One puzzle
+  can have only one kind: if it has both circled and shaded letter squares, write `Special:` for the kind that
+  carries the puzzle's theme, lower-case only those, and add a `shape` doubt naming the other kind.
 - **Clue labels.** `A<number>.` for the across (horizontal) list and `D<number>.` for the down (vertical)
   list, with the printed number. A second, alternative clue set for the same grid (e.g. harder and easier
   clues): the main (harder) set is the `A1.` / `D1.` lines, and each alternative clue goes on its own line
@@ -66,7 +74,7 @@ D1. First down clue ~ ANSWER
   printed length), a printed ellipsis as `...`, a dash as `--` when printed as a long dash. Keep accented
   letters and symbols (★, ♡, é) as they are. Italics are not marked.
 - **Answers.** After the clue text, ` ~ ` and the slot's letters as they stand in YOUR grid (across left to
-  right, down top to bottom). When no printed solution is supplied, leave out ` ~ ANSWER`.
+  right, down top to bottom), always in upper case. When no printed solution is supplied, leave out ` ~ ANSWER`.
 
 ## The doubts file (`doubts.tsv`)
 
@@ -87,8 +95,9 @@ if not. A `guess` always goes to a person. A `likely` value decided by `context`
 "solved, not read". Values you are sure of are not listed. If you have no doubts, write the header line only.
 
 **Shape.** If the puzzle's form does not fit this file (squares holding several letters, a digit or a
-symbol; circled or shaded squares that matter to the puzzle; a picture inside the grid; two diagrams; no
-grid at all), transcribe it as well as the form allows and add a doubt with `where` = `shape`, saying in
+symbol; both circled and shaded letter squares; runs of letters in the grid that are words of the puzzle
+but have no printed number or clue of their own, so the usual numbering does not give the printed numbers;
+a picture inside the grid; two diagrams; no grid at all), transcribe it as well as the form allows and add a doubt with `where` = `shape`, saying in
 `why` what the form cannot hold. Write such a square as you can (its first letter, or `#` for an ornament)
 and describe it in the notes.
 
