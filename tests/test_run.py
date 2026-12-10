@@ -386,3 +386,34 @@ def test_results_record_the_tight_box_share_and_difficulty(tmp_path):
     assert b["puzzles"] == 1 and (b["tight"], b["of"], b["share"]) == (6, 8, 0.75)
     assert b["squares"] == {"grid": {"tight": 1}, "solution": {"loose": 1}}
     assert b["difficulty"] == {"tight": 0, "loose": 1, "page": 0, "not traced": 0}
+
+
+def test_parse_xd_with_no_headers_reads_the_grid():
+    # a puzzle printed with no heading: the reading starts with its grid, and a doubt can name its squares
+    x = F.parse_xd("STEM\nTAXI\nALAS\nGEMS\n\n\nA1. Wineglass part ~ STEM\nA5. Hired vehicle ~ TAXI\n\nD1. Lacking a date ~ STAG\n")
+    assert x["headers"] == {} and x["grid"] == ["STEM", "TAXI", "ALAS", "GEMS"]
+    assert set(x["clues"]) == {"A1", "A5", "D1"}
+    doubts = [{"where": "cell r2c4", "confidence": "likely", "how": "sight"}]
+    assert F.doubt_problems(x, doubts) == []
+    # headers still read as before
+    y = F.parse_xd("Title: T\nAuthor: A\n\n\nAB\nCD\n\n\nA1. x ~ AB\n")
+    assert y["headers"] == {"Title": "T", "Author": "A"} and y["grid"] == ["AB", "CD"]
+
+
+def test_stop_rules_score_section_7():
+    from blitz.run import results as RS
+    row = lambda state, waits=(), held=(): {"pid": state + str(len(waits)), "state": state, "waits": list(waits), "held": list(held)}
+    rows = ([row("shipped")] * 7 + [row("waiting", ["a"])] + [row("waiting", ["a", "b", "c", "d"])]
+            + [row("held", held=["shape"])] * 2 + [row("held", held=["no solution"])] + [row("counted")])
+    cost = {"per_shipped": {"dollars": 1.5}, "owner_messages": 2}
+    out = {s["rule"].split()[0] + str(i): s for i, s in enumerate(RS.stop_rules(rows, cost, {"share": 0.95, "tight": 95, "of": 100}, None))}
+    share = out["fewer2"]
+    assert share["value"] == "8 of 11 = 73%" and share["met"] is True and "waiting on more than 3" in share["on"]
+    assert out["tight3"]["met"] is False and out["the4"]["met"] is False
+    assert out["more5"]["met"] is True  # 2 owner messages for 7 shipped is 1.43 per five
+    assert out["any0"]["met"] is None and out["an1"]["met"] is None  # no audit drawn: not measured
+
+
+def test_parse_xd_does_not_take_a_clue_for_a_header():
+    x = F.parse_xd("A1. Ratio: abbr. ~ AB\nD1. x ~ AC\n")
+    assert x["headers"] == {} and set(x["clues"]) == {"A1", "D1"}

@@ -242,6 +242,11 @@ def classify(printed: str, meant: str) -> tuple[str, bool]:
     if _spaces_added(a, b):
         return "+".join(kinds + ["space"]), True
     why = set()
+    # a whole word taken out or put in is an edit of the clue, not a letter fix: it waits for a person
+    # (GAMES 1984-03 "To Your Health" D66: a reader proposed "The Silent Spring" be "Silent Spring")
+    for op, *_ in difflib.SequenceMatcher(None, a.split(), b.split(), autojunk=False).get_opcodes():
+        if op in ("delete", "insert"):
+            why.add("a word removed" if op == "delete" else "a word added")
     for op, i1, i2, j1, j2 in difflib.SequenceMatcher(None, a, b, autojunk=False).get_opcodes():
         if op == "equal":
             continue

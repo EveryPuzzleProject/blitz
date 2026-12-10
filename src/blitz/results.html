@@ -277,6 +277,9 @@ function drawRun(r) {
       ${(r.over_time || []).map(o => `<tr><td><a href="#b-${esc(o.batch)}">${esc(o.batch)}</a></td><td>${esc(o.began)}</td><td class="n">${o.puzzles}</td><td class="n">${o.shipped}</td><td class="n">${o.waiting}</td><td class="n">${o.held}</td><td class="n">${fmt(o.tokens)}</td><td class="n">${fmt(o.dollars, 2)}</td><td class="n">${fmt(o.dollars_per_shipped, 2)}</td><td class="n">${fmt(o.owner_messages)}</td><td>${esc(o.accuracy)}</td></tr>`).join("")}</table>` : ""}
     ${bs.map(b => `<h3 id="b-${esc(b.batch)}">Batch ${esc(b.batch)}</h3><div class="small">${esc(b.line)}</div>
       ${states(b)}
+      ${(b.stop_rules || []).length ? `<div class="small" style="margin-top:6px"><b>Stop rules</b> <span class="muted">(design/rethink.md section 7; any rule met stops the batch before its edition is published)</span></div>
+      <table><tr><th>rule</th><th>value</th><th>stops at</th><th>verdict</th><th>worked out from</th></tr>
+      ${b.stop_rules.map(s => `<tr><td>${esc(s.rule)}</td><td>${esc(s.value)}</td><td>${esc(s.threshold)}</td><td>${verdict(s)}</td><td class="small">${esc(s.on || "")}</td></tr>`).join("")}</table>` : ""}
       <div class="small" id="audit-${esc(b.batch)}" style="margin-top:6px"><b>The audit</b></div>${auditSection(b)}
       <div class="small"><b>Accuracy</b>: ${b.accuracy.audited_values ? `${b.accuracy.wrong} wrong of ${b.accuracy.audited_values} values audited on ${b.accuracy.puzzles} puzzle(s) (the audit marks in check mode)` : "no audit yet"}</div>
       ${boxesLine(b.boxes)}

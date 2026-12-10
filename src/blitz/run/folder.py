@@ -172,7 +172,14 @@ def parse_xd(text: str) -> dict:
     stray: [lines among the clues that are not clues], twice: [labels given twice]}."""
     lines = text.replace("\r\n", "\n").replace("﻿", "").split("\n")
     i, headers = 0, {}
-    while i < len(lines) and lines[i].strip():
+    while i < len(lines) and not lines[i].strip():
+        i += 1
+    first = []
+    while i + len(first) < len(lines) and lines[i + len(first)].strip():
+        first.append(lines[i + len(first)])
+    if first and (not any(":" in s for s in first) or any(CLUE.match(s.strip()) or ALT.match(s.strip()) for s in first)):
+        first = []  # no header block: the reading starts with its grid (a puzzle printed with no heading) or its clues
+    for _ in first:
         k, sep, v = lines[i].partition(":")
         if sep:
             headers[k.strip()] = v.strip()
