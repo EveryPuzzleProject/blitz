@@ -13,6 +13,7 @@ steps, as the harvest's do (src/blitz/harvest/cli.py).
     serve       the puzzle page, the call and the results page on a local server; site-files: their files for R2
     take-calls  the site's calls into each puzzle's calls.jsonl
     record-call  a person's call relayed from chat into calls.jsonl, as the call page records it (run/calls.py relay)
+    audit-how   record how the auditor checked a part (--value grids --choice "spot check" --said --source)
     audit-name  record another name (or --account, a site account) as an audit's auditor's, with --source (run/audit.py)
     attribute   name the person who made unnamed rows of the local calls file, by appending a row (run/calls.py)
 """
@@ -21,7 +22,7 @@ from __future__ import annotations
 from pathlib import Path
 
 STEPS = ["locate", "read", "collect", "compare", "trace", "adjudicate", "checks", "decide", "ship", "results",
-         "audit-sample", "serve", "site-files", "take-calls", "record-call", "attribute", "audit-name"]
+         "audit-sample", "serve", "site-files", "take-calls", "record-call", "attribute", "audit-name", "audit-how"]
 
 
 def add_parser(sub, fn) -> None:
@@ -183,6 +184,11 @@ def main(a) -> None:
             out = D.run(d)
             print(f"{d.name}: {a.value} {a.choice} by {a.person} recorded; decide: {out['decision']}"
                   + (f" ({'; '.join(out['held'] + out['waits'])})" if out["decision"] != "ship" else f" ({out['grade']})"))
+        return
+    if a.step == "audit-how":
+        from . import audit as AU
+        for repo in map(Path, a.folders):
+            print(f"{repo}: {a.batch}: recorded: {AU.add_how(repo, a.batch or '', a.value or '', a.choice or '', a.said or '', a.source or '')}")
         return
     if a.step == "audit-name":
         from . import audit as AU
