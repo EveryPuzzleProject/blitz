@@ -296,7 +296,8 @@ function where(id) {
   const v = (tr.values || {})[id];
   if (!v) return null;
   return {tightness: v.tightness, boxes: (v.boxes || []).filter(b => b.box).map(b => ({scan: b.scan, leaf: b.leaf, box: b.box})),
-          pages: v.pages || (v.boxes || []).map(b => ({scan: b.scan, leaf: b.leaf})), ocr: v.ocr, score: v.score};
+          pages: v.pages || (v.boxes || []).map(b => ({scan: b.scan, leaf: b.leaf})), ocr: v.ocr, score: v.score,
+          from: v.from || (v.within ? `the box of ${v.within.split(':')[1]}, which it is printed inside` : '')};
 }
 function puzzleBox(role) {
   const pg = (P.puzzle.pages || []).find(p => p.role === role);
@@ -626,7 +627,7 @@ async function lazyCrops() {
     if (!w || !w.boxes || !w.boxes.length) { e.target.innerHTML = `${tightTag(w ? 'page' : 'none')} <span class="small muted">open the call to see the page</span>`; return; }
     try {
       const c = await crop(w.boxes[0].scan, w.boxes[0].leaf, w.boxes.map(b => b.box), {width: 420, vpad: 0.15, most: 1});
-      e.target.innerHTML = tightTag(w.tightness);
+      e.target.innerHTML = tightTag(w.tightness) + (w.from ? ` <span class="small muted">${esc(w.from)}</span>` : '');
       e.target.appendChild(c);
     } catch (x) { e.target.textContent = 'the page image is not here'; }
   }), {rootMargin: '400px'});
@@ -683,7 +684,7 @@ async function openCall(id) {
     ${dbts.length ? `<h2>The readers’ doubts</h2><table class="rd">${dbts.map(x => `<tr><th>reading ${x.reading}: ${esc(x.confidence)}, by ${esc(x.how)}</th><td>wrote “${esc(x.wrote)}”${x.alternative ? `; or “${esc(x.alternative)}”` : ''}<br><span class="muted">${esc(x.why)}</span></td></tr>`).join('')}</table>` : ''}
     <h2>On the page</h2>
     <div id="cropbox"></div>
-    ${!isCell && w ? `<p class="small"><b>The OCR there:</b> ${w.ocr ? `“${esc(w.ocr)}”` : '<span class="muted">nothing recorded</span>'} <span class="muted">(trace ${esc((P.trace?.version || '').split(' ')[0])}${w.score != null ? ', score ' + w.score : ''})</span></p>` : ''}
+    ${!isCell && w ? `<p class="small"><b>The OCR there:</b> ${w.ocr ? `“${esc(w.ocr)}”` : '<span class="muted">nothing recorded</span>'} <span class="muted">(trace ${esc((P.trace?.version || '').split(' ')[0])}${w.score != null ? ', score ' + w.score : ''})</span>${w.from ? `<br><b>The box:</b> ${esc(w.from)}` : ''}</p>` : ''}
     <div class="bar small" style="margin:.4rem 0"><span class="muted" id="pvwhere"></span><span style="flex:1"></span><button id="zout" aria-label="Zoom out">−</button><button id="zin" aria-label="Zoom in">+</button><button id="zfit">Fit</button></div>
     <div class="pv" id="pv"><span class="small muted" style="padding:8px;display:block;color:#fff">loading the page…</span></div>
     ${calls.length || pend.length ? `<h2>Calls on this value</h2><ul class="calls">${calls.map(c => `<li><b>${esc(c.choice)}</b>${c.picked_reading != null ? ' ' + c.picked_reading : ''}${c.chosen != null ? ` “${esc(c.chosen)}”` : ''}${c.correction ? `, correction “${esc(c.correction)}”` : ''}
@@ -716,7 +717,7 @@ async function openCall(id) {
   } else if (isGrid) {
     cb.innerHTML = '<span class="small muted">the grid’s shape: see the puzzle grid on the page below</span>';
   } else if (w && w.boxes.length) {
-    cb.innerHTML = `${tightTag(w.tightness)} <span class="small muted">cut from leaf ${w.boxes[0].leaf} at the box trace.json recorded</span>`;
+    cb.innerHTML = `${tightTag(w.tightness)} <span class="small muted">cut from leaf ${w.boxes[0].leaf} at the box trace.json recorded${w.from ? ': ' + esc(w.from) : ''}</span>`;
     crop(w.boxes[0].scan, w.boxes[0].leaf, w.boxes.map(x => x.box)).then(x => cb.appendChild(x)).catch(() => cb.append(' (the page image is not here)'));
   } else {
     cb.innerHTML = `${tightTag(w ? 'page' : 'none')} <span class="small muted">${w ? 'the value is somewhere on the page below' : 'trace.json has no entry for this value'}</span>`;

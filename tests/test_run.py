@@ -185,6 +185,31 @@ def test_trace_is_not_run_again_by_the_same_release_on_the_same_inputs(tmp_path,
     assert len(calls) == 2          # another release traces again
 
 
+def test_trace_asks_for_difficulty_within_the_title_and_falls_back_to_its_box(tmp_path):
+    """The marks are printed on the title line (GAMES: "Echo Chamber ★★★"); the OCR reads them as * or not at all."""
+    head = "Title: Echo Chamber\nDifficulty: ★★★\nAuthor: Ann Bee\nByline: by Ann Bee\n\n\n"
+    d = make(tmp_path, head + GRID + CLUES, head + GRID + CLUES)
+    req, _, _ = trace.request(d)
+    diff = next(i for i in req["items"] if i["id"] == "header:Difficulty")
+    assert diff["within"] == "header:Title" and diff["texts"] == ["★★★"]
+    box = [{"page": "s/1", "box": [0, 0, 90, 9], "scan": "s", "leaf": 1}]
+    for ocr, tightness, says in (("Echo Chamber ***", "tight", "“***”"), ("Echo Chamber", "loose", "did not read them")):
+        def fake(rq, records, store, legacy, xo, ocr=ocr):
+            v = {i["id"]: {"tightness": "tight", "boxes": [], "ocr": ""} for i in rq["items"]}
+            v["header:Title"] = {"tightness": "tight", "boxes": box, "ocr": ocr, "aligned_text": "Echo Chamber", "score": 0.97}
+            v["header:Difficulty"] = {"tightness": "page", "boxes": [], "ocr": "", "pages": [{"scan": "s", "leaf": 1}]}
+            return {"tool": "xword-ocr==1.0.1", "version": "trace/3", "pages": {}, "values": v, "squares": {}}
+        out = trace.run(d, tmp_path, tmp_path, tmp_path, tool=fake)
+        got = out["values"]["header:Difficulty"]
+        assert got["tightness"] == tightness and got["boxes"] == box and got["within"] == "header:Title"
+        assert says in got["from"] and "pages" not in got and out["request"] == trace.VERSION
+    # a box of its own stands
+    v = {"tightness": "loose", "boxes": [{"page": "s/1", "box": [1, 1, 2, 2]}]}
+    vals = {"header:Difficulty": dict(v), "header:Title": {"tightness": "tight", "boxes": box, "ocr": "x"}}
+    trace.difficulty(vals)
+    assert vals["header:Difficulty"] == v
+
+
 def test_format_check_finds_a_changed_reading(tmp_path):
     d = make(tmp_path, HEAD + GRID + CLUES, HEAD + GRID + CLUES)
     (d / "readings" / "1.xd").write_text(HEAD + GRID + CLUES + "\n", encoding="utf-8")
