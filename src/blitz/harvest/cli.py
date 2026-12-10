@@ -52,6 +52,15 @@ def issues_of(a, rules, run: Path) -> list[str]:
 
 
 def main(a) -> None:
+    if a.step == "confirm-part":   # a decision relayed from a person (the results page records its own)
+        from . import views as V
+        if len(a.issues) != 1 or not (a.grid and a.part_of and a.by and a.source):
+            raise SystemExit("confirm-part needs one --issues date, --grid, --part-of, --by and --source")
+        out = V.confirm_part(Path(a.repo), {"issue": a.issues[0], "grid": a.grid, "part_of": a.part_of, "by": a.by,
+                                            "source": a.source, "agree": not a.undo, **({"note": a.note} if a.note else {})})
+        print(f"{a.issues[0]}: {a.grid} {'not ' if a.undo else ''}a part of {a.part_of}: recorded ({out}); "
+              "the next `blitz harvest count` takes it in")
+        return
     rules = R.load(Path(a.repo))
     run = run_dir(a, rules)
     issues = issues_of(a, rules, run)

@@ -107,6 +107,12 @@ def puzzle_row(d: Path) -> dict:
                                "grid": p["out_from"]["repeat_confirmed"], "same_as": p["out_from"]["same_as"],
                                "by": p["out_from"].get("by", ""), "at": p["out_from"].get("at", "")}}
                if state == "out" and (p.get("out_from") or {}).get("repeat_confirmed") else {}),
+            # out as a part of a split grid a person confirmed: listed with an Undo likewise
+            **({"part_out": {"pub": p.get("publication", ""), "issue": p.get("issue", ""),
+                             "grid": p["out_from"]["part_confirmed"], "part_of": p["out_from"]["part_of"],
+                             "whole_pid": p["out_from"].get("whole_pid", ""),
+                             "by": p["out_from"].get("by", ""), "at": p["out_from"].get("at", "")}}
+               if state == "out" and (p.get("out_from") or {}).get("part_confirmed") else {}),
             "waits_on": dec.get("waits_on") or [] if state == "waiting" else [],
             "waits": dec.get("waits") or [] if state == "waiting" else [],
             # a reader's letter correction the edition applied with no person confirming it (listed apart: follow-up 1)
@@ -219,6 +225,7 @@ def _dollars(tokens: float) -> float:
 def stop_rules(rows: list[dict], cost: dict, bx: dict, au: dict | None) -> list[dict]:
     """design/rethink.md section 7's stop rules for a batch, each scored on what the milestones recorded: {rule, value,
     threshold, met (True, False, or None when not measured yet), on (how the value was worked out)}."""
+    rows = [r for r in rows if r["state"] != "out"]   # a confirmed repeat or part of a split grid is out of the count
     shape = [r for r in rows if r["state"] == "held" and "shape" in r["held"]]
     ok = [r for r in rows if r["state"] == "shipped" or (r["state"] == "waiting" and len(r["waits"]) <= 3)]
     base = len(rows) - len(shape)
@@ -342,6 +349,7 @@ def batch_result(repo: Path, name: str, pids: list[str]) -> dict:
             "reopened": [r["pid"] for r in rows if r["shipped_before"]],
             "accuracy": accuracy, "cost": cost, "boxes": bx, "waits": waits, "rows": rows, "line": line,
             "repeats_out": [{"pid": r["pid"], "title": r["title"], "thumb": r["thumb"], **r["repeat_out"]} for r in rows if r.get("repeat_out")],
+            "parts_out": [{"pid": r["pid"], "title": r["title"], "thumb": r["thumb"], **r["part_out"]} for r in rows if r.get("part_out")],
             "audit": au, "stop_rules": stop_rules(rows, cost, bx, au) if not name.startswith("(") else [],
             "unconfirmed": [{"pid": r["pid"], "title": r["title"], "state": r["state"], **x, "link": f"{PAGE}{r['pid']}&v={x['value']}"}
                             for r in rows for x in r["unconfirmed"]]}

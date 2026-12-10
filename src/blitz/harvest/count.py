@@ -58,6 +58,8 @@ def build(rules: dict, issue: str, repo: Path) -> tuple[dict, list[dict]]:
         twins.setdefault(b, []).append(a)
     from . import views as V
     confirmed = {g: d for g, d in V.confirmed_repeats(repo, issue).items() if d.get("agree", True)}
+    # a grid a person said is part of another (the finder split one printed grid in two): no puzzle of its own
+    parts = {g: d for g, d in V.confirmed_parts(repo, issue).items() if d.get("agree", True)}
 
     def repeat(e: dict) -> str | None:
         """The grid this one repeats, when map-collect's check passed or a person confirmed it (decisions.jsonl,
@@ -85,7 +87,7 @@ def build(rules: dict, issue: str, repo: Path) -> tuple[dict, list[dict]]:
                                  "title": e.get("title") or t.get("title", ""), "answers": e.get("answers") or t.get("answers") or {},
                                  "twins": twins.get(g["id"], []), **({"same_as": e["same_as"]} if repeat(e) else {})})
             continue
-        if repeat(e):
+        if repeat(e) or e["grid"] in parts:
             continue
         if e["kind"] not in PUZZLE_KINDS:
             not_puzzles.append({"id": g["id"], "page": p["id"], "kind": e["kind"], "notes": e.get("notes", ""),
@@ -160,8 +162,10 @@ def build(rules: dict, issue: str, repo: Path) -> tuple[dict, list[dict]]:
     count = {"format": FORMAT, "version": VERSION, "issue": issue, "publication": rules["publication"],
              "made": F.now(), "tool": F.TOOL,
              "inputs": {"pages.json": F.text_sha(idir / "pages.json"), "map.json": F.text_sha(idir / "map.json"),
-                        **({"decisions.jsonl": F.text_sha(idir / V.DECISIONS)} if confirmed else {})},
+                        **({"decisions.jsonl": F.text_sha(idir / V.DECISIONS)} if confirmed or parts else {})},
              "repeats_confirmed": [{"grid": g, "same_as": d["same_as"], "by": d["by"], "at": d["at"]} for g, d in sorted(confirmed.items())],
+             "parts_confirmed": [{"grid": g, "part_of": d["part_of"], "whole_pid": d.get("whole_pid", ""), "by": d["by"], "at": d["at"],
+                                  "source": d.get("source", "")} for g, d in sorted(parts.items())],
              "puzzles": records, "answer_grids": answer_grids, "not_puzzles": not_puzzles, "doubts": mp.get("doubts", []),
              "counts": {"printed": len(records), "by_kind": {k: sum(1 for r in records if r["kind"] == k) for k in PUZZLE_KINDS},
                         "in_scope": sum(1 for r in records if r["in_scope"]),
@@ -218,6 +222,22 @@ def write(rules: dict, issue: str, repo: Path, dry: bool = False) -> dict:
                           f"{rc['at'][:10]} (issues/{issue}/decisions.jsonl)")
             old.setdefault("log", []).append({"at": F.now(), "step": "count", "tool": F.TOOL, "state": "out", "says": old["out"]})
             count.setdefault("repeats_out", []).append(d.name)
+            if not dry:
+                F.save(d, "puzzle.json", old)
+    for pc in count.get("parts_confirmed") or []:   # likewise a part of a split grid
+        for d in sorted((Path(repo) / "puzzles").glob(f"*{issue}*")):
+            old = F.load(d, "puzzle.json")
+            if not old or d.name in emitted or old.get("issue") != issue or old.get("state") not in ("counted", "located"):
+                continue
+            if not any(g.get("grid") == pc["grid"] for g in old.get("pages") or []):
+                continue
+            old["state"] = "out"
+            old["out_from"] = {"part_confirmed": pc["grid"], "part_of": pc["part_of"], "whole_pid": pc["whole_pid"],
+                               "by": pc["by"], "at": pc["at"]}
+            old["out"] = (f"a part of {pc['whole_pid'] or pc['part_of']}'s grid: the grid finder split one printed grid in two, "
+                          f"confirmed by {pc['by']} {pc['at'][:10]} (issues/{issue}/decisions.jsonl)")
+            old.setdefault("log", []).append({"at": F.now(), "step": "count", "tool": F.TOOL, "state": "out", "says": old["out"]})
+            count.setdefault("parts_out", []).append(d.name)
             if not dry:
                 F.save(d, "puzzle.json", old)
     def same(c: dict | None) -> dict | None:  # count.json less when it was made and what this run kept

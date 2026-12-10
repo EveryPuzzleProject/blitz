@@ -261,8 +261,33 @@ def classify(printed: str, meant: str) -> tuple[str, bool]:
                 continue
             why.add(next((w for c, w in WAIT_WORDS if ch == c), "a blank" if ch == "_" else "other: " + repr(ch)))
     if not why:
+        why |= _word_guard(a, b)
+    if not why:
         return "+".join(kinds + ["letters"]), True
     return ", ".join(sorted(why)), False
+
+
+LETTERS_AT_MOST = 2   # a letter fix changes at most this many letters of a word; more is another word, for a person
+REAL_ZIPF = 1.5       # a printed word this common (wordfreq zipf, packet.RARE's line) is a real spelling, not a misprint
+
+
+def _word_guard(a: str, b: str) -> set[str]:
+    """Why a letters-only correction still waits for a person: a word with more than two letters changed
+    ("Berkhampshire" -> "Berkhamsted" is another word), or a printed word that is already a real spelling
+    ("Tranquillity" -> "Tranquility" is a variant). GAMES 1984, the owner's decision of 2026-12-10."""
+    from wordfreq import zipf_frequency
+    why = set()
+    for pw, mw in zip(a.split(), b.split()):
+        if pw == mw:
+            continue
+        changed = sum(max(i2 - i1, j2 - j1) for op, i1, i2, j1, j2 in
+                      difflib.SequenceMatcher(None, pw.lower(), mw.lower(), autojunk=False).get_opcodes() if op != "equal")
+        if changed > LETTERS_AT_MOST:
+            why.add("more than two letters of a word")
+        word = "".join(ch for ch in pw.lower() if ch.isalpha())
+        if word and zipf_frequency(word, "en") >= REAL_ZIPF:
+            why.add("the printed word is a real spelling")
+    return why
 
 
 # a reader saying a space is missing where it was printed ("no visible space after comma", "printed with no space"):

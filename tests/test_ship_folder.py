@@ -213,4 +213,13 @@ def test_a_whole_word_taken_out_or_put_in_waits():
     from blitz.run.decide import classify
     assert classify("The", "") == ("a word removed", False)
     assert classify("Silent", "The Silent") == ("a word added", False)
-    assert classify("Berkhampshire", "Berkhamsted") == ("letters", True)
+    assert classify("Felin", "Feline") == ("letters", True)
+
+
+def test_a_letter_fix_waits_for_another_word_or_a_real_spelling():
+    # GAMES 1984, the owner's decision of 2026-12-10: both corrections had applied unconfirmed
+    from blitz.run.decide import classify
+    assert classify("Berkhampshire", "Berkhamsted") == ("more than two letters of a word", False)
+    assert classify("Tranquillity,", "Tranquility,") == ("the printed word is a real spelling", False)
+    assert classify("Motorcyle", "Motorcycle") == ("letters", True)   # a misspelling, rare: still a letter fix
+    assert classify("Weiles,", "Welles,") == ("letters", True)
