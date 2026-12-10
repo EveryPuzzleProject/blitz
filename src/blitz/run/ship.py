@@ -220,6 +220,8 @@ def provenance_row(puzzle: Path, p: dict, xdid: str, batch: str, text: str, at: 
             "sources": {"grid": "; ".join(pages["grid"]), "clues": "; ".join(pages["clues"] + pages["continuation"]), "key": "; ".join(pages["solution"])},
             "printed": [], "transcription_sha256": F.text_sha(puzzle / "transcription.xd"),
             "decision": {k: dec.get(k) for k in ("version", "grade", "solved_not_read", "settled_by_model", "called_by_person", "typed", "misprints")},
+            # a publication's run rule decide applied (rules/run.json, e.g. GAMES' section heads are not a Feature)
+            **({"rules_applied": dec["rule_applied"]} if dec.get("rule_applied") else {}),
             "headers_added": headers, "tools": tools, "proof_url": PROOF + p["id"]}
 
 

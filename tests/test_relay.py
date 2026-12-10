@@ -66,5 +66,8 @@ def test_a_section_head_is_not_a_feature_by_the_publications_rule(tmp_path):
     assert out["decision"] == "ship" and out["rule_applied"][0]["said"] == "Pencilwise" and "Feature:" not in t
     assert "Publication rule: Feature “Pencilwise” left out: the magazine's section name" in t
     assert "Publication rule" not in SH.without_provenance(t) and "../../rules/run.json" in out["inputs"]
+    # the provenance row records the rule decide applied
+    row = SH.provenance_row(d, F.load(d, "puzzle.json"), "x2000-01-01", "b1", SH.without_provenance(t), "2000-01-01T00:00:00Z", {}, [])
+    assert row["rules_applied"][0]["rule"] == "not_features" and row["rules_applied"][0]["name"] == "pencilwise"
     # a Feature that only contains the name is kept
     assert decide.section_feature({"Feature": "Pencilwise Specials"}, {"not_features": [{"name": "Pencilwise"}]}) is None
