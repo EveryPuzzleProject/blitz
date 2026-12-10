@@ -117,3 +117,16 @@ Because a stop rule is met, **the edition is not published.** These steps wait f
    unconfirmed. A reading call on each (results page, "Letter corrections applied, unconfirmed") keeps the print.
 4. The games-1984 edition (23 puzzles in `edition/` and `xd/`; their shipped.tsv rows held as `not-published`):
    only if the owner decides the share rule is not a stop. The "Publish the edition" button is the owner's.
+
+## The owner's decision (2026-12-10)
+
+Asked through the PM session "Publish GAMES 1984 (count split grids once, undo both corrections)?", the owner said
+"Yes, publish". Recorded as his, relayed (source names the PM session):
+- **Both letter corrections undone**: reading calls by oops6498 on 01-L046 D1 and 07-L040 A70 keep the print
+  ("Berkhampshire", "Tranquillity"); both puzzles re-shipped clean.
+- **Split grids count once**: `part confirmed` decisions (issues/1984-06-01 and 1984-09-01, decisions.jsonl) put
+  06-L045b and 09-L030b out of the count as parts of 06-L045 and 09-L030. The share reads 37 of 45 = 82%: no stop
+  rule is met. Fixing the grid finder's splits stays a follow-up (item 5).
+- **decide's guard** (blitz#161): a letters-only correction waits for a person when it changes more than two letters
+  of a word or the printed word is already a real spelling (wordfreq zipf ≥ 1.5).
+- Then: publish from main with `blitz puzzle site-upload` (it merges the index); the edition button stays his.
