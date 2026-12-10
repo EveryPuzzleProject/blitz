@@ -60,7 +60,14 @@ def save(folder: Path, name: str, data) -> Path:
 # ---- what a step was made from ------------------------------------------------------------------
 
 PAGES = "puzzle.json#pages"   # an input that is a part of a file: puzzle.json's pages (trace reads only them)
-OPTIONAL = ("calls.jsonl",)     # inputs that may not exist yet: recorded as null, stale once they appear
+RUN_RULES = "../../rules/run.json"   # the publication's run rules (rules/run.json in its repo), seen from a puzzle folder
+OPTIONAL = ("calls.jsonl", RUN_RULES)   # inputs that may not exist yet: recorded as null, stale once they appear
+
+
+def run_rules(folder: Path) -> dict:
+    """The publication's run rules (rules/run.json beside puzzles/): {} when it has none."""
+    f = Path(folder) / RUN_RULES
+    return json.loads(f.read_text(encoding="utf-8")) if f.exists() else {}
 
 
 def input_sha(folder: Path, name: str) -> str | None:

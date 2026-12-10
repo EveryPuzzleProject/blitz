@@ -283,9 +283,14 @@ and the first to move if the scans grow.
   near line 3495 and the CSS near lines 372-437. It places letters on a straightened key image (`answers.png`); check
   mode would place them by the trace's solution squares (trace.json `squares.solution.cells`). The owner also wants
   the overlay's transparency adjustable: proof.html has no slider for it, so that part is new.
-- A GAMES publication rule: section names are not features (the owner, 2026-12-10, low priority). The publication
-  lists its section names (Pencilwise); readers get the list with the Feature line, and a check flags a Feature that
-  is one. Then remake games1983-11-01-L050 through the pipeline with a note, and re-ship it.
+- ~~A GAMES publication rule: section names are not features.~~ Done 2026-12-10 (the owner: "Fix L050, then
+  publish"). decide applies the publication's `rules/run.json` `not_features`; GAMES lists Pencilwise. The rule sits
+  in decide, the stage that makes the transcription from the readings, so it applies whatever the readers write.
+  games1983-11-01-L050 was re-decided (Feature left out, with a provenance note) and re-shipped as games1983-11-01c.
+  The audit's wrong mark stays scored: it records what shipped then. Other Feature values were looked at and left
+  alone: "Centerpiece" (02-L058, marked right in the audit), "A Crossfact Puzzle" (09-L052, held) and "A puzzle
+  sampler" (games1981-11-01-L020, waiting), each the owner's call to add. Still open: telling readers the section
+  names in their task.
 - GPU candidates: none under the 30-minute rule. The grid finder (11.9 min on the CPU) is the next one to move if it
   grows.
 

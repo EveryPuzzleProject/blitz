@@ -45,3 +45,29 @@ def test_the_ship_queue_says_what_to_decide():
     assert "The same page as" in RS.ask_of("counted, not located: repeat unchecked: the map says it repeats s0-L048-g1")
     assert "guessed" in RS.ask_of("reading 2 guessed “X” (faint)")
     assert "guessed" not in RS.ask_of("reading 2's doubts.tsv names clue:A9, not in the reading")
+
+
+def test_a_section_head_is_not_a_feature_by_the_publications_rule(tmp_path):
+    import json
+    from blitz.run import ship as SH
+    head = "Title: Tiny\nFeature: Pencilwise\nAuthor: Ann Bee\nByline: by Ann Bee\n\n\n"
+    d = make(tmp_path, head + GRID + CLUES, head + GRID + CLUES)
+    out = run_all(d)
+    assert out["decision"] == "ship" and "Feature: Pencilwise" in (d / "transcription.xd").read_text(encoding="utf-8")
+    # an audit's wrong mark on the Feature waits for a person
+    C.relay(d, "header:Feature", "wrong", "oops6498", SRC, "a section name, not a feature")
+    assert decide.run(d)["decision"] == "wait"
+    # the rule, added later, makes the decision stale-by-input and answers the mark: Feature is left out, with a note
+    (tmp_path / "rules").mkdir()
+    (tmp_path / "rules" / "run.json").write_text(json.dumps({"not_features": [
+        {"name": "pencilwise", "why": "the magazine's section name", "source": "the owner, test"}]}), encoding="utf-8")
+    out = decide.run(d)
+    t = (d / "transcription.xd").read_text(encoding="utf-8")
+    assert out["decision"] == "ship" and out["rule_applied"][0]["said"] == "Pencilwise" and "Feature:" not in t
+    assert "Publication rule: Feature “Pencilwise” left out: the magazine's section name" in t
+    assert "Publication rule" not in SH.without_provenance(t) and "../../rules/run.json" in out["inputs"]
+    # the provenance row records the rule decide applied
+    row = SH.provenance_row(d, F.load(d, "puzzle.json"), "x2000-01-01", "b1", SH.without_provenance(t), "2000-01-01T00:00:00Z", {}, [])
+    assert row["rules_applied"][0]["rule"] == "not_features" and row["rules_applied"][0]["name"] == "pencilwise"
+    # a Feature that only contains the name is kept
+    assert decide.section_feature({"Feature": "Pencilwise Specials"}, {"not_features": [{"name": "Pencilwise"}]}) is None
