@@ -334,7 +334,7 @@ async function showIndex() {
       <div><div><b>${esc(p.title || p.id)}</b> <span class="pill st-${esc(p.state)}">${esc(p.state)}${p.grade ? ' · ' + esc(p.grade) : ''}</span></div>
       <div class="muted small mono">${esc(p.id)}</div>
       ${[...p.held.map(x => 'held: ' + x), ...p.waits].length ? `<ul class="why small">${[...p.held.map(x => 'held: ' + x), ...p.waits].slice(0, 4).map(w => `<li>${esc(w)}</li>`).join('')}</ul>`
-        : '<div class="small muted">passes every rule: ships</div>'}</div></a>`).join('')}</div>`;
+        : `<div class="small muted">${p.decision === 'ship' ? 'passes every rule: ships' : p.decision ? esc(p.decision) : 'not decided yet: ' + esc(p.state || '?')}</div>`}</div></a>`).join('')}</div>`;
   for (const p of rows) {
     const g = p.pages.find(x => x.role === 'grid');
     if (!g) continue;
