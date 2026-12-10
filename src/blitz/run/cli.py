@@ -11,6 +11,7 @@ steps, as the harvest's do (src/blitz/harvest/cli.py).
     results     the results page's record, results/<pub>.json (run/results.py)
     audit-sample  draw a batch's audit: random clue lines and grids of its shipped puzzles and their headers, seed recorded (run/audit.py)
     serve       the puzzle page, the call and the results page on a local server; site-files: their files for R2
+    site-upload  a site-files folder to R2, its puzzles/index.json and results/index.json merged with the bucket's (run/upload.py)
     take-calls  the site's calls into each puzzle's calls.jsonl
     record-call  a person's call relayed from chat into calls.jsonl, as the call page records it (run/calls.py relay)
     audit-how   record how the auditor checked a part (--value grids --choice "spot check" --said --source)
@@ -22,12 +23,12 @@ from __future__ import annotations
 from pathlib import Path
 
 STEPS = ["locate", "read", "collect", "compare", "trace", "adjudicate", "checks", "decide", "ship", "results",
-         "audit-sample", "serve", "site-files", "take-calls", "record-call", "attribute", "audit-name", "audit-how"]
+         "audit-sample", "serve", "site-files", "site-upload", "take-calls", "record-call", "attribute", "audit-name", "audit-how"]
 
 
 def add_parser(sub, fn) -> None:
     q = sub.add_parser("puzzle", help="the run for one puzzle (formats/puzzle-folder.md): locate, read, collect, compare, trace, "
-                                      "adjudicate, checks, decide, ship, results; serve, site-files, take-calls")
+                                      "adjudicate, checks, decide, ship, results; serve, site-files, site-upload, take-calls")
     q.add_argument("step", choices=STEPS,
                    help="ship: settled puzzles into xd/ and their editions (calls taken in first); results: the results "
                         "page's record; serve: the puzzle page, the call and the results page on a local server; "
@@ -46,7 +47,7 @@ def add_parser(sub, fn) -> None:
     q.add_argument("--seconds", type=float, help="collect: the agent's wall-clock seconds")
     q.add_argument("--collect", action="store_true", help="adjudicate: read the adjudicator's answers.tsv")
     q.add_argument("--supersedes", type=int, help="collect: a re-read takes this voting reading's place")
-    q.add_argument("--force", action="store_true", help="locate: replace an existing puzzle.json (its log is kept)")
+    q.add_argument("--force", action="store_true", help="locate: replace an existing puzzle.json (its log is kept); site-upload: send every file, even those the bucket has")
     q.add_argument("--records", help="the publication's pipeline/ia stage records (default: <folder>/../../pipeline/ia)")
     q.add_argument("--xword-ocr", help="trace: the checkout of the pinned xword-ocr (default $XWORD_OCR, else "
                                        "~/Projects/xword-ocr; it must be the release src/blitz/toolset.py pins)")
@@ -56,7 +57,7 @@ def add_parser(sub, fn) -> None:
     q.add_argument("--calls-file", help="serve: the local file standing in for the site's calls table (default "
                                         "~/.blitz-local/calls.jsonl); take-calls, ship: take from that file, not the site")
     q.add_argument("--no-calls", action="store_true", help="ship: take no calls in first (say so: the site may hold calls)")
-    q.add_argument("--dry-run", action="store_true", help="ship: say what would ship and how its xd would differ; write nothing")
+    q.add_argument("--dry-run", action="store_true", help="ship: say what would ship and how its xd would differ; write nothing; site-upload: merge and count, send nothing")
     q.add_argument("--allow-dirty", action="store_true", help="ship: ship from a blitz checkout with uncommitted changes "
                    "(its stamp then names no commit the code is in: for tests only)")
     q.add_argument("--out", help="site-files: the folder to write, laid out as the R2 bucket (puzzles/, results/)")
@@ -223,6 +224,15 @@ def main(a) -> None:
         for repo in map(Path, a.folders):
             out = RS.write(repo)
             print(f"{repo}: {out['path']}: " + "; ".join(f"{b['batch']}: {b['line']}" for b in out["batches"]))
+        return
+    if a.step == "site-upload":
+        from . import upload as U
+        for root in map(Path, a.folders):
+            res = U.main(root, force=a.force, dry_run=a.dry_run)
+            for line in res["says"]:
+                print(line)
+            print(f"{root}: {res['files']} files; " + (res["summary"] if res["uploaded"] is not None
+                                                        else f"{res['on_bucket']} already on the bucket (dry run: nothing sent)"))
         return
     if a.step in ("serve", "site-files", "take-calls", "ship"):
         from . import serve as S

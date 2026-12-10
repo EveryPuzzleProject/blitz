@@ -105,3 +105,57 @@ def test_watch_url_never_says_localhost():
     assert watch_url("http://127.0.0.1:8772") == "http://127.0.0.1:8772"
     assert watch_url("http://[::1]:8772") == "http://[::1]:8772"  # asked for IPv6 by name: left alone
     assert watch_url("https://watch.example:8443/x") == "https://watch.example:8443/x"
+
+
+class _Body:
+    def __init__(self, b):
+        self.b = b
+
+    def read(self):
+        return self.b
+
+
+class IndexBucket(FakeBucket):
+    def get_object(self, Bucket, Key):
+        if Key not in self.objects:
+            raise KeyError(f"NoSuchKey: {Key}")
+        return {"Body": _Body(self.objects[Key])}
+
+
+def test_site_upload_merges_the_index_files_with_the_bucket(tmp_path):
+    """A bundle's index lists only its own puzzles: the upload keeps every other entry the bucket lists, recovers a
+    folder an earlier overwrite dropped, and unions results/index.json (2026-12-10: 53 of 75 listed after an upload)."""
+    import json
+    from blitz.run import upload as U
+    s3 = IndexBucket(page_size=3)
+    j = lambda x: json.dumps(x).encode()
+    s3.objects["puzzles/index.json"] = j({"format": "puzzle-index/1", "puzzles": [
+        {"id": "games1980-01-01-L1", "title": "Old"}, {"id": "games1983-01-01-L1", "title": "stale"}]})
+    # a folder on the bucket that no index lists any more
+    s3.objects["puzzles/games1981-01-01-L9/puzzle.json"] = j({"publication": "games", "issue": "1981-01-01", "state": "shipped",
+                                                             "decision": {"decision": "ship", "grade": "clean"}, "pages": []})
+    s3.objects["puzzles/games1981-01-01-L9/transcription.xd"] = b"Title: Lost\n\n\nAB\n\n\nA1. x ~ AB\n"
+    s3.objects["puzzles/games1981-01-01-L9/readings/1.xd"] = b"x"
+    s3.objects["results/index.json"] = j({"run": ["collegian.json"], "harvest": ["harvest-games.json"]})
+    root = tmp_path / "b"
+    (root / "puzzles" / "games1983-01-01-L1").mkdir(parents=True)
+    (root / "results").mkdir()
+    (root / "puzzles" / "index.json").write_text(json.dumps({"format": "puzzle-index/1", "puzzles": [
+        {"id": "games1983-01-01-L1", "title": "new"}, {"id": "games1983-01-01-L2", "title": "two"}]}), encoding="utf-8")
+    (root / "puzzles" / "games1983-01-01-L1" / "puzzle.json").write_text("{}", encoding="utf-8")
+    (root / "results" / "index.json").write_text(json.dumps({"run": ["games.json"], "harvest": ["harvest-games.json"]}), encoding="utf-8")
+    (root / "results" / "games.json").write_text("{}", encoding="utf-8")
+    dry = U.upload(root, s3, "b", dry_run=True)
+    assert dry["uploaded"] is None and "games1983-01-01-L2" not in s3.objects["puzzles/index.json"].decode()
+    res = U.upload(root, s3, "b")
+    idx = json.loads(s3.objects["puzzles/index.json"])
+    assert [p["id"] for p in idx["puzzles"]] == ["games1980-01-01-L1", "games1981-01-01-L9", "games1983-01-01-L1", "games1983-01-01-L2"]
+    assert idx["puzzles"][2]["title"] == "new"
+    lost = idx["puzzles"][1]
+    assert lost["title"] == "Lost" and lost["state"] == "shipped" and lost["files"] == ["puzzle.json", "transcription.xd", "readings/1.xd"]
+    assert json.loads(s3.objects["results/index.json"]) == {"harvest": ["harvest-games.json"], "run": ["collegian.json", "games.json"]}
+    assert "recovered" in res["says"][0] and "4 in all" in res["says"][0]
+    assert json.loads((root / "puzzles" / "index.json").read_text(encoding="utf-8"))["puzzles"][0]["id"] == "games1983-01-01-L1"  # the bundle is left as it was
+    # uploaded again: the merged index stands (nothing listed is lost), the recovered entry stays
+    U.upload(root, s3, "b")
+    assert len(json.loads(s3.objects["puzzles/index.json"])["puzzles"]) == 4
