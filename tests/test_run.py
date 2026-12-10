@@ -367,3 +367,22 @@ def test_locate_will_not_overwrite(tmp_path):
     d = make(tmp_path, HEAD + GRID + CLUES, HEAD + GRID + CLUES)
     with pytest.raises(SystemExit, match="exists"):
         cli.main(["puzzle", "locate", str(d), "--packet", str(tmp_path / "none")])
+
+
+def test_results_record_the_tight_box_share_and_difficulty(tmp_path):
+    from blitz.run import results
+    head = "Title: Tiny\nDifficulty: ★★\nAuthor: Ann Bee\nByline: by Ann Bee\n\n\n"
+    d = make(tmp_path, head + GRID + CLUES, head + GRID + CLUES)
+    compare.run(d)
+    tight_trace(d, ALL)
+    tr = F.load(d, "trace.json")
+    tr["counts"] = {"clues": {"tight": 3, "loose": 1, "page": 0}, "headers": {"tight": 3, "loose": 1, "page": 0},
+                    "squares": {"grid": "tight", "solution": "loose"}}
+    tr["values"]["header:Difficulty"] = {"tightness": "loose", "boxes": [], "from": "the Title's box"}
+    F.save(d, "trace.json", tr)
+    checks.run(d)
+    decide.run(d)
+    b = results.boxes(tmp_path, ["p1", "nope"])
+    assert b["puzzles"] == 1 and (b["tight"], b["of"], b["share"]) == (6, 8, 0.75)
+    assert b["squares"] == {"grid": {"tight": 1}, "solution": {"loose": 1}}
+    assert b["difficulty"] == {"tight": 0, "loose": 1, "page": 0, "not traced": 0}
