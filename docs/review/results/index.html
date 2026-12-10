@@ -336,6 +336,11 @@ function progress(el, a, rows) {
     tr.style.opacity = x.n >= x.m ? "0.6" : "";
   }
   if (next) t.querySelector("tr").after(t.querySelector(`tr[data-pq="${CSS.escape(next.q.pid)}"]`));
+  // a finished puzzle's "Next puzzle →" (puzzle.html's check mode) comes here with ?next=<batch>: on to the puzzle this count picks
+  if (new URLSearchParams(location.search).get("next") === el.dataset.prog) {
+    if (next) { location.replace(callLink(next.q.link)); return; }
+    el.scrollIntoView({block: "center"});   // none left: the count says so
+  }
   el.innerHTML = `<b>Progress, as recorded:</b> ${marks} of ${total} drawn values marked by ${esc(w.auditor || "the auditor")}${(w.names || []).length ? ` (or as ${esc(w.names.join(", "))})` : ""}: ${done} puzzle${done === 1 ? "" : "s"} done, ${started} in progress, ${qs.length - done - started} not started.`
     + (next ? ` Next: <a href="${esc(callLink(next.q.link))}">${esc(next.q.pid)}</a>, moved to the top.` : " All marked.")
     + ` <span class="muted">Counts marks recorded ${SITE ? "on the site (by signed-in account)" : "on this local server (by name)"} as well as taken in; the rates above count only marks taken in.</span>`;
