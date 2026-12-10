@@ -81,6 +81,14 @@ input[type=text] { font-weight: 400; cursor: text }
 .v .crop { grid-column: 2; margin-top: 4px }
 .v .wr { grid-column: 2; display: flex; gap: 6px; align-items: center; margin-top: 4px }
 .mk { font-weight: 600; padding: 1px 6px; border-radius: 4px } .mk-right { color: var(--green) } .mk-wrong { color: var(--red) }
+/* check mode: an unmarked drawn value stands out (an amber bar and tint), a marked one fades; the banner's bar stays on screen */
+.v.unmk, .card.unmk { box-shadow: inset 4px 0 0 var(--amber); background: var(--amber-soft) }
+.v.mkd { opacity: .5 } .v.mkd:hover, .v.mkd:focus-within { opacity: 1 }
+.v.flash, .card.flash { outline: 3px solid var(--amber); outline-offset: 1px }
+.auditnav { position: sticky; top: 0; z-index: 3; background: var(--sheet); border: 1px solid var(--rule); border-left: 4px solid var(--amber);
+  border-radius: 4px; padding: 6px 10px; margin: 0 0 10px; display: flex; gap: 10px; align-items: center; flex-wrap: wrap; box-shadow: 0 2px 8px rgba(0,0,0,.08) }
+.auditnav.alldone { border-left-color: var(--green) }
+.auditnav .go { font-weight: 600 }
 #auditcard .who { margin: 6px 0 } #auditcard .who input { width: 12em } #auditcard .bad { color: var(--red) }
 .pair { border-left: 3px solid var(--rule); margin: 2px 0; padding-left: 2px }
 .pair .v.alt .k { color: var(--ink); font-weight: 500 }
@@ -354,9 +362,8 @@ function auditCard() {
   if (!CHECK || !a) return '';
   const stale = a.transcription && a.transcription !== P.dec.transcription;
   // the auditor's marks only (audit.json names the auditor): anyone else's mark is shown on its value, never counted here
-  const ids = [...(a.values || []), ...(a.grid ? ['grid'] : [])];
   const nh = (a.headers || []).length, nl = (a.values || []).length - nh;
-  const me = name(), ms = ids.map(markOf).filter(Boolean), taken = ms.filter(m => m.taken).length;
+  const me = name();
   const notAuditor = me && a.auditor && !auditorNames().includes(me);
   return `<div class="card note" id="auditcard"><b>A random check, not a flag.</b> These values were drawn at random from everything ${esc(a.batch)} shipped:
     nothing flagged them; mark each as you find it. The aim is to measure the error rate of what ships (about 1 in 70 or better).
@@ -367,10 +374,42 @@ function auditCard() {
       ${me ? '' : '<b class="bad">Put your name in first: marks are recorded under it, and only the auditor’s are scored.</b>'}
       ${notAuditor ? `<span class="small">Not a name the sample records as the auditor's (${esc(auditorNames().join(', '))}): your marks are recorded and shown; taken in, only the auditor's are scored.</span>` : ''}
       ${SITE ? '<div class="small muted">On the review site a mark counts for the audit only from an account the sample records as the auditor’s, not by the name typed here.</div>' : ''}</div>
-    <div class="count"><b>${ms.length} of ${ids.length} marked</b>${me ? ` by ${esc(me)}` : ''}${ms.length ? ` (${taken} taken into the puzzle, ${ms.length - taken} recorded and not yet taken in)` : ''}.</div>
     ${stale ? '<br><b>The transcription changed since this sample was drawn</b>: the values shown are today’s.' : ''}
-    <a href="?${new URLSearchParams({p: P.pid, check: '1', ...(ALL ? {} : {all: '1'})}).toString()}">${ALL ? 'Show only the drawn values' : 'Show every value'}</a></div>`;
+    <a href="?${new URLSearchParams({p: P.pid, check: '1', ...(ALL ? {} : {all: '1'})}).toString()}">${ALL ? 'Show only the drawn values' : 'Show every value'}</a></div>
+    ${auditNav()}`;
 }
+// the banner's bar, sticky at the top of the window: how many drawn values are marked, a button to the next unmarked
+// one, and once all are, the next puzzle (the results page picks it from its own count: ../results/?next=<batch>)
+function auditNav() {
+  const a = P.audit, ids = [...(a.values || []), ...(a.grid ? ['grid'] : [])];
+  const me = name(), ms = ids.map(markOf).filter(Boolean), taken = ms.filter(m => m.taken).length, left = ids.length - ms.length;
+  const next = `../results/?${new URLSearchParams({next: a.batch})}#audit-${encodeURIComponent(a.batch)}`;
+  return `<div class="auditnav${left ? '' : ' alldone'}" id="auditnav"><span><b>${ms.length} of ${ids.length} marked</b>${me ? ` by ${esc(me)}` : ''}${ms.length ? ` <span class="small muted">(${taken} taken in, ${ms.length - taken} recorded and not yet taken in)</span>` : ''}</span>
+    ${left ? `<button id="nextun" class="go" title="Scroll to the next value with no mark (key: n)">Next unmarked →</button> <span class="small">${left} left</span>`
+           : `<span class="mk mk-right">✓ all marked</span> <a class="go" href="${esc(next)}">Next puzzle →</a>`}</div>`;
+}
+// the drawn values on the page, in page order, each with whether the banner's name has marked it
+function auditRows() {
+  return [...document.querySelectorAll('[data-wr]')].map(w => ({el: w.closest('.v') || w.closest('.card'), done: !!markOf(w.dataset.wr)}));
+}
+function markRows() {
+  for (const r of auditRows()) { r.el.classList.toggle('unmk', !r.done); r.el.classList.toggle('mkd', !r.done ? false : r.el.matches('.v')); }
+}
+// scroll to the next unmarked value after the one in focus (wrapping round), or the first, and focus it
+function nextUnmarked(first = false) {
+  const all = auditRows(), cur = document.activeElement?.closest('.v, .card');
+  const i = first || !cur ? -1 : all.findIndex(r => r.el === cur);
+  const r = all.slice(i + 1).find(r => !r.done) || all.find(r => !r.done);
+  if (!r) return null;
+  r.el.scrollIntoView({block: 'center'});
+  (r.el.matches('.v') ? r.el : r.el.querySelector('[data-right]') || r.el).focus({preventScroll: true});
+  r.el.classList.add('flash'); setTimeout(() => r.el.classList.remove('flash'), 1500);
+  // the crops around it load as they come into view and push it down: centre it once more, unless the person scrolled
+  const y = scrollY;
+  setTimeout(() => { if (Math.abs(scrollY - y) < 4 && r.el.isConnected) r.el.scrollIntoView({block: 'center'}); }, 900);
+  return r.el;
+}
+document.addEventListener('keydown', e => { if (e.key === 'n' && !e.target.closest('input, textarea, select') && $('#nextun')) nextUnmarked(); });
 function numbering() {   // the printed numbers as decide recorded them (decision.numbers); none drawn when not recorded
   const out = {};
   for (const [rc, n] of Object.entries(P.dec.numbers || {})) { const m = rc.match(/r(\d+)c(\d+)/); out[`${m[1] - 1},${m[2] - 1}`] = n; }
@@ -448,8 +487,10 @@ function markButtons(id) {
 function refreshMarks() {
   document.querySelectorAll('[data-wr]').forEach(e => { e.outerHTML = markButtons(e.dataset.wr); });
   const ac = $('#auditcard');
+  $('#auditnav')?.remove();
   if (ac) ac.outerHTML = auditCard();
   bindMarks();
+  markRows();
 }
 function draw() {
   const p = P.puzzle, d = P.dec, t = P.tx;
@@ -514,7 +555,7 @@ function draw() {
     </div>`;
   bind();
   if (!P.txText) drawPages(p);
-  if (CHECK) lazyCrops();
+  if (CHECK) { lazyCrops(); markRows(); }
 }
 // A puzzle not read yet has no transcription to show, so the page shows its located pages as their scans
 // (CLAUDE.md: with no straightened image, show the scanned page): each with its role, the box the milestone
@@ -565,6 +606,7 @@ function bind() {
 function bindMarks() {
   const an = $('#auditname');
   if (an) an.addEventListener('change', () => { localStorage.setItem('blitz-name', an.value.trim()); refreshMarks(); });
+  $('#nextun')?.addEventListener('click', () => nextUnmarked());
   document.querySelectorAll('[data-wrong]').forEach(b => b.addEventListener('click', () => {
     const box = b.nextElementSibling; box.hidden = !box.hidden; if (!box.hidden) box.querySelector('input').focus(); }));
   document.querySelectorAll('[data-right]').forEach(b => b.addEventListener('click', async () => {
@@ -779,6 +821,7 @@ async function start() {
     P = await load(PID);
     draw();
     if (OPEN) { openCall(OPEN); document.getElementById('v-' + OPEN)?.scrollIntoView({block: 'center'}); }
+    else if (auditOn()) nextUnmarked(true);   // check mode opens on the first value with no mark
   } catch (e) { $('#main').innerHTML = `<p class="msg bad">${esc(e.message || e)}</p><p><a href="?">All puzzles</a></p>`; }
 }
 start();
