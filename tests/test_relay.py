@@ -15,6 +15,7 @@ def test_a_relayed_reading_call_settles_a_clue_with_no_box(tmp_path):
     c = C.read(d)[-1]
     assert c["who"] == {"kind": "person", "name": "oops6498", "account": "oops6498"} and c["settles"] is True
     assert c["why"] == "D2 looks fine to me." and c["site"]["source"] == "relayed:" + SRC and SRC in c["site"]["attested"]
+    assert c["how"] == "relayed" and c["crop"]["tightness"].startswith("none: relayed")   # no crop was looked at
     out = decide.run(d)
     assert out["decision"] == "ship" and "clue:D2" in out["called_by_person"]
     # a second relayed call from the same source gets the next id, not a duplicate refusal

@@ -223,3 +223,7 @@ def test_a_letter_fix_waits_for_another_word_or_a_real_spelling():
     assert classify("Tranquillity,", "Tranquility,") == ("the printed word is a real spelling", False)
     assert classify("Motorcyle", "Motorcycle") == ("letters", True)   # a misspelling, rare: still a letter fix
     assert classify("Weiles,", "Welles,") == ("letters", True)
+    # a misspelling wordfreq knows from web text is still far rarer than the word meant: it applies
+    assert classify("thier", "their") == ("letters", True)
+    assert classify("recieve", "receive") == ("letters", True)
+    assert classify("form", "from") == ("the printed word is a real spelling", False)
