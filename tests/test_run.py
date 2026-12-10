@@ -412,3 +412,8 @@ def test_stop_rules_score_section_7():
     assert out["tight3"]["met"] is False and out["the4"]["met"] is False
     assert out["more5"]["met"] is True  # 2 owner messages for 7 shipped is 1.43 per five
     assert out["any0"]["met"] is None and out["an1"]["met"] is None  # no audit drawn: not measured
+
+
+def test_parse_xd_does_not_take_a_clue_for_a_header():
+    x = F.parse_xd("A1. Ratio: abbr. ~ AB\nD1. x ~ AC\n")
+    assert x["headers"] == {} and set(x["clues"]) == {"A1", "D1"}

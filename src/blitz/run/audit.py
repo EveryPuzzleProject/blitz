@@ -349,7 +349,7 @@ def score(repo: Path, batch: str) -> dict | None:
             "how": s["how"], "auditor": auditor or "any person (no auditor named)", "replaces": s.get("replaces"),
             "population": {k: s["population"].get(k) for k in ("puzzles", "lines", "headers", "puzzles_with_grid")},
             "drawn": {"headers": 0, "items": s["drawn"]["lines"], **s["drawn"]},
-            "lines": items | {"by_fault": faults, "verdict": verdict,
+            "lines": items | {"by_fault": faults, "verdict": verdict, "met": (lo > OLD_RATE) if marked else None,
                               "against": "the old pipeline: about 1 in 70 lines, header errors among them (B section 2)"},
             "clue_lines": _rate(wrong(kind("line")), len(kind("line"))),
             "headers": _rate(wrong(kind("header")), len(kind("header"))),

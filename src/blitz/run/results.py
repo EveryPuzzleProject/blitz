@@ -237,7 +237,7 @@ def stop_rules(rows: list[dict], cost: dict, bx: dict, au: dict | None) -> list[
          "on": f"{grids.get('drawn', 0)} grids drawn" if au else "no audit sample"},
         {"rule": "an error bound clearly worse than about 1 in 70 (clue lines and headers, scored as B section 2)",
          "value": (lines.get("verdict") or "not marked yet") if au else "no audit drawn", "threshold": "the bound's low end above 1 in 70",
-         "met": None if not au or not lmarked else "stop rule is met" in (lines.get("verdict") or ""),
+         "met": lines.get("met") if au else None,
          "on": f"{au['drawn']['items']} items drawn, {lmarked} marked" if au else "no audit sample"},
         {"rule": "fewer than 4 in 5 counted crosswords, leaving out those held for shape, shipped or waiting on at most 3 calls",
          "value": f"{len(ok)} of {base} = {share:.0%}" if share is not None else "nothing counted", "threshold": "4 in 5 (80%)",

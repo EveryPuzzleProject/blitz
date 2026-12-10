@@ -61,7 +61,8 @@ Fixed in this run (blitz):
 2. **A reader's whole-word deletion applied as a letter fix** (7b8de15). For 03-L048 D66, "The Silent Spring" → "Silent
    Spring" was classed `letters`, with an empty meant text. The edition step refused the mark, so the puzzle shipped
    with its edition held. A word added or removed now waits for a person. 03-L048 was decided again and now waits; the
-   results page lists it as reopened. Its xd and its held shipped.tsv row stay, as a re-ship expects. No 1983 puzzle
+   results page lists it as reopened. Its xd and its held shipped.tsv row stay, as a re-ship expects; the row's why
+   now says it was reopened and waits on D66. No 1983 puzzle
    changes.
 3. **The stop rules were scored only in the write-ups** (85aeea0). Each batch on the results page now has a stop-rules
    table: value, threshold, verdict and what it was worked out from. 1983 scores as its write-up did.
@@ -81,7 +82,8 @@ Follow-ups (not fixed here):
 8. **Letter corrections applied unconfirmed that a person should look at:** 07-L040 A70 "Tranquillity" →
    "Tranquility" (both spellings are in use), and 01-L046 D1 "Berkhampshire" → "Berkhamsted". They are listed under
    "Letter corrections applied, unconfirmed" on the results page, where a reading call undoes them. READ.md could say
-   that a known variant spelling is not a misprint.
+   that a known variant spelling is not a misprint. Berkhamsted is a different word, not a misprint of
+   Berkhampshire; **decide should wait when more than two letters of a word change** (follow-up, from the review).
 9. **Shape holds that are design questions for xd v3:**
    - Siamese Twins (10-L034/b, two grids sharing one clue list): three readers chose three layouts.
    - Turnabout (08-L036): half the answers are entered reversed.
@@ -110,5 +112,8 @@ Because a stop rule is met, **the edition is not published.** These steps wait f
    sample, then upload them to R2 from main. puzzles/index.json must be merged with the bucket's, never overwritten:
    use blitz PR #159 if it has merged, otherwise merge by hand the way upload_1983.py did.
 2. Check that the live results page and puzzle pages load; the owner can then mark the audit as oops6498.
-3. The games-1984 edition (23 puzzles in `edition/` and `xd/`; their shipped.tsv rows held as `not-published`):
+3. **Owner question before publishing: undo two letter corrections?** 01-L046 D1 "Berkhampshire" → "Berkhamsted" (a
+   different word, not a misprint) and 07-L040 A70 "Tranquillity" → "Tranquility" (a variant spelling) were applied
+   unconfirmed. A reading call on each (results page, "Letter corrections applied, unconfirmed") keeps the print.
+4. The games-1984 edition (23 puzzles in `edition/` and `xd/`; their shipped.tsv rows held as `not-published`):
    only if the owner decides the share rule is not a stop. The "Publish the edition" button is the owner's.

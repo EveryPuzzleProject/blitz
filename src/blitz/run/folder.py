@@ -177,8 +177,8 @@ def parse_xd(text: str) -> dict:
     first = []
     while i + len(first) < len(lines) and lines[i + len(first)].strip():
         first.append(lines[i + len(first)])
-    if first and not any(":" in s for s in first):
-        first = []  # no header block: the reading starts with its grid (a puzzle printed with no heading)
+    if first and (not any(":" in s for s in first) or any(CLUE.match(s.strip()) or ALT.match(s.strip()) for s in first)):
+        first = []  # no header block: the reading starts with its grid (a puzzle printed with no heading) or its clues
     for _ in first:
         k, sep, v = lines[i].partition(":")
         if sep:
