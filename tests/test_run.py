@@ -386,3 +386,15 @@ def test_results_record_the_tight_box_share_and_difficulty(tmp_path):
     assert b["puzzles"] == 1 and (b["tight"], b["of"], b["share"]) == (6, 8, 0.75)
     assert b["squares"] == {"grid": {"tight": 1}, "solution": {"loose": 1}}
     assert b["difficulty"] == {"tight": 0, "loose": 1, "page": 0, "not traced": 0}
+
+
+def test_parse_xd_with_no_headers_reads_the_grid():
+    # a puzzle printed with no heading: the reading starts with its grid, and a doubt can name its squares
+    x = F.parse_xd("STEM\nTAXI\nALAS\nGEMS\n\n\nA1. Wineglass part ~ STEM\nA5. Hired vehicle ~ TAXI\n\nD1. Lacking a date ~ STAG\n")
+    assert x["headers"] == {} and x["grid"] == ["STEM", "TAXI", "ALAS", "GEMS"]
+    assert set(x["clues"]) == {"A1", "A5", "D1"}
+    doubts = [{"where": "cell r2c4", "confidence": "likely", "how": "sight"}]
+    assert F.doubt_problems(x, doubts) == []
+    # headers still read as before
+    y = F.parse_xd("Title: T\nAuthor: A\n\n\nAB\nCD\n\n\nA1. x ~ AB\n")
+    assert y["headers"] == {"Title": "T", "Author": "A"} and y["grid"] == ["AB", "CD"]
