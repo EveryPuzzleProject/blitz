@@ -82,6 +82,9 @@ def add_parser(sub, fn) -> None:
     q.add_argument("--grids", type=int, default=10, help="audit-sample: grids to draw")
     q.add_argument("--again", action="store_true", help="audit-sample: draw anew over a sample already drawn")
     q.add_argument("--agent", help="take-calls --local-ok: the agent that made the local rows (recorded as kind agent)")
+    q.add_argument("--recover", action="store_true", help="site-upload: give back index entries to folders on the bucket "
+                                                          "that no index lists (made from the bucket's copy, marked recovered)")
+    q.add_argument("--drop", action="append", help="site-upload: a puzzle id to take out of the site's index (repeatable)")
     q.add_argument("--harvest", action="append", help="serve: a publication repo whose count page, harvest results and run "
                                                       "results to serve too (/review/count/, /review/results/); repeatable")
     q.set_defaults(fn=fn)
@@ -228,7 +231,7 @@ def main(a) -> None:
     if a.step == "site-upload":
         from . import upload as U
         for root in map(Path, a.folders):
-            res = U.main(root, force=a.force, dry_run=a.dry_run)
+            res = U.main(root, force=a.force, dry_run=a.dry_run, recover=a.recover, drop=tuple(a.drop or ()))
             for line in res["says"]:
                 print(line)
             print(f"{root}: {res['files']} files; " + (res["summary"] if res["uploaded"] is not None

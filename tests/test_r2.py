@@ -115,10 +115,23 @@ class _Body:
         return self.b
 
 
+class NoSuchKey(Exception):
+    """As boto3's client error for a missing key: its response carries the code."""
+    response = {"Error": {"Code": "NoSuchKey"}}
+
+
+class NoSuchBucket(Exception):
+    response = {"Error": {"Code": "NoSuchBucket", "Message": "404"}}
+
+
 class IndexBucket(FakeBucket):
+    gone = False
+
     def get_object(self, Bucket, Key):
+        if self.gone:
+            raise NoSuchBucket("404 Not Found")
         if Key not in self.objects:
-            raise KeyError(f"NoSuchKey: {Key}")
+            raise NoSuchKey(Key)
         return {"Body": _Body(self.objects[Key])}
 
 
@@ -147,15 +160,30 @@ def test_site_upload_merges_the_index_files_with_the_bucket(tmp_path):
     (root / "results" / "games.json").write_text("{}", encoding="utf-8")
     dry = U.upload(root, s3, "b", dry_run=True)
     assert dry["uploaded"] is None and "games1983-01-01-L2" not in s3.objects["puzzles/index.json"].decode()
-    res = U.upload(root, s3, "b")
+    # without --recover, a folder no index lists stays out
+    U.upload(root, s3, "b")
+    assert [p["id"] for p in json.loads(s3.objects["puzzles/index.json"])["puzzles"]] == [
+        "games1980-01-01-L1", "games1983-01-01-L1", "games1983-01-01-L2"]
+    res = U.upload(root, s3, "b", recover=True)
     idx = json.loads(s3.objects["puzzles/index.json"])
     assert [p["id"] for p in idx["puzzles"]] == ["games1980-01-01-L1", "games1981-01-01-L9", "games1983-01-01-L1", "games1983-01-01-L2"]
     assert idx["puzzles"][2]["title"] == "new"
     lost = idx["puzzles"][1]
     assert lost["title"] == "Lost" and lost["state"] == "shipped" and lost["files"] == ["puzzle.json", "transcription.xd", "readings/1.xd"]
+    assert "bucket's copy" in lost["recovered"] and any("recovered" in x and "games1981-01-01-L9" in x for x in res["says"])
     assert json.loads(s3.objects["results/index.json"]) == {"harvest": ["harvest-games.json"], "run": ["collegian.json", "games.json"]}
-    assert "recovered" in res["says"][0] and "4 in all" in res["says"][0]
+    assert "1 recovered" in res["says"][0] and "4 in all" in res["says"][0]
     assert json.loads((root / "puzzles" / "index.json").read_text(encoding="utf-8"))["puzzles"][0]["id"] == "games1983-01-01-L1"  # the bundle is left as it was
     # uploaded again: the merged index stands (nothing listed is lost), the recovered entry stays
     U.upload(root, s3, "b")
     assert len(json.loads(s3.objects["puzzles/index.json"])["puzzles"]) == 4
+    # --drop is how an entry leaves; it is not recovered again in the same upload; the bundle's own can't be dropped
+    U.upload(root, s3, "b", recover=True, drop=("games1981-01-01-L9",))
+    assert "games1981-01-01-L9" not in [p["id"] for p in json.loads(s3.objects["puzzles/index.json"])["puzzles"]]
+    import pytest
+    with pytest.raises(ValueError):
+        U.upload(root, s3, "b", drop=("games1983-01-01-L2",))
+    # a missing bucket (not a missing key) is an error, never an empty index to overwrite
+    s3.gone = True
+    with pytest.raises(NoSuchBucket):
+        U.upload(root, s3, "b")
