@@ -333,3 +333,43 @@ def test_a_person_confirms_a_repeat_whose_check_failed(tmp_path: Path):
     V.confirm_repeat(tmp_path, {**rep, "by": "c"})
     C.write(RULES, "1980-03-01", tmp_path)
     assert json.loads((tmp_path / "puzzles" / pid / "puzzle.json").read_text(encoding="utf-8"))["state"] == "out"
+
+
+def test_a_person_says_a_split_grid_is_one_puzzle(tmp_path: Path):
+    """The finder split one printed grid in two: count counts two puzzles on one page. A person's `part confirmed`
+    decision leaves the part out of the count (and the results page's share); an undo is a later decision."""
+    from blitz.harvest import count as C
+    from blitz.run import results as RS
+    (tmp_path / "rules").mkdir()
+    (tmp_path / "rules" / "harvest.json").write_text(json.dumps(RULES), encoding="utf-8")
+    idir = tmp_path / "issues" / "1980-03-01"
+    idir.mkdir(parents=True)
+    cells = ["..#..", ".....", "#...#", ".....", "..#.."]
+    grids = [{"id": f"s0-L010-g{n}", "box": [0, 60 * n, 50, 50], "rows": 5, "cols": 5, "cells": cells, "filled": False,
+              "from": "layout"} for n in (1, 2)]
+    (idir / "pages.json").write_text(json.dumps({"version": "pages/1", "scans": [{"n": 0, "scan": "x"}], "pages": [
+        {"id": "s0-L010", "s": 0, "scan": "x", "leaf": 10, "folio": 10, "records": {}, "blocks": [], "grids": grids}]}),
+        encoding="utf-8")
+    es = [{"grid": g["id"], "page": "s0-L010", "kind": "crossword", "checks": []} for g in grids]
+    (idir / "map.json").write_text(json.dumps({"grids": es, "doubts": []}), encoding="utf-8")
+    ct = C.write(RULES, "1980-03-01", tmp_path)
+    whole, part = "games1980-03-01-L010", "games1980-03-01-L010b"
+    assert [z["pid"] for z in ct["puzzles"]] == [whole, part]
+    (tmp_path / "batches").mkdir()
+    (tmp_path / "batches" / "b.tsv").write_text(f"pid\tadded\tby\tnote\n{whole}\tx\tt\t\n{part}\tx\tt\t\n", encoding="utf-8")
+    with pytest.raises(ValueError):   # only two grids counted on the same page
+        V.confirm_part(tmp_path, {"issue": "1980-03-01", "grid": "s0-L010-g2", "part_of": "s0-L099-g1", "by": "a"})
+    V.confirm_part(tmp_path, {"issue": "1980-03-01", "grid": "s0-L010-g2", "part_of": "s0-L010-g1", "by": "a",
+                              "source": "relayed"})
+    ct = C.write(RULES, "1980-03-01", tmp_path)
+    assert [z["pid"] for z in ct["puzzles"]] == [whole] and ct["parts_out"] == [part]
+    assert ct["parts_confirmed"][0]["source"] == "relayed"
+    p = json.loads((tmp_path / "puzzles" / part / "puzzle.json").read_text(encoding="utf-8"))
+    assert p["state"] == "out" and f"a part of {whole}" in p["out"]
+    b = RS.make(tmp_path)["batches"][0]
+    assert [(x["pid"], x["part_of"]) for x in b["parts_out"]] == [(part, "s0-L010-g1")]
+    assert all(x["pid"] != part for x in b["waits"])
+    V.confirm_part(tmp_path, {"issue": "1980-03-01", "grid": "s0-L010-g2", "part_of": "s0-L010-g1", "by": "b", "agree": False})
+    ct = C.write(RULES, "1980-03-01", tmp_path)
+    assert [z["pid"] for z in ct["puzzles"]] == [whole, part]
+    assert json.loads((tmp_path / "puzzles" / part / "puzzle.json").read_text(encoding="utf-8"))["state"] == "counted"

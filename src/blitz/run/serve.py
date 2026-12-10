@@ -265,7 +265,8 @@ def serve(dirs: dict[str, Path], cache: Path, calls_file: Path, port: int = 8765
 
         def do_POST(self):
             hp = urlparse(self.path).path
-            if hp in ("/api/count/mark", "/api/count/confirm", "/api/results/confirm", "/api/results/confirm-repeat"):
+            if hp in ("/api/count/mark", "/api/count/confirm", "/api/results/confirm", "/api/results/confirm-repeat",
+                      "/api/results/confirm-part"):
                 try:
                     row = json.loads(self.rfile.read(int(self.headers.get("Content-Length") or 0)) or b"{}")
                     pub = row.get("pub")
@@ -279,6 +280,8 @@ def serve(dirs: dict[str, Path], cache: Path, calls_file: Path, port: int = 8765
                         return self.json(V.confirm_exclusions(repos[pub], row["issue"], row), 201)
                     if hp == "/api/results/confirm-repeat":
                         return self.json(V.confirm_repeat(repos[pub], row), 201)
+                    if hp == "/api/results/confirm-part":
+                        return self.json(V.confirm_part(repos[pub], {**row, "source": ""}), 201)
                     return self.json(V.confirm_correction(repos[pub], row), 201)
                 except ValueError as e:
                     return self.json({"error": str(e)}, 400)

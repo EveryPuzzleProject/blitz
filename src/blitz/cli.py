@@ -1065,7 +1065,7 @@ def main(argv=None) -> None:
     R.add_parser(sub, cmd_puzzle)
     q = sub.add_parser("harvest", help="the harvest (design/rethink.md 2b; formats/issue-folder.md): scan, pages, map-task, "
                                        "map-collect, count, pair, results")
-    q.add_argument("step", choices=["scan", "pages", "map-task", "map-collect", "count", "pair", "results"])
+    q.add_argument("step", choices=["scan", "pages", "map-task", "map-collect", "count", "pair", "results", "confirm-part"])
     q.add_argument("repo", help="the publication repo (its rules/harvest.json)")
     q.add_argument("--issues", nargs="*", default=[], help="issue dates (default: --issues-file, else every issue with a page scan)")
     q.add_argument("--issues-file", help="a TSV whose first column is the issue date")
@@ -1085,6 +1085,12 @@ def main(argv=None) -> None:
                    help="pair: where xword-ocr's key fit runs (auto: a CUDA GPU when xword-ocr has its gpu extra)")
     q.add_argument("--force", action="store_true", help="scan: scan again even when a page scan exists")
     q.add_argument("--truth", help="results: the scoring script's output (JSON) to record as harvest/results.json")
+    q.add_argument("--grid", help="confirm-part: the grid that is a part of another (the finder split one printed grid)")
+    q.add_argument("--part-of", help="confirm-part: the grid it is a part of")
+    q.add_argument("--by", help="confirm-part: the person whose decision it is")
+    q.add_argument("--source", help="confirm-part: where the decision was given (a relayed decision says by whom)")
+    q.add_argument("--note", help="confirm-part: a note kept with the decision")
+    q.add_argument("--undo", action="store_true", help="confirm-part: record that the grid is a puzzle of its own after all")
     q.set_defaults(fn=cmd_harvest)
     a = p.parse_args(argv)
     try:

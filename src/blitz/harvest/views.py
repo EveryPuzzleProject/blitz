@@ -176,6 +176,43 @@ def confirm_repeat(repo: Path, row: dict) -> dict:
     return {"added": 1}
 
 
+def confirmed_parts(repo: Path, issue: str) -> dict[str, dict]:
+    """{grid: the latest decision on it} for grids a person said are part of another grid of the same printed puzzle
+    (the grid finder split one grid in two), or not (agree false)."""
+    out = {}
+    for d in decisions(repo, issue):
+        if d.get("what") == "part confirmed":
+            out[d["grid"]] = d
+    return out
+
+
+def confirm_part(repo: Path, row: dict) -> dict:
+    """Record that a person looked at two grids count counted as two puzzles and agrees one is a part of the other: the
+    grid finder split one printed grid in two, so the part is no puzzle of its own (or not: agree false). Count then
+    leaves the part out (count.build) and its folder goes out at the next `blitz harvest count`. Reversible like a
+    repeat: a later decision on the same grid is appended, the latest stands. Both grids must be counted on the same
+    page, or the part decided before."""
+    if not (row.get("by") or "").strip():
+        raise ValueError("a confirmation needs a name (by)")
+    issue, grid, whole = row.get("issue", ""), row.get("grid", ""), row.get("part_of", "")
+    ct = F.load(Path(repo) / "issues" / issue, "count.json")
+    zs = {z.get("grid"): z for z in (ct or {}).get("puzzles", [])}
+    before = confirmed_parts(repo, issue).get(grid)
+    named = grid in zs and whole in zs and grid != whole and zs[grid].get("page") == zs[whole].get("page")
+    if not named and not (before and before.get("part_of") == whole):
+        raise ValueError("decide only two grids count.json counted on the same page, or a part decided before")
+    rec = {"at": _now(), "issue": issue, "what": "part confirmed", "grid": grid, "part_of": whole,
+           "pid": zs[grid]["pid"] if grid in zs else before["pid"],
+           "whole_pid": zs[whole]["pid"] if whole in zs else before.get("whole_pid", ""),
+           **({"undoes": before["at"]} if before and not row.get("agree", True) and before.get("agree", True) else {}),
+           "agree": bool(row.get("agree", True)), "by": row["by"].strip(),
+           "source": (row.get("source") or "").strip() or "the results page (blitz puzzle serve --harvest), split grids",
+           "count_json": F.text_sha(Path(repo) / "issues" / issue / "count.json"),
+           **({"note": row["note"]} if row.get("note") else {})}
+    _append(Path(repo) / "issues" / issue / DECISIONS, rec)
+    return {"added": 1}
+
+
 def _append(f: Path, rec: dict) -> None:
     f.parent.mkdir(parents=True, exist_ok=True)
     with f.open("a", encoding="utf-8", newline="\n") as fh:

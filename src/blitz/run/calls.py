@@ -154,7 +154,10 @@ def to_line(puzzle: Path, row: dict, taken_at: str, source: str = "", kind: str 
             **({"correction": row["correction"].strip()} if ch == "misprint" else {}),
             "seen": None, "who": ({"kind": "agent", "name": agent} if kind == "agent" else
                                   {"kind": kind, "name": who[:40], **({"account": row["user_id"]} if row.get("user_id") else {})}),
-            "how": "sight", "crop": {"tightness": (row.get("shown") or {}).get("tightness") or "not shown"},
+            # a call relayed from chat was not made looking at a crop: say so, not "sight"
+            **({"how": "relayed", "crop": {"tightness": "none: relayed from chat, no crop shown"}}
+               if source.startswith(RELAYED) else
+               {"how": "sight", "crop": {"tightness": (row.get("shown") or {}).get("tightness") or "not shown"}}),
             "why": (row.get("note") or "").strip(), "settles": ch not in ("wrong", "right") and kind == "person", "via": via,
             **({} if ch == "right" else {"waits": f"marked wrong by {who}" + (f": {row['note'].strip()}" if (row.get("note") or "").strip() else "")}
                if ch == "wrong" else {"waits": f"{'an agent' if kind == 'agent' else 'a local test'}'s call settles nothing: a person's is needed"} if kind != "person" else {}),
