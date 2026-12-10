@@ -27,10 +27,11 @@ xword-ocr was not changed: the run used the pinned 1.0.1.
 
 **The re-trace:** only the 28 shipped puzzles were re-traced: no re-read, and no re-ship.
 - **Difficulty is traced on 28 of 28:**
-  - 14 are tight: the marks are in the Title's OCR line.
-  - 11 are loose: they have the Title's box, but its OCR did not read the marks.
+  - 14 are tight: the marks are in the Title's OCR line. "Tight" here means the Title's box, which holds the title
+    as well as the marks (as Author's box is the Byline's).
+  - 11 are loose with the Title's box: 10 where its OCR did not read the marks, and 07-L030, where it read them but
+    the Title's own box is loose.
   - 3 are loose with a box of their own: the set heading "Hard Clues ***" (two-set puzzles).
-  - 07-L030 is tight on the marks but loose overall, because its Title is loose.
 - **No other value or square changed** in the 28 traces.
 - decide ran again: the 28 transcriptions are byte-identical. ship found all 28 `unchanged` (the transcription it
   shipped) and wrote nothing but the state.
@@ -77,16 +78,18 @@ ship.
 | 09-L052 "Quiet, Please!" | Both `Special: shaded` (47 squares), 492 of 492 values agreed | **Held** (shape). Each shaded square also carries an A-K key letter for the fact boxes under the grid, which xd can't hold |
 
 - **Cost:** 6 readings took 741,435 tokens and 974 agent-seconds, with the 3 to 4 readers working in parallel in
-  about 4 minutes of wall clock. The adjudicator took 72,699 tokens. The adjudication's tokens went into
-  compare.json by hand after collect, because collect had been given 0.
+  about 4 minutes of wall clock. The adjudicator took 72,699 tokens. The adjudication's tokens and seconds went into
+  L058's compare.json by hand after collect, because collect had been given 0; the field `tokens_from` there says so
+  (checks and decide ran again on it; the transcription is unchanged and ship found it unchanged).
 - **games-1983 now:** 29 shipped (all clean), 9 waiting, 10 held (8 for shape, 2 with no solution), 5 counted but
   not located.
 - **Tight boxes:** 96.99%, 6,606 of 6,811. Difficulty: 16 tight, 15 loose, 15 not traced.
 
 ## 3. The 1980-82 holds, checked the same way (not re-run)
 
-- **The new pipeline's 1980-82 folders** (8 puzzles in games-1980-82-rethink, plus the located ones not yet read):
-  none is held for shape. The 7 held there have no solution found in the window.
+- **The new pipeline's 1980-82 folders** say almost nothing yet: 74 are located but **not read**, 10 are only counted,
+  and the 7 held have no solution found in the window. Only the 8 of games-1980-82-rethink were read, and none of
+  them is held for shape. So the v2 run's list below is the only evidence for 1980-82.
 - **The v2 hands-off run's 17 held and 9 set aside** (pipeline/ship/games-1980-82.json): **none would now ship**
   through circles or shading.
   - **1982-11 L068 "Riddle in the Middle":** its 7 circled squares in the centre column are the riddle's answer
@@ -102,7 +105,17 @@ ship.
     picture of 1980-07 L005, the two-player Matchwit, a typed clue, and 1982-01 L032 Cross-Fact (the owner set it
     aside as a number puzzle).
 
+- **Not checked:** the 65 puzzles v2 shipped from 1980-82. A circled or shaded square they printed would have been
+  shipped as a plain letter, and nothing here looked for that (follow-up below). Also seen: 1982-10 L030 "Cross Sets"
+  is held for a bad key (its "key" is another grid), and that grid shows shaded squares; v3 shading doesn't change its
+  hold.
+
 ## Follow-ups
+
+- **Look for lost circles and shading in what already shipped:** the 65 v2 ships of 1980-82 (and 1977-79), from their
+  grid crops. A puzzle that has them is re-read under READ.md v3 and re-shipped.
+- **adjudicate collect takes the adjudicator's tokens** from the agent's usage (as read collect does), so they are
+  never added by hand.
 
 - **Rebus squares in xd v3's `Rebus:` header** (`1=CENT`, `2=TWO`, `$=DOLLAR`). This would unhold, in 1983, 02-L040
   (money symbols), 02-L050 (digits), 04-L048 (2 = TWO) and 09-L036 (box = SQUARE). In 1980-82 it would unhold the
