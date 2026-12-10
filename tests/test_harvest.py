@@ -375,7 +375,7 @@ def test_a_person_says_a_split_grid_is_one_puzzle(tmp_path: Path):
     assert json.loads((tmp_path / "puzzles" / part / "puzzle.json").read_text(encoding="utf-8"))["state"] == "counted"
 
 
-def test_pages_join_a_blank_grid_the_finder_split():
+def test_pages_join_a_grid_the_finder_split():
     """GAMES 1984-09-01 "R-r-r-rip!": a 15x15 found as 15x10 and 15x5, 0.18 squares apart: joined. Separate grids
     printed apart (1983-05-01's four 7x7 game grids, 0.4 squares apart) and filled answer grids edge to edge are not."""
     from blitz.harvest import pages as P
@@ -396,3 +396,13 @@ def test_pages_join_a_blank_grid_the_finder_split():
     assert P.join_split(apart) == apart
     keys = [g("k1", [0, 0, 725, 725], 5, 5, filled=True), g("k2", [725, 0, 1450, 725], 5, 5, filled=True)]
     assert P.join_split(keys) == keys
+    # GAMES 1985-11-01 leaf 85: a 15x15 answer key found as 6x15 over 9x15, edge to edge: joined into a square key.
+    top = g("s0-L085-g2", [0, 0, 2175, 870], 6, 15, filled=True)
+    bottom = g("s0-L085-g1", [0, 861, 2175, 2166], 9, 15, filled=True)
+    out = P.join_split([bottom, top])
+    assert [(j["id"], j["rows"], j["cols"], j["joined"]["how"]) for j in out] == [("s0-L085-g2", 15, 15, "stacked")]
+    # filled halves that would not make a square key at least 13 wide stay apart (1984-04 leaf 70: 15x6 + 15x3)
+    narrow = [g("n1", [0, 0, 870, 2175], 15, 6, filled=True), g("n2", [880, 0, 1315, 2175], 15, 3, filled=True)]
+    assert P.join_split(narrow) == narrow
+    small = [g("s1", [0, 0, 1595, 290], 2, 11, filled=True), g("s2", [0, 300, 1595, 590], 2, 11, filled=True)]
+    assert P.join_split(small) == small

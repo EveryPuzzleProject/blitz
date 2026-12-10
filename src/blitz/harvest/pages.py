@@ -2,7 +2,7 @@
 
 From xword-ocr's page scans (`xword-ocr pages`, one page-scan/1 JSON a scan: every page's OCR lines and grids)
 this records, for every page of every scan of the issue: its folio (printed page number), its grids (box, size,
-black squares, filled or empty; a blank grid the finder split in two, joined: `join_split`), its text blocks (OCR lines grouped into columns, so the model can name an area
+black squares, filled or empty; a grid the finder split in two, joined: `join_split`), its text blocks (OCR lines grouped into columns, so the model can name an area
 by number and code can check it), and the pointer strings its OCR holds ("Answers on page 62", "continued on
 page 47", "Answers in tomorrow's classifieds"), each quoted with its box and the leaves it names. A grid of a
 second scan with the same black squares on the same folio as one of the main scan is marked as its duplicate.
@@ -20,7 +20,7 @@ from ..run import folder as F
 from . import rules as R
 
 FORMAT = "issue-pages/1"
-VERSION = "issue-pages/3"  # 2: text blocks from the lines outside the grids; 3: a blank grid split in two is joined
+VERSION = "issue-pages/3"  # 2: text blocks from the lines outside the grids; 3: a grid split in two is joined
 
 # Pointer phrasings, general to printed puzzles (no publication's own headings; those go in the rules).
 _NUMS = r"(\d{1,3}(?:\s*(?:,|and|&|-)\s*\d{1,3})*)"
@@ -183,15 +183,27 @@ JOIN_GAP = 0.3    # two halves of a split grid are at most this many squares apa
 JOIN_OVERLAP = 0.25
 JOIN_EDGE = 0.5   # and their top and bottom (left and right) edges within this many squares of each other
 JOIN_PITCH = 0.1  # and their squares the same size, within this share
+JOIN_KEY_SIDE = 13  # filled halves join only into a square key at least this wide (see _joinable)
 
 
 def _joinable(a: dict, b: dict) -> str | None:
-    """'side' or 'stacked' when two blank grids on one page are two halves of one printed grid: the same rows (or
+    """'side' or 'stacked' when two grids on one page are two halves of one printed grid: the same rows (or
     columns), the same square size, edges in line and no gap a square wide between them. GAMES 1984 "R-r-r-rip!"
-    (15 rows, 10 + 5 columns, 0.18 squares apart): the finder split one 15x15 at a heavy rule. Filled grids are never
-    joined: answer grids are often printed edge to edge."""
-    if a["filled"] or b["filled"] or not a.get("pitch") or not b.get("pitch"):
+    (15 rows, 10 + 5 columns, 0.18 squares apart): the finder split one 15x15 at a heavy rule. Filled grids (answer
+    keys) are often printed edge to edge, so two of them join only when neither is square and together they make a
+    square key at least JOIN_KEY_SIDE wide (GAMES 1985-11 leaf 85: 6x15 over 9x15, the key of a 15x15); two whole keys
+    side by side never do, each being square already."""
+    if a["filled"] != b["filled"] or not a.get("pitch") or not b.get("pitch"):
         return None
+    how = _lined_up(a, b)
+    if how and a["filled"]:
+        rows, cols = (a["rows"], a["cols"] + b["cols"]) if how == "side" else (a["rows"] + b["rows"], a["cols"])
+        if a["rows"] == a["cols"] or b["rows"] == b["cols"] or rows != cols or rows < JOIN_KEY_SIDE:
+            return None
+    return how
+
+
+def _lined_up(a: dict, b: dict) -> str | None:
     pitch = (a["pitch"] + b["pitch"]) / 2
     if abs(a["pitch"] - b["pitch"]) > JOIN_PITCH * pitch:
         return None
@@ -208,7 +220,7 @@ def _joinable(a: dict, b: dict) -> str | None:
 
 
 def join_split(grids: list[dict]) -> list[dict]:
-    """The page's grids with each blank grid the finder split in two joined into one (see _joinable): the first
+    """The page's grids with each grid the finder split in two joined into one (see _joinable): the first
     (left or top) half's id, the union of the boxes, a quad from the outer corners, the cells side by side or one
     above the other. The joined grid records the other half's id and why (`joined`)."""
     grids = list(grids)
@@ -230,7 +242,7 @@ def join_split(grids: list[dict]) -> list[dict]:
                   "rows": len(cells), "cols": len(cells[0]) if cells else 0, "cells": cells,
                   "pitch": round((first["pitch"] + second["pitch"]) / 2, 1), "from": f"{first['from']}, joined",
                   "joined": {"with": second["id"], "how": how,
-                             "why": f"two blank grids {'side by side' if how == 'side' else 'one above the other'}, "
+                             "why": f"two {'filled' if first['filled'] else 'blank'} grids {'side by side' if how == 'side' else 'one above the other'}, "
                                     f"{first['rows']}x{first['cols']} and {second['rows']}x{second['cols']}, the same square size, "
                                     f"{gap / ((first['pitch'] + second['pitch']) / 2):.2f} squares apart: one printed grid the finder split"}}
         grids = [g for k, g in enumerate(grids) if k not in (i, j)] + [joined]
