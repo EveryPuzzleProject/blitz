@@ -13,6 +13,9 @@
   collect, or compare.json, trace.json or checks.json was made from other files than those now on disk
   (each records its `inputs`): so a call or a re-read that lands after checks cannot ship past them. The one
   exception: when only calls.jsonl changed since checks, decide re-runs checks first (a call's remake).
+- a publication's run rules (rules/run.json) apply to the decided values: `not_features` names the publication's
+  section heads (GAMES' "Pencilwise"), which a reader may take for a feature; a Feature that is one is left out, with a
+  note naming the rule. The rules file is one of decide's inputs, so a rule added later invalidates the decision.
 - otherwise the puzzle passes: state `settled`, decision `ship` (the ship step is slice 5). Its grade is
   `incomplete` when a clue is `[unreadable]`, `unsolved` with no printed solution, else `clean`.
 
@@ -31,7 +34,7 @@ from . import calls as C
 from . import folder as F
 from .checks import merge, run as run_checks
 
-VERSION = "decide/5"
+VERSION = "decide/6"
 
 
 class Stale(RuntimeError):
@@ -76,6 +79,12 @@ def run(puzzle: Path) -> dict:
     cmp_, chk, tr, rechecked = _fresh(puzzle, a, b)
     m = merge(puzzle)
     called, wrong = m["called"], m["wrong"]
+    # the publication's run rules: a Feature that is one of its section heads is left out. A wrong mark on that
+    # Feature (an audit's, say) is answered by the rule, so it waits on nothing
+    ruled = section_feature(m["headers"], F.run_rules(puzzle))
+    if ruled:
+        m["headers"] = {h: v for h, v in m["headers"].items() if h != "Feature"}
+        wrong = {v: c for v, c in wrong.items() if v != "header:Feature"}
     xs = {n: F.parse_xd((puzzle / "readings" / f"{n}.xd").read_text(encoding="utf-8")) for n in (a, b)}
     doubts = {n: F.read_doubts(puzzle / "readings" / f"{n}.doubts.tsv") for n in (a, b)}
     held, waits, on = [], [], []   # on: [{value, why}] for each reason that names a value (the page links them)
@@ -146,6 +155,8 @@ def run(puzzle: Path) -> dict:
         notes.append("Left unreadable by a person: " + short(unread))
     for v in misprints:
         notes.append(f"Misprint, as printed: {v.split(':', 1)[-1]} (proposed correction: {called[v]['correction']})")
+    if ruled:
+        notes.append(f"Publication rule: Feature “{ruled['said']}” left out: {ruled['why']} (rules/run.json not_features; {ruled['source']})")
     text = F.write_xd(m["headers"], m["grid"], m["clues"], m["order"], notes)
     (puzzle / "transcription.xd").write_text(text, encoding="utf-8", newline="\n")
     cells = "".join(m["grid"])
@@ -164,9 +175,10 @@ def run(puzzle: Path) -> dict:
            "misprints_waiting": held_back,
            "marked_wrong": sorted(wrong), "unsettled": m["unsettled"], "doubts": doubt_rows, "waits_on": on,
            "numbers": numbers(m["grid"]),
+           **({"rule_applied": [ruled]} if ruled else {}),
            "transcription": F.text_sha(puzzle / "transcription.xd"),
            "inputs": F.inputs(puzzle, [f"readings/{n}.{e}" for n in (a, b) for e in ("xd", "doubts.tsv")]
-                              + ["compare.json", "trace.json", "checks.json", "calls.jsonl"])}
+                              + ["compare.json", "trace.json", "checks.json", "calls.jsonl", F.RUN_RULES])}
     p = F.load(puzzle, "puzzle.json")
     p["decision"] = out
     F.save(puzzle, "puzzle.json", p)
@@ -179,6 +191,20 @@ def run(puzzle: Path) -> dict:
 # ---- which proposals apply on their own (design/rethink-slice5.md, follow-up 1; the owner, 2026-12-08) -----------
 QUOTES = str.maketrans({c: '"' for c in "'‘’“”`´"})
 WAIT_WORDS = (("_", "a blank"), ("'", "an apostrophe"), ("-", "a hyphen"), (".", "a period"), (",", "a comma"))
+
+
+def _norm(s: str) -> str:
+    return re.sub(r"\s+", " ", s or "").strip().casefold()
+
+
+def section_feature(headers: dict, rules: dict) -> dict | None:
+    """The run rule a decided Feature falls under: a section head of the publication (rules/run.json `not_features`,
+    each {name, why, source}), matched whole, case and spacing aside. None when the Feature is not one."""
+    v = headers.get("Feature")
+    for r in rules.get("not_features") or [] if v else []:
+        if _norm(v) == _norm(r["name"]):
+            return {"rule": "not_features", "said": v, "name": r["name"], "why": r.get("why", ""), "source": r.get("source", "")}
+    return None
 
 
 def _plain(s: str) -> str:

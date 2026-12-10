@@ -83,7 +83,7 @@ def added_headers(p: dict) -> list[dict]:
 # (`decision`) and on the puzzle page, never in the shipped xd, whose notes carry only printed text and the edition's
 # misprint corrections (memory: what goes in gxd Notes). A person's misprint call reaches the edition as a correction.
 PROVENANCE_NOTES = ("Solved, not read:", "Settled by a model, from sight:", "Called by a person:", "Typed by hand:",
-                    "Left unreadable by a person:", "Misprint, as printed:")
+                    "Left unreadable by a person:", "Misprint, as printed:", "Publication rule:")
 
 
 def without_provenance(text: str) -> str:
