@@ -90,6 +90,20 @@ def test_only_the_auditors_marks_are_scored(tmp_path):
     assert results.make(repo)["batches"][0]["audit"]["lines"]["wrong"] == 1
 
 
+def test_how_the_grids_were_checked_shows_with_their_result(tmp_path):
+    repo, d = shipped(tmp_path)
+    AU.draw(repo, "b1", [PID], seed=7, lines=3, grids=1, auditor="u1")
+    C.take_in(d.parent, [shown_now(d, row(1, "grid", "right", via="check"))], "supabase:test")
+    g = results.make(repo)["batches"][0]["audit"]["grids"]
+    assert g["says"] == "0 wrong of 1 grids marked" and g["how"] is None and "of 1" in g["backed"]
+    AU.add_how(repo, "b1", "grids", "spot check", "I spot checked", "the owner, test")
+    g = results.make(repo)["batches"][0]["audit"]["grids"]
+    assert g["how"]["method"] == "spot check" and g["how"]["said"] == "I spot checked"
+    assert "on a spot check; not a letter-by-letter audit" in g["says"] and "not fully measured" in g["says"]
+    with pytest.raises(SystemExit):
+        AU.add_how(repo, "b1", "grids", "spot check", "", "no words")
+
+
 def test_the_bound():
     lo, hi = AU.bound(0, 600)
     assert lo == 0 and abs(hi - 0.00613) < 0.0002   # the rule of three, about 3.7/600 two-sided

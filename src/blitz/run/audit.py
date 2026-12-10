@@ -233,6 +233,36 @@ def add_name(repo: Path, batch: str, name: str, source: str, account: bool = Fal
     return {"changed": True, key: s[key], "puzzles": len(pids)}
 
 
+HOW_PARTS = ("grids", "lines", "headers")
+
+
+def add_how(repo: Path, batch: str, part: str, method: str, said: str, source: str) -> dict:
+    """Record how the auditor checked a part of the sample (e.g. grids: "spot check"), in the auditor's words with their
+    source: batches/<batch>.audit-how.jsonl, appended to; the latest line per part stands. The score shows it beside
+    that part's result, and a part not checked in full is never reported as fully measured."""
+    if part not in HOW_PARTS or not (method.strip() and said.strip() and source.strip()):
+        raise SystemExit(f"audit-how needs --value ({', '.join(HOW_PARTS)}), --choice (the method), --said and --source")
+    repo = Path(repo)
+    if not (repo / "batches" / f"{batch}.audit.json").exists():
+        raise SystemExit(f"no batches/{batch}.audit.json")
+    row = {"part": part, "method": method.strip(), "said": said.strip(), "source": source.strip(), "at": F.now()}
+    with open(repo / "batches" / f"{batch}.audit-how.jsonl", "a", encoding="utf-8", newline="\n") as f:
+        f.write(json.dumps(row, ensure_ascii=False) + "\n")
+    return row
+
+
+def how_of(repo: Path, batch: str) -> dict:
+    """How each part was checked, as recorded (add_how): {part: row}; a part with no line was checked in full."""
+    f = Path(repo) / "batches" / f"{batch}.audit-how.jsonl"
+    out = {}
+    if f.exists():
+        for line in f.read_text(encoding="utf-8").splitlines():
+            if line.strip():
+                r = json.loads(line)
+                out[r["part"]] = r
+    return out
+
+
 def score(repo: Path, batch: str) -> dict | None:
     """The batch's audit as the results page draws it; None when no sample is drawn."""
     repo = Path(repo)
@@ -240,6 +270,7 @@ def score(repo: Path, batch: str) -> dict | None:
     if not s:
         return None
     auditor = s.get("auditor", "")
+    how = how_of(repo, batch)
     who = {"auditor": auditor, "names": s.get("names") or [], "accounts": s.get("accounts") or []}
     heads = s.get("headers") or []
     pids = sorted({x["pid"] for x in s["lines"] + heads} | set(s["grids"]))
@@ -264,7 +295,12 @@ def score(repo: Path, batch: str) -> dict | None:
         cells = [v for v, m in ms.items() if v.startswith("cell:") and m.get("choice") == "wrong"]
         g = ms.get("grid")
         mark = "wrong" if cells or (g and g.get("choice") == "wrong") else (g.get("choice") if g else None)
-        grid_rows.append({"pid": pid, "mark": mark, "cells_wrong": sorted(cells), "note": (g or {}).get("why")})
+        # what else backs the grid, as its milestones recorded: the two readings' agreement on every square
+        # (compare.json differ: no grid or cell value) and the checks (checks.json failed)
+        cmp, chk = F.load(repo / "puzzles" / pid, "compare.json") or {}, F.load(repo / "puzzles" / pid, "checks.json") or {}
+        differ = [x["id"] for x in cmp.get("differ") or [] if x.get("id") == "grid" or str(x.get("id", "")).startswith("cell:")]
+        grid_rows.append({"pid": pid, "mark": mark, "cells_wrong": sorted(cells), "note": (g or {}).get("why"),
+                          "readings_agree": bool(cmp) and not differ, "checks_failed": chk.get("failed")})
     marked = [r for r in rows if r["mark"]]
     plain = [r for r in marked if not r["adjudicated"]]
     adj = [r for r in marked if r["adjudicated"]]
@@ -321,8 +357,16 @@ def score(repo: Path, batch: str) -> dict | None:
             "adjudicated": _rate(wrong(adj), len(adj)) | {"drawn": sum(r["adjudicated"] for r in rows)},
             "grids": {"drawn": len(grid_rows), "marked": len(gmarked), "wrong": sum(g["mark"] == "wrong" for g in gmarked),
                       "says": (f"{sum(g['mark'] == 'wrong' for g in gmarked)} wrong of {len(gmarked)} grids marked"
+                               + (f" on a {how['grids']['method']}; not a letter-by-letter audit, so the stop rule (any grid "
+                                  "error) is not fully measured" if "grids" in how else "")
                                + (": the stop rule (any grid error) is met" if any(g["mark"] == "wrong" for g in gmarked) else "")
-                               if gmarked else "none marked yet"), "rows": grid_rows},
+                               if gmarked else "none marked yet"),
+                      "how": how.get("grids"),
+                      "backed": (f"the two readings agreed on every square in {sum(g['readings_agree'] for g in grid_rows)} of "
+                                 f"{len(grid_rows)}, and every check passed in {sum(g['checks_failed'] == 0 for g in grid_rows)} "
+                                 f"of {len(grid_rows)} (compare.json, checks.json)"),
+                      "rows": grid_rows},
+            "how": how,
             "others": {"marks": len(om), "wrong": sum(m.get("choice") == "wrong" for m in om),
                        "people": sorted({(m.get("who") or {}).get("name") or "?" for m in om}),
                        "says": "marks by people other than the auditor: shown here, never scored"},

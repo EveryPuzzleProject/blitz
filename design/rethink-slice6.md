@@ -87,12 +87,12 @@ exception is a cost row that gives its own dollars, priced from the transcript's
 
 | Rule (rethink.md §7) | GAMES 1983 | Met? |
 |---|---|---|
-| Any grid error in the audit | 0 of 10 grids marked | **Waits for the owner's marks** |
-| An error bound clearly worse than about 1 in 70, scored as B §2 scored (clue lines and headers) | 0 of 716 items marked (600 clue lines, 116 headers) | **Waits for the owner's marks** |
+| Any grid error in the audit | **10 of 10 right on a spot check; not a letter-by-letter audit** | Not met, but **not fully measured** (below) |
+| An error bound clearly worse than about 1 in 70, scored as B §2 scored (clue lines and headers) | **1 wrong of 716** (600 clue lines, 116 headers): 1 in 716, 95% bound 1 in 28,281 to **1 in 129** | Not met: the whole bound is better than 1 in 70 |
 | Fewer than 4 in 5 counted crosswords, leaving out those held for shape, shipped or waiting on at most 3 calls | (28 + 9) of (53 - 9) = 37 of 44 = **84%** | Not met |
 | Tight boxes under 90% of GAMES clues | 97.2% | Not met |
 | Operating cost over $15 per shipped puzzle | $1.12 | Not met |
-| More than one owner message per five shipped puzzles | 2 for 28 | Not met |
+| More than one owner message per five shipped puzzles | 2 operating messages for 28 shipped: 0.36 per five | Not met |
 
 The 84% has little room to spare. Of the 7 that fall short:
 - **5 were counted but never located** (finding 2). Two of them, 04-L046 and 12-L055, look like the same page
@@ -103,7 +103,36 @@ The 84% has little room to spare. Of the 7 that fall short:
 
 Counting all 53, with none left out for shape, it would be 37 of 53, which is 70%.
 
-**So far no stop rule is met.** The two audit rules wait for the owner's marks on 716 items and 10 grids.
+**No stop rule is met** (scored 2026-12-10 on the marks taken in). One caveat is on the grid rule, below.
+
+## The audit result (2026-12-10)
+
+The owner marked all 716 items and 10 grids, as `alex` on the local server. `blitz puzzle take-calls --local-ok
+--person oops6498` took in all 744 rows (marks plus re-marks; the latest mark on a value stands): 0 refused, 0 left
+pending. `blitz puzzle results` re-recorded `results/games.json`.
+
+| | Marked | Wrong | Rate, 95% bound (Clopper-Pearson) |
+|---|---|---|---|
+| Clue lines and headers (the stop rule's basis) | 716 | 1 | 1 in 716; 1 in 28,281 to 1 in 129 |
+| · clue lines | 600 | 0 | none; up to 1 in 163 |
+| · headers | 116 | 1 | 1 in 116; 1 in 4,582 to 1 in 21 |
+| · settled by the model adjudicator | 2 | 0 | too few to say |
+| Grids | 10 | 0 | a spot check (below) |
+
+- **The one wrong item:** games1983-11-01-L050 `header:Feature` "Pencilwise", fault `header`. Pencilwise is the name
+  of the magazine section every GAMES puzzle sits under, not a feature. It stays scored as he marked it; he also
+  called it "almost acceptable as is": a section header, not a feature title, "but not wrong exactly".
+- **The grids were spot-checked, not audited letter by letter.** In the owner's words: "it's not really feasible for me
+  to review the grids letter by letter in this tool... i spot checked and what i saw looked good". This is recorded
+  in `batches/games-1983.audit-how.jsonl` (`blitz puzzle audit-how`), and the results page shows it beside the grids'
+  result. So the grid rule is not fully measured. What else backs the 10 grids: the two readings agreed on every
+  square of all 10 (compare.json) and every check passed on all 10 (checks.json: squares-letters, squares-known,
+  answers-fit, labels-match and the rest). Bringing the proof page's grid-compare tools into check mode (follow-ups)
+  is what would let the next audit measure grids.
+- **Owner messages:** the 2 operating messages are counted against the rule. The owner's messages about the audit
+  and its UI are evaluation, not operating, and are counted apart. At least 7 reached this session through the PM
+  session: the printed-form suggestion, the Difficulty finding, marking as "alex", not seeing which puzzles were done,
+  not finding the one unmarked item, and the two caveats above. The PM session holds the exact count.
 
 ## The audit sample
 
@@ -210,6 +239,12 @@ and the first to move if the scans grow.
    its own seconds and device. keyfit already does; the others don't.
 10. **sqlite lock contention on the first scan attempt:** workers locked the stage store's database, and the scan had
     to be restarted.
+11. **"Pencilwise" in Feature comes from the reading stage.** Both readers wrote `Feature: Pencilwise` for
+    games1983-11-01-L050, so compare agreed and nothing waited. They followed READ.md, whose Feature line asks for
+    "the name of the recurring feature or series it is printed under": a magazine section fits those words. Nothing
+    checks Feature against the publication's own names. Count: **1 shipped puzzle** carries it (games1983-11-01c,
+    i.e. L050); **none** of the 1977-82 shipped xd do (6 + 13 + 16 + 22 + 19 + 26 = 102 files). L050 is not remade
+    in this PR (the owner lowered the fix to a follow-up).
 
 ## Follow-ups
 
@@ -240,6 +275,17 @@ and the first to move if the scans grow.
     xword-ocr is never asked for it.
   - The fix: ask for it `within: header:Title`, as Author is asked within Byline. Where the stars aren't found there,
     record the title's box and say so.
+- **High priority, before the next audit: the proof page's grid-compare tools in check mode** (the owner, 2026-12-10).
+  Check mode shows our grid beside a crop of the printed solution, which is fine for a spot check but not a
+  letter-by-letter one. The old proof page (src/blitz/proof.html) has three views of the answer key in
+  `gridSection()` (about line 3245): "Side by side", "Our letters on the scan" (`.typedgrid.over`, our letters drawn
+  on the scan) and "Blink" (`.blinking`, `@keyframes blink`, flipping between the two in place); the mode switch is
+  near line 3495 and the CSS near lines 372-437. It places letters on a straightened key image (`answers.png`); check
+  mode would place them by the trace's solution squares (trace.json `squares.solution.cells`). The owner also wants
+  the overlay's transparency adjustable: proof.html has no slider for it, so that part is new.
+- A GAMES publication rule: section names are not features (the owner, 2026-12-10, low priority). The publication
+  lists its section names (Pencilwise); readers get the list with the Feature line, and a check flags a Feature that
+  is one. Then remake games1983-11-01-L050 through the pipeline with a note, and re-ship it.
 - GPU candidates: none under the 30-minute rule. The grid finder (11.9 min on the CPU) is the next one to move if it
   grows.
 
@@ -258,6 +304,7 @@ The order matters: the audit goes live first, and the edition comes after it.
 3. **Supabase:** no schema change in this slice. Audit marks use the calls table as slice 5 left it.
 4. **The games-1983 edition, only after the audit is marked and the stop rules are scored.**
    - 28 puzzles in `edition/` and `xd/`. Their shipped.tsv rows stay held as `not-published` until then.
+   - Scored 2026-12-10: no stop rule is met (the grid rule on a spot check). The edition waits for the owner.
    - If the audit trips a stop rule (any grid error, or the error bound clearly worse than 1 in 70), the edition is not
      published. The batch goes back per rethink.md "Stop and go back", and the 28 are re-shipped or withdrawn there.
 5. **gxd:** nothing until the edition is published, and then through the gxd-downloader feed as before.
