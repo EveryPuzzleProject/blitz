@@ -216,6 +216,48 @@ def _dollars(tokens: float) -> float:
     return round(tokens * PER_M / 1e6, 2)
 
 
+def stop_rules(rows: list[dict], cost: dict, bx: dict, au: dict | None) -> list[dict]:
+    """design/rethink.md section 7's stop rules for a batch, each scored on what the milestones recorded: {rule, value,
+    threshold, met (True, False, or None when not measured yet), on (how the value was worked out)}."""
+    shape = [r for r in rows if r["state"] == "held" and "shape" in r["held"]]
+    ok = [r for r in rows if r["state"] == "shipped" or (r["state"] == "waiting" and len(r["waits"]) <= 3)]
+    base = len(rows) - len(shape)
+    share = len(ok) / base if base else None
+    shipped = sum(r["state"] == "shipped" for r in rows)
+    per_d = cost["per_shipped"]["dollars"]
+    owner5 = cost["owner_messages"] * 5 / shipped if shipped else None
+    lines, grids = (au or {}).get("lines") or {}, (au or {}).get("grids") or {}
+    lmarked = (au or {}).get("task", {}).get("marked", 0) - grids.get("marked", 0)
+    over = sorted(r["pid"] for r in rows if r["state"] == "waiting" and len(r["waits"]) > 3)
+    return [
+        {"rule": "any grid error in the audit",
+         "value": ("this audit draws no grids (clue lines and headers only)" if au and not grids.get("drawn") else grids.get("says")) or "no audit drawn",
+         "threshold": "0 grids wrong",
+         "met": (grids.get("wrong", 0) > 0) if grids.get("marked") else None,
+         "on": f"{grids.get('drawn', 0)} grids drawn" if au else "no audit sample"},
+        {"rule": "an error bound clearly worse than about 1 in 70 (clue lines and headers, scored as B section 2)",
+         "value": (lines.get("verdict") or "not marked yet") if au else "no audit drawn", "threshold": "the bound's low end above 1 in 70",
+         "met": None if not au or not lmarked else "stop rule is met" in (lines.get("verdict") or ""),
+         "on": f"{au['drawn']['items']} items drawn, {lmarked} marked" if au else "no audit sample"},
+        {"rule": "fewer than 4 in 5 counted crosswords, leaving out those held for shape, shipped or waiting on at most 3 calls",
+         "value": f"{len(ok)} of {base} = {share:.0%}" if share is not None else "nothing counted", "threshold": "4 in 5 (80%)",
+         "met": share < 0.8 if share is not None else None,
+         "on": f"{shipped} shipped + {len(ok) - shipped} waiting on at most 3 calls, of {len(rows)} counted less {len(shape)} held for shape"
+               + (f"; waiting on more than 3: {', '.join(over)}" if over else "")},
+        {"rule": "tight boxes under 90% of the clues", "value": f"{bx['share']:.1%}" if bx.get("share") is not None else "not traced",
+         "threshold": "90%", "met": bx["share"] < 0.9 if bx.get("share") is not None else None,
+         "on": f"{bx.get('tight', 0)} tight of {bx.get('of', 0)} clue lines and headers, as the traces recorded them"},
+        {"rule": "the run's cost over $15 per shipped puzzle (operating and fix sessions, not building)",
+         "value": f"${per_d:.2f}" if per_d is not None else "nothing shipped", "threshold": "$15",
+         "met": per_d > 15 if per_d is not None else None,
+         "on": "readers, adjudicators, the harvest's map and the operating rows of the cost file; development rows left out"},
+        {"rule": "more than one owner message per five shipped puzzles",
+         "value": f"{cost['owner_messages']} for {shipped} shipped: {owner5:.2f} per five" if owner5 is not None else "nothing shipped",
+         "threshold": "1 per five", "met": owner5 > 1 if owner5 is not None else None,
+         "on": "the operating rows' owner_messages"},
+    ]
+
+
 def batch_result(repo: Path, name: str, pids: list[str]) -> dict:
     repo = Path(repo)
     rows = [puzzle_row(repo / "puzzles" / pid) for pid in pids if (repo / "puzzles" / pid / "puzzle.json").exists()]
@@ -291,14 +333,16 @@ def batch_result(repo: Path, name: str, pids: list[str]) -> dict:
             + f", {states['waiting']} waiting, {states['held']} held"
             + (f", ${cost['per_shipped']['dollars']:.2f} and {cost['per_shipped']['tokens']:,.0f} tokens per shipped puzzle" if shipped else ""))
     first = min((e.get("at", "") for pid in pids for e in ((F.load(repo / "puzzles" / pid, "puzzle.json") or {}).get("log") or [])[:1]), default="")
+    bx = boxes(repo, pids)
+    au = AU.score(repo, name) if not name.startswith("(") else None
     return {"batch": name, "puzzles": len(rows), "missing": missing, "began": first[:10], "issues": issues,
             "printed": {"issues": len(issues), "printed": sum(i["printed"] or 0 for i in issues),
                         "in_scope": sum(i["in_scope"] or 0 for i in issues), "out": sum(i["out"] or 0 for i in issues)},
             "states": states, "shipped_by_grade": grades, "held_by_reason": held,
             "reopened": [r["pid"] for r in rows if r["shipped_before"]],
-            "accuracy": accuracy, "cost": cost, "boxes": boxes(repo, pids), "waits": waits, "rows": rows, "line": line,
+            "accuracy": accuracy, "cost": cost, "boxes": bx, "waits": waits, "rows": rows, "line": line,
             "repeats_out": [{"pid": r["pid"], "title": r["title"], "thumb": r["thumb"], **r["repeat_out"]} for r in rows if r.get("repeat_out")],
-            "audit": AU.score(repo, name) if not name.startswith("(") else None,
+            "audit": au, "stop_rules": stop_rules(rows, cost, bx, au) if not name.startswith("(") else [],
             "unconfirmed": [{"pid": r["pid"], "title": r["title"], "state": r["state"], **x, "link": f"{PAGE}{r['pid']}&v={x['value']}"}
                             for r in rows for x in r["unconfirmed"]]}
 
