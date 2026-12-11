@@ -48,6 +48,7 @@ TOOLS = ("Read", "Write", "Edit", "Bash", "Glob", "Grep")   # the readers used R
 STAGES = ("harvest", "map", "pair", "batch", "read", "settle", "adjudicate", "ship", "results")
 DEFAULT_STAGES = tuple(s for s in STAGES if s != "ship")
 RUN_FILE = ".claude-run.json"
+READER_WORKERS = 4   # readers at a time by default (memory: about 200 MB a claude -p; design/reader-cost-test.md)
 
 # The prompts the GAMES 1985 run session gave its agents (Agent tool, general-purpose, Opus 5.5), word for word, with
 # the task folder filled in. The readers' and adjudicators' rules are in their task folders (READ.md, ADJUDICATE.md).
@@ -223,6 +224,9 @@ class Options:
     run_root: Path
     stages: tuple[str, ...] = DEFAULT_STAGES
     workers: int = 20
+    # readers at a time: each headless claude -p is about 200 MB, and a drive often runs beside other sessions, so the
+    # readers (the most tasks of a drive) are capped lower than --workers; --reader-workers raises it
+    reader_workers: int = READER_WORKERS
     xword_ocr: str | None = None
     cache: Path = Path.home() / "Projects" / "xword-ocr" / ".cache" / "ia"
     device: str = "auto"
@@ -230,17 +234,29 @@ class Options:
     retries: int = 2
     model: str = MODEL
     effort: str = EFFORT
+    # the readers' model and effort, by reading: (reading 1's, reading 2's). None: --model and --effort, as before.
+    # A mixed pair (one Opus reader, one cheaper) keeps two independent readings (design/reader-cost-test.md)
+    reader_models: tuple[str, str] | None = None
+    reader_effort: str | None = None
     dry_run: bool = False
+
+    def reader(self, n: int) -> tuple[str, str]:
+        """The model and effort of reading n (1 or 2)."""
+        models = self.reader_models or (self.model, self.model)
+        return models[(n - 1) % 2], self.reader_effort or self.effort
 
 
 class Drive:
     """One drive over a publication repo. `runner` stands in for claude -p in tests."""
 
     def __init__(self, o: Options, runner: Runner | None = None, blitz: Callable[[list[str]], int] | None = None,
-                 sleep=time.sleep):
+                 sleep=time.sleep, runner_for: Callable[[str, str], Runner] | None = None):
         self.o = o
         self.repo = Path(o.repo)
-        self.runner = runner or (lambda task, prompt, timeout: claude_once(task, prompt, timeout, o.model, o.effort))
+        # runner_for(model, effort) -> a runner; `runner` stands for every model and effort (tests)
+        self.runner_for = runner_for or ((lambda m, e: runner) if runner else
+                                         (lambda m, e: lambda task, prompt, timeout: claude_once(task, prompt, timeout, m, e)))
+        self.runner = self.runner_for(o.model, o.effort)
         self.blitz = blitz or self._blitz
         self.sleep = sleep
         from ..harvest import rules as R
@@ -283,16 +299,20 @@ class Drive:
                 self.say("  " + line.rstrip())
         return p.wait()
 
-    def _model_tasks(self, kind: str, jobs: list[tuple[str, Path]], then: Callable[[str, Path, Result], None]) -> None:
-        """Run model tasks `workers` at a time; `then` (collect) runs in this thread as each finishes."""
+    def _model_tasks(self, kind: str, jobs: list[tuple[str, Path]], then: Callable[[str, Path, Result], None],
+                     setup: Callable[[str], tuple[str, str]] | None = None) -> None:
+        """Run model tasks `workers` at a time; `then` (collect) runs in this thread as each finishes. `setup(ident)` gives
+        a task's model and effort when it is not the drive's --model and --effort (the readers')."""
         if not jobs:
             return
-        self.say(f"{kind}: {len(jobs)} task(s), {min(self.o.workers, len(jobs))} at a time")
+        workers = self.workers(kind)
+        self.say(f"{kind}: {len(jobs)} task(s), {min(workers, len(jobs))} at a time")
         if self.o.dry_run:
             return
         names = {"publication": PUBLICATION_NAMES.get(self.pub, self.pub)}
-        with ThreadPoolExecutor(max_workers=self.o.workers) as pool:
-            futs = {pool.submit(run_task, task, kind, PROMPTS[kind].format(task=str(task), **names), self.runner,
+        with ThreadPoolExecutor(max_workers=workers) as pool:
+            futs = {pool.submit(run_task, task, kind, PROMPTS[kind].format(task=str(task), **names),
+                                self.runner_for(*setup(ident)) if setup else self.runner,
                                 self.o.timeout, self.o.retries, sleep=self.sleep): (ident, task) for ident, task in jobs}
             for fut in as_completed(futs):
                 ident, task = futs[fut]
@@ -315,6 +335,10 @@ class Drive:
                 except Exception as e:
                     self.exceptions.append(f"{kind} {ident}: collect refused: {type(e).__name__}: {e}")
                     self.say(f"{kind} {ident}: collect refused: {e}")
+
+    def workers(self, kind: str) -> int:
+        """Model tasks of this kind at a time: readers at most --reader-workers, the rest --workers."""
+        return max(1, min(self.o.workers, self.o.reader_workers) if kind == "read" else self.o.workers)
 
     def _issue_args(self) -> list[str]:
         return ["--issues", *self.o.issues]
@@ -483,12 +507,19 @@ class Drive:
                     given[(pid, n)] = tok
                 jobs.append((f"{pid} reading {n}", self.read_dir / tok))
         dirs = self.puzzles()
+        number = lambda ident: int(ident.rsplit(" ", 1)[1])
 
         def collect(ident: str, task: Path, r: Result) -> None:
-            pid, n = ident.split(" reading ")[0], int(ident.rsplit(" ", 1)[1])
-            RD.collect(dirs[pid], task, n, self.o.model, r.tokens, round(r.seconds, 1), cost=r.cost())
+            pid, n = ident.split(" reading ")[0], number(ident)
+            model, effort = self.o.reader(n)
+            cost = r.cost()
+            if effort != EFFORT:
+                cost["effort"] = effort   # a reading at another effort than the run's usual says so in its record
+            RD.collect(dirs[pid], task, n, model, r.tokens, round(r.seconds, 1), cost=cost)
 
-        self._model_tasks("read", jobs, collect)
+        if self.o.reader_models or self.o.reader_effort:
+            self.say("read: reading 1 by {} ({}), reading 2 by {} ({})".format(*self.o.reader(1), *self.o.reader(2)))
+        self._model_tasks("read", jobs, collect, setup=lambda ident: self.o.reader(number(ident)))
 
     def _settle_one(self, d: Path, trace_too: bool = True) -> dict:
         from . import checks, compare, decide, trace
@@ -663,6 +694,8 @@ def add_parser(sub, fn) -> None:
                                                                "ship only when named)")
     q.add_argument("--run-root", help="the run folder outside the repos (default $EPP_RUNS, else ~/Projects/blitz-work/runs)")
     q.add_argument("--workers", type=int, default=20, help="model tasks at a time (default 20, as the 1983-85 runs)")
+    q.add_argument("--reader-workers", type=int, default=READER_WORKERS,
+                   help=f"readers at a time (default {READER_WORKERS}: each claude -p is about 200 MB; at most --workers)")
     q.add_argument("--xword-ocr", help="the pinned xword-ocr checkout (harvest scan and pair, trace)")
     q.add_argument("--cache", default=str(Path.home() / "Projects" / "xword-ocr" / ".cache" / "ia"), help="the page-image cache")
     q.add_argument("--device", default="auto", choices=["auto", "cpu", "cuda"], help="pair: where the key fit runs")
@@ -670,15 +703,28 @@ def add_parser(sub, fn) -> None:
     q.add_argument("--retries", type=int, default=2, help="times a failed model task is tried again (default 2)")
     q.add_argument("--model", default=MODEL)
     q.add_argument("--effort", default=EFFORT)
+    q.add_argument("--reader-model", nargs="+", metavar="MODEL", help="the readers' model: one for both readings, or two "
+                   "(reading 1's, then reading 2's) for a mixed pair (default: --model; design/reader-cost-test.md)")
+    q.add_argument("--reader-effort", help="the readers' effort (default: --effort)")
     q.add_argument("--dry-run", action="store_true", help="say what would run; launch nothing and write nothing")
     q.set_defaults(fn=fn)
+
+
+def reader_models(given: list[str] | None) -> tuple[str, str] | None:
+    """--reader-model's values as (reading 1's, reading 2's): one model is both; none is --model's."""
+    if not given:
+        return None
+    if len(given) > 2:
+        raise SystemExit("--reader-model takes one model, or two (reading 1's and reading 2's)")
+    return (given[0], given[-1])
 
 
 def main(a) -> int:
     root = Path(a.run_root) if a.run_root else (Path(os.environ["EPP_RUNS"]) if os.environ.get("EPP_RUNS")
                                                 else Path.home() / "Projects" / "blitz-work" / "runs")
     o = Options(repo=Path(a.repo), issues=list(dict.fromkeys(a.issues)), batch=a.batch, run_root=root,
-                stages=tuple(a.stages or DEFAULT_STAGES), workers=a.workers, xword_ocr=a.xword_ocr, cache=Path(a.cache),
-                device=a.device, timeout=a.timeout, retries=a.retries, model=a.model, effort=a.effort, dry_run=a.dry_run)
+                stages=tuple(a.stages or DEFAULT_STAGES), workers=a.workers, reader_workers=a.reader_workers, xword_ocr=a.xword_ocr, cache=Path(a.cache),
+                device=a.device, timeout=a.timeout, retries=a.retries, model=a.model, effort=a.effort, dry_run=a.dry_run,
+                reader_models=reader_models(a.reader_model), reader_effort=a.reader_effort)
     s = Drive(o).run()
     return 1 if s["exceptions"] else 0

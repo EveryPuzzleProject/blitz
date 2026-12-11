@@ -333,3 +333,72 @@ def test_an_issue_with_no_scans_stops_the_drive_before_any_model_runs(tmp_path):
     s = D.Drive(o, runner=fake, blitz=lambda a: seen.append(a) or 0, sleep=lambda s: None).run()
     assert seen == [] and fake.calls == [] and s["stages"] == []
     assert "no scans in sources.tsv for 2000-01-01" in s["exceptions"][0]
+
+
+def test_reader_model_and_effort_by_reading_default_to_the_drive(tmp_path, monkeypatch):
+    """--reader-model / --reader-effort pick the readers' model per reading (a mixed pair); left out, every reader runs
+    on --model and --effort, as before (design/reader-cost-test.md)."""
+    o = D.Options(repo=tmp_path, issues=[], batch="b", run_root=tmp_path)
+    assert o.reader(1) == o.reader(2) == (D.MODEL, D.EFFORT)
+    assert D.reader_models(None) is None and D.reader_models(["claude-sonnet-5-5"]) == ("claude-sonnet-5-5",) * 2
+    repo, cache = repo_with_puzzle(tmp_path)
+    fake, asked = FakeClaude(), []
+
+    def runner_for(model, effort):
+        def run(task, prompt, timeout):
+            asked.append((task.name, model, effort))
+            return fake(task, prompt, timeout)
+        return run
+
+    o = D.Options(repo=repo, issues=["2000-01-01"], batch="test-2000", run_root=tmp_path / "runs", stages=("read",),
+                  workers=1, cache=cache, retries=0, reader_models=("claude-opus-5-5", "claude-sonnet-5-5"), reader_effort="low")
+    s = D.Drive(o, runner_for=runner_for, sleep=lambda s: None).run()
+    assert s["exceptions"] == []
+    d = repo / "puzzles" / "p1"
+    rows = (tmp_path / "runs" / "read" / "test-2000-tasks.tsv").read_text(encoding="utf-8").splitlines()
+    tasks = {r.split("\t")[1]: r.split("\t")[2] for r in rows}
+    assert sorted(asked) == sorted([(tasks["1"], "claude-opus-5-5", "low"), (tasks["2"], "claude-sonnet-5-5", "low")])
+    assert F.load(d, "readings/1.json")["model"] == "claude-opus-5-5"
+    assert F.load(d, "readings/2.json")["model"] == "claude-sonnet-5-5" and F.load(d, "readings/2.json")["effort"] == "low"
+    assert formats.check_puzzle_folder(d) == []
+
+
+def test_readers_run_at_most_four_at_a_time_by_default(tmp_path):
+    """Each claude -p is about 200 MB: readers are capped at 4 at a time unless --reader-workers raises it; map agents and
+    adjudicators keep --workers."""
+    import threading
+    o = D.Options(repo=tmp_path, issues=[], batch="b", run_root=tmp_path)
+    assert o.reader_workers == D.READER_WORKERS == 4
+    repo, cache = repo_with_puzzle(tmp_path)
+    drv = D.Drive(D.Options(repo=repo, issues=["2000-01-01"], batch="b", run_root=tmp_path / "runs", workers=20,
+                            cache=cache), runner=FakeClaude(), sleep=lambda s: None)
+    assert drv.workers("read") == 4 and drv.workers("map") == 20 and drv.workers("adjudicate") == 20
+    drv.o.reader_workers = 8
+    assert drv.workers("read") == 8
+    drv.o.workers = 2
+    assert drv.workers("read") == 2   # never more than --workers
+    # and the pool really holds to it: 10 tasks, never more than 4 running at once
+    now, most, lock = [0], [0], threading.Lock()
+    gate = threading.Barrier(4, timeout=1)
+
+    def runner(task, prompt, timeout):
+        with lock:
+            now[0] += 1
+            most[0] = max(most[0], now[0])
+        try:
+            gate.wait()   # the first four meet here: proof four run together
+        except threading.BrokenBarrierError:
+            pass
+        (task / "out.xd").write_text("x", encoding="utf-8")
+        with lock:
+            now[0] -= 1
+        return report()
+
+    drv = D.Drive(D.Options(repo=repo, issues=["2000-01-01"], batch="b", run_root=tmp_path / "runs2", cache=cache),
+                  runner=runner, sleep=lambda s: None)
+    jobs = []
+    for i in range(10):
+        (tmp_path / "t" / str(i)).mkdir(parents=True)
+        jobs.append((str(i), tmp_path / "t" / str(i)))
+    drv._model_tasks("read", jobs, lambda ident, task, r: None)
+    assert most[0] == 4
