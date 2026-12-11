@@ -1,22 +1,111 @@
-# Cheaper readers: do they keep accuracy? (2026-12-11, interim)
+# Cheaper readers: do they keep accuracy? (2026-12-11)
 
 The owner approved this test ("Yes, test them"). Readers are about 75% of a run's model spend (run-driver.md).
 The test re-reads shipped GAMES puzzles with cheaper readers and scores them against the shipped xd. It changes no
 default, ships nothing and publishes nothing.
 
-**Status: interim.** At 21:57Z every headless `claude -p` on the account began failing with "Credit balance is too
-low": the plan's usage ran out into an empty extra-usage balance. The runs stopped there and resume on the PM's word.
+**Recommendation: a mixed pair, one Opus reader and one Haiku reader.**
 
-| Arm | Status |
-|---|---|
-| Opus 5.5, medium effort (today's reader) | done for 15 of 20 puzzles |
-| Haiku 5.5 | done for 10 of 20 puzzles |
-| Opus + Haiku (mixed pair) | 9 puzzles |
-| Sonnet 5.5 | not run |
-| Opus at low effort | not run |
-| Opus + Sonnet (mixed pair) | not run |
+    blitz drive ... --reader-model claude-opus-5-5 claude-haiku-5-5
 
-The rest of the budget goes to the mixed pairs and Sonnet, not more Haiku pairs (the PM, 12-11).
+- **Cost.** On the 15 puzzles every pair read, it costs **$0.65 a puzzle** against $1.03 for two Opus readers: **37%
+  less**.
+- **Accuracy.** In 20 puzzles it accepted no wrong value unseen.
+- **What it costs instead: more waits.** On those 15 puzzles it would ship 7 against Opus's 11 before adjudication.
+  - Three of the four extra waits are readings that differ, which the adjudicator settles for cents.
+  - One is a correction the Haiku reader proposed, which waits for a person.
+- **Not two Haiku readers, and not two Sonnet readers.** Two readers on one model make the same mistakes, and a value
+  both write is accepted with no person looking:
+  - **Haiku pair:** two such values on one puzzle.
+  - **Sonnet pair:** a would-be ship with two wrong clues. Both readers silently "corrected" a printed "Pharoah's".
+
+**Saving per shipped puzzle.** About **$0.75**: $0.38 a puzzle in scope, at 1985's rate of one ship for two puzzles in
+scope. Adjudicating the extra differences costs back $0.03-0.05 for each puzzle it touches.
+
+## The table
+
+Dollars are measured usage at list prices: Opus $4/$20, Sonnet $2/$10 and Haiku $0.10/$0.50 per million tokens, with
+Haiku's long-prompt rates above 100K tokens. The subagents bill to the plan; the dollars measure how much of it they
+use.
+
+**Each model's readings**, scored against the shipped xd:
+
+| Reader | Readings (puzzles) | Grid letters wrong | Clue/header values wrong | Audited values wrong | $ a reading: mean (15x15 / 21x21 / 25x25) |
+|---|---|---|---|---|---|
+| Opus 5.5 (today's) | 35 (20) | **0** | 6 of 18,395 | 2 of 624 (the Pencilwise rule) | $0.60 ($0.34 / $0.57 / $1.21) |
+| Sonnet 5.5 | 40 (20) | **0** (1 circle mark, below) | 21 of 21,262 | 2 of 624 | $0.41 ($0.30 / $0.37 / $0.70) |
+| Haiku 5.5 | 30 (20) | **0** | 22 of 15,081 | 6 of 520 | **$0.10** ($0.03 / $0.10 / $0.29) |
+
+**The pairs.** Decisions are decide's own; adjudication was not run.
+
+On the same 15 puzzles:
+
+| Pair | Would ship | Wait | Hold | Ships with an error | $ a puzzle |
+|---|---|---|---|---|---|
+| Opus + Opus (today) | 11 | 3 | 1 | 0 | $1.03 |
+| Opus + Sonnet | 10 | 4 | 1 | 0 | $0.94 |
+| **Opus + Haiku** | **7** | **7** | **1** | **0** | **$0.65** |
+| Sonnet + Sonnet | 10 | 3 | 2 | 0 | $0.82 |
+| Haiku + Haiku (9 puzzles) | 5 | 4 | 0 | 0 | $0.09 |
+
+On all the puzzles each pair read:
+
+| Pair | Puzzles | Values the readings differ on | Agreed but wrong (accepted unseen) | Would ship | Ships with an error |
+|---|---|---|---|---|---|
+| Opus + Opus | 15 | 2 | 0 | 11 | 0 |
+| Opus + Sonnet | 20 | 16 | **0** | 11 | 0 |
+| Opus + Haiku | 20 | 19 | **0** | 8 | 0 |
+| Sonnet + Sonnet | 20 | 9 | **5, on 4 puzzles** | 12 | **1**: 1985-09-L038, 2 clues |
+| Haiku + Haiku | 10 | 5 | **2, on 1 puzzle** | 6 | 0 |
+
+Two notes on the tables:
+- The Pencilwise Feature on 1983-11-L050 is left out of these counts. A publication rule drops it.
+- Five puzzles have no second Opus reading, so the Opus pair covers 15. Four are 1985 puzzles and one is a 25x25.
+
+## What went wrong, by model
+
+**No reader wrote a wrong grid letter** in 105 readings. One Sonnet reading marked a circle (lower case) on a square of
+"Circles in the Squares" that has none. The pair differed there, so it waited.
+
+**Opus**:
+- a dropped comma;
+- a mis-encoded "Señoritas" (UTF-8 written through a cp1252 path);
+- the Pencilwise Feature.
+
+Each was in one reading only, so the pair differed and the value waited.
+
+**Sonnet** smooths the page into what it expects:
+- **Spelling fixed silently.** "Pharoah's" was written "Pharaoh's" in both readings. "Lave Me" was written "Leave Me",
+  and "Polychromatism" was written "Polychromaticism".
+- **Typography lost.** The superscript in "OH⁻" was dropped (both readings), and so was the hyphen in "___-Jima".
+- **Headers.** On "Formidable Interlock" it swapped Title and Feature. It named the second clue set `^Easier`. It
+  dropped one Feature.
+
+These are the errors a same-model pair cannot catch. They are also not misreadings the adjudicator can fix: the page
+says one thing, and both readers wrote another.
+
+**Haiku** slips on form:
+- `. . .` written for `...`;
+- "Sl." read as "SI." (both readings of a pair);
+- a dropped "Easy: ★" difficulty;
+- `^Easier` for "Easy Clues";
+- a joint clue "95 & 96" copied into both slots;
+- a proposed correction ("Gagwriter" → "Ghostwriter").
+
+Opus reads each of these right, so in a mixed pair each one becomes a difference: a wait, not an accepted error.
+
+**Haiku needed a nudge once.** On the 21x21 "Drop Me a Letter" it stopped halfway and reported what was left. Sent
+on, it finished. The 1986 drive would see this as a reading with no out.xd, and list it again.
+
+## Why the others were not chosen
+
+- **Opus + Sonnet** is safe, with no wrong value accepted in 20 puzzles. But it saves only 8% ($0.94 against $1.03).
+- **Sonnet + Sonnet** would have shipped a wrong clue. That is not a grid error, which is what the brief's rule
+  disqualifies, but the cause is the same: both readings make the same mistake, so no one sees it.
+- **Haiku + Haiku** accepted two wrong values on "Centerpiece". It shipped no error here only because two other values
+  differed.
+- **Opus at low effort** was not run. The readers now run as Agent subagents (blitz#168), and the drive's task list
+  names only the model. Whether effort is worth a lever is a separate test.
 
 ## How
 
@@ -30,10 +119,10 @@ The rest of the budget goes to the mixed pairs and Sonnet, not more Haiku pairs 
 `~/Projects/blitz-work/reader-cost-test/`. Nothing there is committed.
 - **Task folders:** one per reading, prepared by the run's own `read.prepare`. Each gets the same crops and READ.md as
   today, under a blind name.
-- **Runs:** as `blitz drive` runs them (`claude_once`, `run_task`): headless, on the subscription, the same prompt,
-  file tools only.
+- **Readers:** the first ones ran headless (`claude -p`). After the owner ruled that out, the rest ran as Agent
+  subagents of this session, at most 3 at a time. The prompt was `blitz drive`'s, with the model each task names.
+- **Cost:** measured from each subagent's own transcript, as the drive measures it.
 - **Pairs:** compare, trace (pinned xword-ocr 1.0.1), checks and decide ran on a scratch copy of each puzzle folder.
-  Adjudication was not run.
 
 **The reference** is the shipped `transcription.xd`. One difference is normalized: `^Easier` is written `^Easy`, as
 ship writes it. The shipped run's own two Opus readings match it on every value of all 20 puzzles, with two
@@ -44,114 +133,52 @@ exceptions:
 The harness and every output are in `~/Projects/blitz-work/reader-cost-test/`: `rct.py`, `index.tsv`, `tasks/`,
 `scores.json`, `settle.json` and `summary.py`.
 
-## Results so far
+**Subagents cost more than headless runs.** A subagent carries Claude Code's own context.
+- **Opus:** a mean of $0.60 a reading, against $0.49 headless on the same puzzles.
+- **Haiku:** $0.10 against $0.04. Its prompts cross 100K tokens and pay Haiku's long rates.
 
-Dollars are `claude -p`'s own `total_cost_usd` at list prices: Opus $4/$20, Haiku $0.10/$0.50 per million tokens.
-
-| Readers | Readings (puzzles) | Grid errors | Clue/header values wrong | Audited values wrong | $ a reading: mean (15x15 / 21x21 / 25x25) |
-|---|---|---|---|---|---|
-| Opus 5.5 medium | 29 (15) | **0** of 10,000+ squares | 4 of 14,513 values (below) | 2 of 560 (both the Pencilwise rule) | **$0.49** ($0.31 / $0.44 / $1.08) |
-| Haiku 5.5 medium | 20 (10) | **0** | 10 of 8,898 values (below) | 4 of 416 | **$0.04** ($0.02 / $0.03 / $0.19) |
-
-**The Opus misses** are a mis-encoded "Señoritas" (written as UTF-8 read back as cp1252), a dropped comma in
-"Tu, ___ di gel", and the two Pencilwise Features. Each misses in one reading of the pair, so the pair differs and the
-value waits; it is not accepted unseen. The Features are dropped by the publication rule.
-
-**The Haiku misses:**
-- `. . .` written for `...` four times.
-- "Faces: SI." for "Sl.", in both readings.
-- In the same puzzle, the "Easy: ★" difficulty dropped, in both readings.
-- A joint clue "95 & 96" copied into both slots.
-- Its second clue set named `^Easier` where the page prints "Easy Clues". Decide's sets-named check caught it.
-
-**Pairs** (decide's own decisions, no adjudication):
-
-| Pair | Puzzles | Values the two readings differ on | Agreed but wrong (accepted unseen) | Would ship | Those ships' errors |
-|---|---|---|---|---|---|
-| Opus + Opus | 14 | 2 | 0 (the Pencilwise Feature aside, which the rule drops) | 10 | 0 |
-| Haiku + Haiku | 10 | 5 | **2**: 1983-02-L058's Difficulty and D94^Easy | 6 | 0 |
-| Opus + Haiku | 9 | 5 | **0** | 5 | 0 |
-
-- **A Haiku pair is unsafe**, though no Haiku pair shipped an error here. The two readings made the same two mistakes
-  on the 25x25 "Centerpiece": they share a model's blind spots. A value both readers write is accepted with no person
-  looking, so a correlated misread ships. Haiku also missed the shape problem that held the puzzle for both Opus
-  readers: a joint clue the format cannot hold. "Centerpiece" did not ship only because two other values differed.
-- **The mixed pair kept every Haiku miss out of the accepted values.** Opus read them correctly, so the readings
-  differed, and each went to adjudication or a person.
-- **The cost of a mixed pair is more waits, not more errors.** On the same 9 puzzles, the Opus pair would ship 7 and
-  the mixed pair 5. The two extra waits:
-  - 1983-06-L042: a `. . .` clue.
-  - 1983-09-L044: the Haiku reader proposed correcting "Gagwriter" to "Ghostwriter".
-
-  A slip in reading (a difference) goes to the adjudicator ($0.03-0.05 a puzzle in 1986), which would likely settle
-  the `. . .` ones. A correction proposal waits for a person. Telling Haiku how to write an ellipsis (READ.md already
-  says how) would remove most of these.
-
-## What it would save (provisional)
-
-Reader cost per puzzle, at this sample's mix:
-
-| Readers | $ a puzzle (two readings) | Saved vs today |
-|---|---|---|
-| Opus + Opus (today) | $0.98 | |
-| Opus + Haiku | $0.53 | $0.45 (46%) |
-| Haiku + Haiku | $0.08 | not safe (above) |
-
-At 1985's rate of one ship for two puzzles in scope, Opus + Haiku saves about **$0.90 per shipped puzzle**. Against
-1986-01/02's measured $0.59 a reading, it saves about $0.55 per puzzle in scope. Sonnet's numbers, and Opus at low
-effort, are to come.
-
-**Recommendation so far:** if the Sonnet and Opus-low arms show nothing better, use a mixed pair, one Opus reader and
-one Haiku reader:
-
-    blitz drive ... --reader-model claude-opus-5-5 claude-haiku-5-5
-
-Not two Haiku readers. Decide after the remaining runs and a larger mixed-pair sample; 9 puzzles is too few to rule
-out a grid error.
+The saving holds either way; the table uses whichever way each reading ran.
 
 ## The code (this PR)
 
-- `blitz drive --reader-model M [M2]`: the readers' model, one for both readings or two for a mixed pair.
-  `--reader-effort`: the readers' effort. Left out, both are `--model` and `--effort`, as before.
-- Each reading's record names the model it ran on, and its effort when it is not the run's usual.
-- A re-read (a reading made from other pages, read again in its place) runs on the model of the reading it replaces.
-  So a mixed pair stays one reading from each model.
-- **Readers run at most 4 at a time by default** (`--reader-workers`, at most `--workers`); map agents and
-  adjudicators keep `--workers`.
-  - Each headless `claude -p` is **about 200 MB**. On 12-11 the machine held about 11 GB in Claude processes, with
-    this test's 18 readers beside the 1986 drive.
-  - At 4 at a time, a 30-reading issue takes about 4x as long as at 20 at a time: roughly 40 minutes instead of 10.
-- Tests: `test_reader_model_and_effort_by_reading_default_to_the_drive`, `test_a_mixed_pairs_re_read_runs_on_the_model_of_the_reading_it_replaces` and
-  `test_readers_run_at_most_four_at_a_time_by_default` (tests/test_drive.py).
+- **`blitz drive --reader-model M [M2]`**: the readers' model, one for both readings or two for a mixed pair. Left
+  out, both readings are `claude-opus-5-5`, as before.
+- **The ready list** names each reading's model, and so does its `.drive-task.json`. The session starts each subagent
+  on that model.
+- **The record and the price.**
+  - A reading's record names the model its transcript shows.
+  - If the subagent ran on a model other than the one listed, the drive stops with an error instead of recording the
+    reading.
+  - Haiku 5.5 is priced, its long-prompt rates included.
+- **A re-read keeps its slot.** A reading made from other pages, read again, takes the place and the model of the
+  reading it replaces, so a mixed pair stays one reading from each model.
+- **A fix for the drive on main: a subagent still working is left alone.** A reader writes out.xd before its
+  self-check. The drive used to collect such a task as finished, and could list it again.
+  - Now a task whose transcript has not ended is reported as running: neither collected nor listed.
+  - A transcript has ended when its `.meta.json` says finished, or its last line ends the turn.
+- **Tests** (tests/test_drive.py):
+  - `test_reader_models_are_listed_per_reading_and_recorded_from_the_transcript`;
+  - `test_haiku_calls_over_100k_prompt_tokens_are_priced_at_its_long_rates`;
+  - `test_a_task_whose_subagent_is_still_working_is_neither_collected_nor_listed_again`.
 
 ## Several puzzles in one process (not built)
 
-A reading's fixed cost is the headless run's own context:
-- claude's system prompt and the six tool schemas;
-- READ.md;
-- the first look at the pages.
+Headless runs are ruled out, and a subagent shares the session's process, so the earlier memory concern is gone:
+about 200 MB for each headless `claude -p`, 11 GB with 18 readers beside the 1986 drive.
 
-It is written to the cache once and read on every turn. The smallest 15x15 reading here wrote 41K tokens to the cache.
-The probe to measure the base context alone failed on the credit balance, so the share that is fixed is not
-measured.
-
-If one process read several puzzles one after another, it would save:
-- **Memory:** about 200 MB for each process not started, which is the real gain.
-- **The fixed context written again for each puzzle:** at a guess of 15-20K tokens, $0.08-0.10 a reading on Opus and
-  under $0.01 on Haiku.
-
-But every later turn re-reads the earlier puzzles' images and transcriptions as cache reads, unless the context is
-cleared between puzzles. That would likely cost more than it saves, and the readers would no longer start clean for
-each puzzle. Worth measuring only for small grids on Opus, where the fixed share is largest.
+Reading several puzzles in one subagent would save only the fixed context written again for each puzzle. But every
+later turn would re-read the earlier puzzles' images as cache reads, and the readers would no longer start clean.
+Not worth building.
 
 ## Run log, and what is unmeasured
 
-- **18 readings killed, unmeasured.** The first launch ran 12 + 6 readers at once. On the PM's word they were cut to 3.
-  Stopping the runners also ended the readers then in progress: up to 18 Opus and Haiku readings. `claude -p` reports
-  usage only at the end, so their spend is not recorded anywhere. Their task folders ran again later.
-- **Failed attempts that are recorded.** When the credit ran out, 3 Opus readings failed partway ($0.13, $1.13 and
-  $0.15 recorded) and their retries failed at once ($0). These are in the tasks' `.claude-run.json` and left out of the
-  per-reading means above, which count successful runs.
-- **A finding outside the test.** The Opus mis-encoding ("SeÃ±oritas") is a reader writing UTF-8 text through a
-  cp1252 path, likely a Python write on Windows. It appeared once in 29 Opus readings. The pair caught it, but READ.md
-  could ask for `encoding="utf-8"` when a reader writes files from Python.
+- **18 readings killed, unmeasured.** The first headless launch ran 12 + 6 readers at once. On the PM's word they
+  were cut to 3. Stopping the runners also ended the readers then in progress: up to 18 Opus and Haiku readings.
+  `claude -p` reports usage only at the end, so their spend is not recorded anywhere. Their task folders ran again
+  later.
+- **Failed headless attempts.** When the credit ran out, 3 Opus readings failed partway ($0.13, $1.13 and $0.15
+  recorded) and their retries failed at once ($0). They are left out of the means above.
+- **One subagent was started by mistake as a fourth at once** and stopped within seconds. It had written nothing.
+  Its reading ran again, and the few seconds of spend are counted in that reading.
+- **A finding outside the test.** The Opus mis-encoding ("SeÃ±oritas") came from a reader writing UTF-8 text through
+  a cp1252 path, likely a Python write on Windows. READ.md could ask for `encoding="utf-8"`.
