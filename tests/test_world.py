@@ -1,0 +1,156 @@
+"""The New York World into the run (src/blitz/world.py) and the shared steps' handling of what it needs: a clue's
+printed label (^Printed) traced with its clue, a header the paper did not print, and the World's shipped form."""
+import json
+from pathlib import Path
+
+from blitz import world as W
+from blitz.run import checks, compare, decide, ship, trace
+from blitz.run import folder as F
+
+HEAD = "Title: FUN'S CROSS-WORD PUZZLES No 35\n\n\n"
+GRID = "_C_\nCAT\n_B_\n\n\n"
+CLUES = ("A2. Feline ~ CAT\nA2 ^Printed: 3-4\n\nD1. Taxi ~ CAB\nD1 ^Printed: 1-2\n")
+
+
+def make(tmp: Path, xd: str, rules: dict | None = None) -> Path:
+    d = tmp / "puzzles" / "nyw1914-08-30"
+    (d / "readings").mkdir(parents=True)
+    if rules is not None:
+        (tmp / "rules").mkdir(parents=True)
+        (tmp / "rules" / "run.json").write_text(json.dumps(rules), encoding="utf-8")
+    F.save(d, "puzzle.json", {"format": F.FORMAT, "id": "nyw1914-08-30", "publication": "nyw", "issue": "1914-08-30",
+                              "kind": "crossword", "grid_size": None, "batches": ["b"], "state": "read", "log": [],
+                              "pages": [{"source": "folder:ms-1914-08-30", "scan": "ms-1914-08-30", "leaf": 1, "role": "grid",
+                                         "area": None, "paper": "milwaukee-sentinel", "date": "1914-08-30", "page": "85",
+                                         "file": "pages/MS_85.png", "how": "test"},
+                                        {"source": "folder:mj-1914-09-06", "scan": "mj-1914-09-06", "leaf": 0, "role": "solution",
+                                         "area": None, "paper": "minneapolis-journal", "date": "1914-09-06", "page": "61",
+                                         "file": "pages/MJ_61.jpg", "how": "test"}],
+                              "world": {"number": 35, "date_inferred": "1914-08-30", "shape": "a small cross"}})
+    for n in (1, 2):
+        (d / "readings" / f"{n}.xd").write_text(xd, encoding="utf-8")
+        (d / "readings" / f"{n}.doubts.tsv").write_text("\t".join(F.DOUBT_COLUMNS) + "\n", encoding="utf-8")
+        F.save(d, f"readings/{n}.json", {"reading": n, "role": "reader", "model": "m", "rules": "read/3", "pages": {},
+                                        "xd": F.text_sha(d / "readings" / f"{n}.xd"),
+                                        "doubts": F.text_sha(d / "readings" / f"{n}.doubts.tsv")})
+    return d
+
+
+def fake_tool(rq, records, store, legacy, xo):
+    v = {i["id"]: {"tightness": "tight", "boxes": [{"scan": "ms-1914-08-30", "leaf": 1, "box": [0, 0, 9, 9]}], "ocr": i["texts"][0]}
+         for i in rq["items"]}
+    return {"format": "trace-result/1", "tool": "xword-ocr==1.0.1", "version": "trace/2", "pages": {}, "values": v,
+            "squares": {}, "seconds": 0}
+
+
+def test_a_printed_label_is_traced_as_the_start_of_its_clue_line(tmp_path):
+    d = make(tmp_path, HEAD + GRID + CLUES)
+    req, order, _ = trace.request(d)
+    clue_items = [i for i in req["items"] if i["id"].startswith("clue:")]
+    assert [i["id"] for i in clue_items] == ["clue:A2", "clue:D1"]   # the labels are not lines of their own
+    assert clue_items[0]["texts"] == ["3-4 Feline"] and clue_items[1]["texts"] == ["1-2 Taxi"]
+    compare.run(d)
+    out = trace.run(d, tmp_path / "pipeline", tmp_path, tmp_path, tool=fake_tool)
+    lab = out["values"]["clue:A2^Printed"]
+    assert lab["tightness"] == "tight" and lab["within"] == "clue:A2" and lab["boxes"] == out["values"]["clue:A2"]["boxes"]
+    assert out["counts"]["clues"] == {"tight": 2, "loose": 0, "page": 0}   # counted once, as clues
+
+
+def test_a_puzzle_without_printed_labels_is_asked_as_before(tmp_path):
+    d = make(tmp_path, "Title: T\nAuthor: A\n\n\nCAT\nA#O\nBEE\n\n\nA1. Feline ~ CAT\nA3. Buzzer ~ BEE\n\nD1. Taxi ~ CAB\nD2. Toe ~ TOE\n")
+    req, order, _ = trace.request(d)
+    assert [i["texts"] for i in req["items"] if i["id"].startswith("clue:")] == [["1 Feline"], ["3 Buzzer"], ["1 Taxi"], ["2 Toe"]]
+
+
+def settle(d: Path, tmp: Path) -> dict:
+    compare.run(d)
+    trace.run(d, tmp / "pipeline", tmp, tmp, tool=fake_tool)
+    checks.run(d)
+    return decide.run(d)
+
+
+def test_no_author_waits_unless_the_publication_does_not_print_one(tmp_path):
+    assert settle(make(tmp_path / "a", HEAD + GRID + CLUES), tmp_path / "a")["waits"] == ["check headers-present: no Author"]
+    rule = {"headers_not_printed": [{"header": "Author", "why": "not printed", "source": "test"}]}
+    d = make(tmp_path / "b", HEAD + GRID + CLUES, rule)
+    out = settle(d, tmp_path / "b")
+    assert out["decision"] == "ship" and out["rule_applied"][0]["header"] == "Author"
+    assert "Publication rule: no Author: not printed" in (d / "transcription.xd").read_text(encoding="utf-8")
+    # a missing Title is not answered by an Author rule
+    out = settle(make(tmp_path / "c", GRID.replace("\n\n\n", "\n\n\n") + CLUES, rule), tmp_path / "c")
+    assert out["decision"] == "wait" and any("headers-present" in w for w in out["waits"])
+
+
+def test_the_world_ships_in_the_field_form(tmp_path):
+    rule = {"xd_form": "world", "headers_not_printed": [{"header": "Author", "why": "x", "source": "y"}]}
+    d = make(tmp_path, HEAD.replace("\n\n\n", "\nByline: sent in by A. Reader\n\n\n") + GRID + CLUES, rule)
+    (tmp_path / "papers.tsv").write_text("id\tname\nmilwaukee-sentinel\tThe Milwaukee Sentinel\n"
+                                         "minneapolis-journal\tThe Minneapolis Journal\n", encoding="utf-8")
+    assert settle(d, tmp_path)["decision"] == "ship"
+    text, headers = W.field_form(ship.without_provenance((d / "transcription.xd").read_text(encoding="utf-8")),
+                                 F.load(d, "puzzle.json"), tmp_path)
+    assert text.startswith("## Metadata\nTitle: FUN's Cross-Word Puzzle\nCopyright: New York World\nDate: 1914-08-30\nNumber: 35\n")
+    assert "Source: Milwaukee Sentinel, 1914-08-30, p. 85\nSolution-Source: Minneapolis Journal, 1914-09-06, p. 61\n" in text
+    assert "## Printed\nheading: FUN'S CROSS-WORD PUZZLES No 35\ncredit: sent in by A. Reader\n" in text
+    assert "## Grid\n_C_\nCAT\n_B_\n" in text and "A2. Feline ~ CAT\nA2 ^Printed: 3-4\n" in text
+    assert "Publication rule" not in text   # decide's provenance stays out of the shipped xd
+    assert {h["header"] for h in headers} >= {"Title", "Date", "Number", "Source", "Solution-Source"}
+    from blitz import formats
+    assert formats.xd_form(text) == "field" and [m for k, m in formats.check_xd(text) if k == "problem"] == []
+
+
+def test_an_unknown_xd_form_is_refused(tmp_path, monkeypatch):
+    d = make(tmp_path, HEAD + GRID + CLUES, {"xd_form": "nope", "headers_not_printed": [{"header": "Author"}]})
+    settle(d, tmp_path)
+    monkeypatch.setattr(ship, "assign_xdid", lambda repo, p: ("nyw1914-08-30", "test", None))
+    out = ship.ship(d, tmp_path, batch="b")
+    assert out["status"] == "refused" and "xd_form 'nope'" in out["why"]
+
+
+def tsv(path: Path, rows: list[dict]) -> None:
+    cols = list(rows[0])
+    path.write_text("\t".join(cols) + "\n" + "".join("\t".join(r.get(c, "") for c in cols) + "\n" for r in rows), encoding="utf-8")
+
+
+PR_COLS = ("file", "paper", "date", "page", "world_no_printed", "heading", "credit", "copyright_line", "shape",
+           "solution_label", "solution_of", "url", "world_no", "match")
+
+
+def pr(**kw) -> dict:
+    return {c: kw.get(c, "") for c in PR_COLS}
+
+
+def tables(tmp: Path, printings: list[dict], links: list[dict]) -> W.Tables:
+    repo, scans = tmp / "repo", tmp / "scans"
+    repo.mkdir(parents=True)
+    scans.mkdir(parents=True)
+    tsv(repo / "printings.tsv", printings)
+    tsv(repo / "links.tsv", links or [{"puzzle_page": "", "solution_page": "", "kind": "", "verdict": "", "checked_by": ""}])
+    tsv(repo / "status.tsv", [{"world_no": "35", "sunday_inferred": "1914-08-30"}])
+    tsv(repo / "papers.tsv", [{"id": "milwaukee-sentinel", "name": "The Milwaukee Sentinel"}])
+    tsv(scans / "pages.tsv", [{"file": f"pages/{p['file']}", "issue": p["paper"] + "-" + p["date"], "date": p["date"]} for p in printings])
+    return W.Tables(repo, scans)
+
+
+def test_the_key_is_the_recorded_one_then_a_link_then_the_next_sundays_solution_box(tmp_path):
+    grid_s = pr(file="MS_85.png", paper="milwaukee-sentinel", date="1914-08-30", world_no="35")
+    grid_j = pr(file="MJ_42.jpg", paper="minneapolis-journal", date="1914-08-30", world_no="35")
+    box_j = pr(file="MJ_61.jpg", paper="minneapolis-journal", date="1914-09-06", world_no="36", solution_label="Solution to last week's")
+    t = tables(tmp_path / "a", [grid_j, grid_s, box_j], [])
+    assert [c["file"] for c in t.copies(35)] == ["MS_85.png", "MJ_42.jpg"]   # the Sentinel first
+    sol, how = t.solution(35, t.copies(35))
+    assert sol["file"] == "MJ_61.jpg" and how.startswith("the printed pointer")
+    rec = pr(file="MS_84.png", paper="milwaukee-sentinel", date="1914-09-06", solution_of="35")
+    t = tables(tmp_path / "b", [grid_j, grid_s, box_j, rec], [])
+    assert t.solution(35, t.copies(35))[0]["file"] == "MS_84.png"
+    t = tables(tmp_path / "c", [grid_j, pr(file="MJ_x.jpg", paper="minneapolis-journal", date="1914-09-27")],
+               [{"puzzle_page": "MJ_42.jpg", "solution_page": "MJ_x.jpg", "kind": "grid", "verdict": "yes", "checked_by": "t"}])
+    sol, how = t.solution(35, t.copies(35))
+    assert sol["file"] == "MJ_x.jpg" and how.startswith("links.tsv")
+    t = tables(tmp_path / "d", [grid_j], [])
+    assert t.solution(35, t.copies(35)) == (None, "no page with this puzzle's solution: no printing records it, no link, "
+                                                  "no next-Sunday solution box saved")
+
+
+def test_numbers_arg():
+    assert W.numbers_arg("35-37,40") == [35, 36, 37, 40]

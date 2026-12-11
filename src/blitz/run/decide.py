@@ -112,8 +112,11 @@ def run(puzzle: Path) -> dict:
             w = F.doubt_where(d.get("where", ""))
             if d.get("confidence", "").strip().lower() == "guess" and w not in called:
                 wait_on(w, f"reading {n} guessed “{d.get('wrote', '')}” ({d.get('why', '')})")
+    not_printed = headers_not_printed(m["headers"], F.run_rules(puzzle))
     for c in chk["checks"]:
         if c["ok"] is False:
+            if c["code"] == "headers-present" and not_printed:
+                continue   # the only headers missing are ones the publication's rules say it does not print
             waits.append(f"check {c['code']}: {c['says']}")
     tv = tr.get("values") or {}
     # a clue a person called was seen on the page by that person (the call records what crop they had)
@@ -155,6 +158,8 @@ def run(puzzle: Path) -> dict:
         notes.append("Left unreadable by a person: " + short(unread))
     for v in misprints:
         notes.append(f"Misprint, as printed: {v.split(':', 1)[-1]} (proposed correction: {called[v]['correction']})")
+    for r in not_printed:
+        notes.append(f"Publication rule: no {r['header']}: {r['why']} (rules/run.json headers_not_printed; {r['source']})")
     if ruled:
         notes.append(f"Publication rule: Feature “{ruled['said']}” left out: {ruled['why']} (rules/run.json not_features; {ruled['source']})")
     text = F.write_xd(m["headers"], m["grid"], m["clues"], m["order"], notes)
@@ -175,7 +180,7 @@ def run(puzzle: Path) -> dict:
            "misprints_waiting": held_back,
            "marked_wrong": sorted(wrong), "unsettled": m["unsettled"], "doubts": doubt_rows, "waits_on": on,
            "numbers": numbers(m["grid"]),
-           **({"rule_applied": [ruled]} if ruled else {}),
+           **({"rule_applied": ([ruled] if ruled else []) + not_printed} if ruled or not_printed else {}),
            "transcription": F.text_sha(puzzle / "transcription.xd"),
            "inputs": F.inputs(puzzle, [f"readings/{n}.{e}" for n in (a, b) for e in ("xd", "doubts.tsv")]
                               + ["compare.json", "trace.json", "checks.json", "calls.jsonl", F.RUN_RULES])}
@@ -205,6 +210,18 @@ def section_feature(headers: dict, rules: dict) -> dict | None:
         if _norm(v) == _norm(r["name"]):
             return {"rule": "not_features", "said": v, "name": r["name"], "why": r.get("why", ""), "source": r.get("source", "")}
     return None
+
+
+def headers_not_printed(headers: dict, rules: dict) -> list[dict]:
+    """The run rules (rules/run.json `headers_not_printed`, each {header, why, source}) that answer a missing required
+    header: a publication that did not print it (the New York World named a contributor only for puzzles readers sent
+    in). [] unless every required header missing (checks.py headers-present: Title, Author) is one of them."""
+    need = [h for h in ("Title", "Author") if not headers.get(h)]
+    rs = {r["header"]: r for r in rules.get("headers_not_printed") or []}
+    if not need or any(h not in rs for h in need):
+        return []
+    return [{"rule": "headers_not_printed", "header": h, "why": rs[h].get("why", ""), "source": rs[h].get("source", "")}
+            for h in need]
 
 
 def _plain(s: str) -> str:
