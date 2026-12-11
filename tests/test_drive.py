@@ -1,6 +1,8 @@
-"""blitz drive (src/blitz/run/drive.py): the run driven by a script, model tasks as headless runs. A fake runner stands
-in for `claude -p`: it writes what the agent would write and returns a report shaped as claude -p's JSON."""
+"""blitz drive (src/blitz/run/drive.py): the run driven by a script that launches no model. At a model stage it lists
+the ready tasks and stops; a fake session (FakeAgents) runs them as its subagents would, writing what the agent would
+write and a subagent transcript shaped as Claude Code's, and the drive is run again to collect them."""
 import json
+import time
 from pathlib import Path
 
 from PIL import Image
@@ -14,14 +16,20 @@ HEAD = "Title: Tiny\nAuthor: Ann Bee\nByline: by Ann Bee\n\n\n"
 GRID = "CAT\nA#O\nBEE\n\n\n"
 CLUES = "A1. Feline ~ CAT\nA3. Buzzer ~ BEE\n\nD1. Taxi ~ CAB\nD2. Digit on a foot ~ TOE\n"
 IDS = ["clue:A1", "clue:A3", "clue:D1", "clue:D2"]
+# one task's transcript: two model calls, the first written as two lines (two content blocks, one message id)
+CALL1 = {"input_tokens": 5, "output_tokens": 30, "cache_read_input_tokens": 1000, "cache_creation_input_tokens": 200}
+CALL2 = {"input_tokens": 1, "output_tokens": 10, "cache_read_input_tokens": 500, "cache_creation_input_tokens": 0}
+USAGE = {"input": 6, "output": 40, "cache_read": 1500, "cache_write": 200}
+DOLLARS = round((6 * 4 + 40 * 20 + 1500 * 0.2 + 200 * 5) / 1e6, 4)
 
 
-def report(dollars=0.5, cr=1000, cw=200, out=30, inp=5, error=None):
-    rep = {"type": "result", "is_error": bool(error), "result": error or "done, 0 doubts", "duration_ms": 12000,
-           "total_cost_usd": dollars, "session_id": "s",
-           "modelUsage": {"claude-opus-5-5": {"inputTokens": inp, "outputTokens": out, "cacheReadInputTokens": cr,
-                                              "cacheCreationInputTokens": cw, "costUSD": dollars}}}
-    return rep
+def transcript(path: Path, prompt: str, calls=(("m1", CALL1), ("m1", CALL1), ("m2", CALL2))) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    lines = [{"type": "user", "timestamp": "2026-12-11T10:00:00Z", "message": {"role": "user", "content": prompt}}]
+    for k, (mid, u) in enumerate(calls):
+        lines.append({"type": "assistant", "timestamp": f"2026-12-11T10:00:{6 * (k + 1):02d}Z",
+                      "message": {"id": mid, "model": "claude-opus-5-5", "usage": u, "content": [{"type": "text", "text": "x"}]}})
+    path.write_text("\n".join(json.dumps(x) for x in lines) + "\n", encoding="utf-8")
 
 
 def repo_with_puzzle(tmp: Path) -> tuple[Path, Path]:
@@ -42,30 +50,31 @@ def repo_with_puzzle(tmp: Path) -> tuple[Path, Path]:
     return repo, cache
 
 
-class FakeClaude:
-    """Writes a reader's out.xd (reading 2 of p1 differs at A3) or an adjudicator's answers.tsv; counts its calls."""
+class FakeAgents:
+    """The session: runs each listed task as its subagent would (a reader's out.xd, reading 2 of p1 differing at A3, or an
+    adjudicator's answers.tsv), with a transcript under `root`; counts the tasks it ran."""
 
-    def __init__(self, fail_first: int = 0):
-        self.calls = []
-        self.fail_first = fail_first
+    def __init__(self, root: Path, write: bool = True):
+        self.root, self.write, self.calls = root, write, []
 
-    def __call__(self, task: Path, prompt: str, timeout: float) -> dict:
-        self.calls.append((task.name, prompt))
-        assert f"Your task folder is {task}." in prompt
-        if self.fail_first:
-            self.fail_first -= 1
-            return report(dollars=0.1, error="API Error: 529 overloaded")
-        if (task / "READ.md").exists():
-            tsv = task.parent.parent / f"{task.parent.name}-tasks.tsv"   # the drive's pid, reading, task folder
-            second = tsv.exists() and any(r.split("\t")[1:] == ["2", task.name] for r in tsv.read_text(encoding="utf-8").splitlines())
-            (task / "out.xd").write_text(HEAD + GRID + (CLUES.replace("Buzzer", "Buzzar") if second else CLUES), encoding="utf-8")
-            (task / "doubts.tsv").write_text("\t".join(F.DOUBT_COLUMNS) + "\n", encoding="utf-8")
-            (task / "notes.md").write_text("3x3\n", encoding="utf-8")
-        else:
-            rows = [l.split("\t") for l in (task / "task.tsv").read_text(encoding="utf-8").splitlines()[1:]]
-            (task / "answers.tsv").write_text("id\tchoice\thow\tseen\twhy\n" + "".join(f"{r[0]}\t1\tsight\t\tclear\n" for r in rows),
-                                              encoding="utf-8")
-        return report()
+    def __call__(self, ready: list[dict]) -> None:
+        for t in ready:
+            task, prompt = Path(t["task"]), t["prompt"]
+            assert f"Your task folder is {task}." in prompt
+            self.calls.append((task.name, prompt))
+            transcript(self.root / "proj" / "sess" / "subagents" / f"agent-{len(self.calls)}.jsonl", prompt)
+            if not self.write:
+                continue
+            if (task / "READ.md").exists():
+                tsv = task.parent.parent / f"{task.parent.name}-tasks.tsv"   # the drive's pid, reading, task folder
+                second = tsv.exists() and any(r.split("\t")[1:] == ["2", task.name] for r in tsv.read_text(encoding="utf-8").splitlines())
+                (task / "out.xd").write_text(HEAD + GRID + (CLUES.replace("Buzzer", "Buzzar") if second else CLUES), encoding="utf-8")
+                (task / "doubts.tsv").write_text("\t".join(F.DOUBT_COLUMNS) + "\n", encoding="utf-8")
+                (task / "notes.md").write_text("3x3\n", encoding="utf-8")
+            else:
+                rows = [l.split("\t") for l in (task / "task.tsv").read_text(encoding="utf-8").splitlines()[1:]]
+                (task / "answers.tsv").write_text("id\tchoice\thow\tseen\twhy\n" + "".join(f"{r[0]}\t1\tsight\t\tclear\n" for r in rows),
+                                                  encoding="utf-8")
 
 
 def fake_trace(monkeypatch):
@@ -82,51 +91,67 @@ def fake_trace(monkeypatch):
     monkeypatch.setattr(trace, "run", run)
 
 
-def drive(repo, cache, tmp, runner, stages=("read", "settle", "adjudicate")):
-    o = D.Options(repo=repo, issues=["2000-01-01"], batch="test-2000", run_root=tmp / "runs", stages=stages, workers=4,
-                  cache=cache, retries=1)
-    return D.Drive(o, runner=runner, sleep=lambda s: None).run()
+def options(repo, tmp, stages, cache):
+    return D.Options(repo=repo, issues=["2000-01-01"], batch="test-2000", run_root=tmp / "runs", stages=stages, cache=cache,
+                     transcripts=tmp / "claude-projects")
 
 
-def test_drive_reads_settles_and_adjudicates_then_resumes_with_nothing_to_do(tmp_path, monkeypatch):
+def drive(repo, cache, tmp, agents=None, stages=("read", "settle", "adjudicate")) -> list[dict]:
+    """Drive, let the session's subagents run what it listed, drive again, until nothing is listed: every summary."""
+    out = []
+    for _ in range(6):
+        out.append(D.Drive(options(repo, tmp, stages, cache), sleep=lambda s: None).run())
+        if not out[-1]["ready"] or agents is None:
+            return out
+        agents(json.loads(Path(out[-1]["ready_file"]).read_text(encoding="utf-8"))["tasks"])
+    raise AssertionError("still listing tasks")
+
+
+def agents_for(tmp) -> FakeAgents:
+    return FakeAgents(tmp / "claude-projects")
+
+
+def test_drive_lists_reads_then_collects_settles_and_adjudicates_then_has_nothing_to_do(tmp_path, monkeypatch):
     fake_trace(monkeypatch)
     repo, cache = repo_with_puzzle(tmp_path)
-    fake = FakeClaude()
-    s = drive(repo, cache, tmp_path, fake)
+    agents = agents_for(tmp_path)
+    ss = drive(repo, cache, tmp_path, agents)
     d = repo / "puzzles" / "p1"
-    assert s["exceptions"] == []
-    assert [k for k in s["model_tasks"]] == ["read", "adjudicate"]
-    assert s["model_tasks"]["read"]["run"] == 2 and s["model_tasks"]["adjudicate"]["run"] == 1
+    # 1: two readers listed, the drive stops before settle; 2: collected, settled, an adjudicator listed; 3: collected
+    assert [[t["kind"] for t in s["ready"]] for s in ss] == [["read", "read"], ["adjudicate"], []]
+    assert ss[0]["stages"] == ["read"] and all(s["exceptions"] == [] for s in ss)
+    assert ss[1]["model_tasks"]["read"]["run"] == 2 and ss[2]["model_tasks"]["adjudicate"]["run"] == 1
+    assert not Path(ss[0]["ready_file"]).parent.joinpath("test-2000-ready.json").exists()   # gone once nothing is listed
     # the readers' prompt is the 1985 run's, word for word; the folder name says nothing of the puzzle
-    assert all("p1" not in t for t, _ in fake.calls[:2])
+    assert all("p1" not in t for t, _ in agents.calls[:2])
     p = F.load(d, "puzzle.json")
     assert p["state"] == "settled" and p["decision"]["decision"] == "ship"
     assert p["decision"]["settled_by_model"] == ["clue:A3"]
-    # every model task's usage by kind and dollars are in its record, beside tokens
+    # every model task's usage by kind and dollars, from its subagent's transcript (each model call once)
     r1 = F.load(d, "readings/1.json")
-    assert r1["usage"] == {"input": 5, "output": 30, "cache_read": 1000, "cache_write": 200} and r1["tokens"] == 1235
-    assert r1["dollars"] == 0.5 and r1["seconds"] == 12.0
+    assert r1["usage"] == USAGE and r1["tokens"] == 1746 and r1["dollars"] == DOLLARS and r1["seconds"] == 18.0
+    assert "agent-" in r1["dollars_from"] and r1["model"] == "claude-opus-5-5"
     adj = F.load(d, "compare.json")["adjudication"]
-    assert adj["dollars"] == 0.5 and adj["usage"]["cache_read"] == 1000
+    assert adj["dollars"] == DOLLARS and adj["usage"]["cache_read"] == 1500
     assert formats.check_puzzle_folder(d) == []
     # the results page takes the measured dollars, not the blend
     row = RS.puzzle_row(d)
-    assert row["model"]["dollars"] == 1.5 and row["model"]["measured"] == 3
-    # the driver's own cost row: no model, no dollars
+    assert row["model"]["dollars"] == round(3 * DOLLARS, 4) and row["model"]["measured"] == 3
+    # the driver's own cost rows (one per drive that collected): no model, no dollars
     cost = RS.cost_rows(repo, "test-2000")
-    assert len(cost) == 1 and cost[0]["dollars"] == "0" and cost[0]["tokens"] == "0" and "no model" in cost[0]["by"]
-    # again: everything is on disk, so nothing runs and nothing changes
+    assert len(cost) == 2 and all(c["dollars"] == "0" and c["tokens"] == "0" and "no model" in c["by"] for c in cost)
+    # again: everything is on disk, so nothing is listed and nothing changes
     before = (d / "puzzle.json").read_text(encoding="utf-8")
-    s2 = drive(repo, cache, tmp_path, fake)
-    assert len(fake.calls) == 3 and s2["model_tasks"] == {} and s2["exceptions"] == []
+    s2 = drive(repo, cache, tmp_path, agents)
+    assert len(agents.calls) == 3 and s2[-1]["model_tasks"] == {} and s2[-1]["exceptions"] == [] and len(s2) == 1
     assert (d / "puzzle.json").read_text(encoding="utf-8") == before
-    assert len(RS.cost_rows(repo, "test-2000")) == 1   # a drive that ran nothing adds no row
+    assert len(RS.cost_rows(repo, "test-2000")) == 2   # a drive that collected nothing adds no row
 
 
-def test_a_task_whose_collect_failed_is_collected_next_time_not_run_again(tmp_path, monkeypatch):
+def test_a_task_whose_collect_failed_is_collected_next_time_not_listed_again(tmp_path, monkeypatch):
     fake_trace(monkeypatch)
     repo, cache = repo_with_puzzle(tmp_path)
-    fake = FakeClaude()
+    agents = agents_for(tmp_path)
     from blitz.run import read as RD
     real = RD.collect
 
@@ -134,70 +159,69 @@ def test_a_task_whose_collect_failed_is_collected_next_time_not_run_again(tmp_pa
         raise RuntimeError("disk full")
 
     monkeypatch.setattr(RD, "collect", broken)
-    s = drive(repo, cache, tmp_path, fake, stages=("read",))
-    assert len(fake.calls) == 2 and len(s["exceptions"]) == 2 and "collect refused" in s["exceptions"][0]
+    ss = drive(repo, cache, tmp_path, agents, stages=("read",))
+    assert len(agents.calls) == 2 and len(ss[-1]["exceptions"]) == 2 and "collect refused" in ss[-1]["exceptions"][0]
     monkeypatch.setattr(RD, "collect", real)
-    s = drive(repo, cache, tmp_path, fake, stages=("read",))
-    assert len(fake.calls) == 2 and s["exceptions"] == []
-    assert s["model_tasks"]["read"]["tasks"] == 2 and s["model_tasks"]["read"]["run"] == 0   # counted in the first drive
+    ss = drive(repo, cache, tmp_path, agents, stages=("read",))
+    assert len(agents.calls) == 2 and ss[-1]["exceptions"] == [] and ss[-1]["ready"] == []
     assert F.readings(repo / "puzzles" / "p1") == [1, 2] and F.load(repo / "puzzles" / "p1", "puzzle.json")["state"] == "read"
-    assert F.load(repo / "puzzles" / "p1", "readings/1.json")["dollars"] == 0.5
+    assert F.load(repo / "puzzles" / "p1", "readings/1.json")["dollars"] == DOLLARS
 
 
-def test_a_failed_attempt_is_tried_again_and_its_cost_counts(tmp_path):
-    task = tmp_path / "t"
-    task.mkdir()
-    (task / "READ.md").write_text("rules", encoding="utf-8")
-    fake = FakeClaude(fail_first=1)
-    slept = []
-    r = D.run_task(task, "read", f"Your task folder is {task}. x", fake, retries=2, backoff=60, sleep=slept.append)
-    assert r.ok and r.attempts == 2 and slept == [60]
-    assert round(r.dollars, 2) == 0.6 and r.usage["cache_read"] == 2000
-    assert "529" in json.loads((task / D.RUN_FILE).read_text(encoding="utf-8"))["attempts"][0]["error"]
-    # on disk and done: not run again, the same cost reported
-    again = D.run_task(task, "read", "x", lambda *a: (_ for _ in ()).throw(AssertionError("ran again")))
-    assert again.reused and again.ok and round(again.dollars, 2) == 0.6
+def test_an_unfinished_task_is_listed_again_with_its_partial_answer_set_aside_and_both_attempts_count(tmp_path, monkeypatch):
+    fake_trace(monkeypatch)
+    repo, cache = repo_with_puzzle(tmp_path)
+    lazy = FakeAgents(tmp_path / "claude-projects", write=False)
+    s = drive(repo, cache, tmp_path, None, stages=("read",))[-1]
+    lazy(json.loads(Path(s["ready_file"]).read_text(encoding="utf-8"))["tasks"])   # the subagents wrote nothing
+    first = Path(s["ready"][0]["task"])
+    (first / "doubts.tsv").write_text("partial", encoding="utf-8")   # and one left a partial answer
+    s = drive(repo, cache, tmp_path, None, stages=("read",))[-1]
+    assert len(s["ready"]) == 2 and first.name in {Path(t["task"]).name for t in s["ready"]}
+    assert (first / "attempts" / "0" / "doubts.tsv").read_text(encoding="utf-8") == "partial" and not (first / "doubts.tsv").exists()
+    agents = FakeAgents(tmp_path / "claude-projects")
+    agents.calls = list(lazy.calls)   # transcript names go on from the lazy ones
+    agents(json.loads(Path(s["ready_file"]).read_text(encoding="utf-8"))["tasks"])
+    s = drive(repo, cache, tmp_path, None, stages=("read",))[-1]
+    r1 = F.load(repo / "puzzles" / "p1", "readings/1.json")
+    assert r1["tokens"] == 2 * 1746 and r1["dollars"] == round(2 * DOLLARS, 4)   # both subagents' use counts
 
 
-def test_a_task_that_never_writes_its_output_fails_after_its_retries(tmp_path):
-    task = tmp_path / "t"
-    task.mkdir()
-    calls = []
-    r = D.run_task(task, "adjudicate", "x", lambda t, p, to: calls.append(1) or report(), retries=2, sleep=lambda s: None)
-    assert not r.ok and r.attempts == 3 and len(calls) == 3 and "answers.tsv" in r.error
-    assert round(r.dollars, 2) == 1.5   # the failed attempts cost money too, and say so
+def test_a_task_with_no_transcript_is_collected_unmeasured_and_said(tmp_path, monkeypatch):
+    fake_trace(monkeypatch)
+    repo, cache = repo_with_puzzle(tmp_path)
+    agents = FakeAgents(tmp_path / "elsewhere")   # transcripts the drive does not look in
+    ss = drive(repo, cache, tmp_path, agents, stages=("read",))
+    assert len(ss[-1]["exceptions"]) == 2 and "its cost is not recorded" in ss[-1]["exceptions"][0]
+    r1 = F.load(repo / "puzzles" / "p1", "readings/1.json")
+    assert r1["tokens"] is None and "dollars" not in r1 and ss[-1]["unmeasured"] == 2
 
 
-def test_usage_of_sums_every_model_and_falls_back_to_usage():
-    rep = report(cr=10, cw=1, out=2, inp=3)
-    rep["modelUsage"]["claude-haiku-5-5"] = {"inputTokens": 100, "outputTokens": 1}
-    assert D.usage_of(rep) == {"input": 103, "output": 3, "cache_read": 10, "cache_write": 1}
-    assert D.usage_of({"usage": {"input_tokens": 1, "output_tokens": 2, "cache_read_input_tokens": 3,
-                                 "cache_creation_input_tokens": 4}}) == {"input": 1, "output": 2, "cache_read": 3, "cache_write": 4}
+def test_measure_counts_each_model_call_once_and_prices_hour_long_cache_writes(tmp_path):
+    f = tmp_path / "p" / "s" / "subagents" / "agent-1.jsonl"
+    u = {**CALL2, "cache_creation_input_tokens": 1000, "cache_creation": {"ephemeral_1h_input_tokens": 400}}
+    transcript(f, "Your task folder is X.", calls=(("a", CALL1), ("a", CALL1), ("b", u)))
+    r = D.measure([f])
+    assert r.usage == {"input": 6, "output": 40, "cache_read": 1500, "cache_write": 1200} and r.seconds == 18.0
+    assert round(r.dollars, 6) == round((6 * 4 + 40 * 20 + 1500 * 0.2 + 800 * 5 + 400 * 8) / 1e6, 6)
 
 
-def test_the_headless_run_is_blind_and_on_the_subscription(monkeypatch):
-    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-test")
-    monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", "x")
-    env = D.clean_env()
-    monkeypatch.setenv("CLAUDE_CODE_MESSAGING_TOKEN", "x")
-    monkeypatch.setenv("CLAUDE_PID", "1")
-    monkeypatch.setenv("CLAUDE_CODE_GIT_BASH_PATH", r"C:\Git\bin\bash.exe")
-    env = D.clean_env()
-    assert not {"ANTHROPIC_API_KEY", "CLAUDE_CODE_SESSION_ID", "CLAUDE_CODE_MESSAGING_TOKEN", "CLAUDE_PID"} & set(env)
-    assert env["CLAUDE_CODE_GIT_BASH_PATH"].endswith("bash.exe")   # a machine setting claude needs passes through
-    cmd = D.claude_command("go", exe="claude")
-    assert cmd[cmd.index("--setting-sources") + 1] == "" and "--strict-mcp-config" in cmd
-    assert cmd[cmd.index("--model") + 1] == "claude-opus-5-5" and cmd[cmd.index("--effort") + 1] == "medium"
-    assert cmd[cmd.index("--tools") + 1] == "Read,Write,Edit,Bash,Glob,Grep"
+def test_find_transcripts_matches_its_own_task_folder_only_and_only_since_it_was_listed(tmp_path):
+    root = tmp_path / "projects"
+    task = tmp_path / "runs" / "read" / "b" / "ab12"
+    transcript(root / "p" / "s" / "subagents" / "agent-1.jsonl", f"Your task folder is {task}. Read READ.md")
+    transcript(root / "p" / "s" / "subagents" / "agent-2.jsonl", f"Your task folder is {task}0. Read READ.md")
+    transcript(root / "p" / "s2" / "subagents" / "agent-3.jsonl", f"Your task folder is {task.as_posix()}. Read")
+    assert [f.name for f in D.find_transcripts(task, root, 0)] == ["agent-1.jsonl", "agent-3.jsonl"]
+    assert D.find_transcripts(task, root, time.time() + 60) == []
 
 
 def test_batch_stage_adds_the_issues_in_scope_puzzles_once(tmp_path):
     repo, cache = repo_with_puzzle(tmp_path)
     F.save(repo / "issues" / "2000-01-01", "count.json", {"puzzles": [{"pid": "p1", "in_scope": True},
                                                                        {"pid": "p2", "in_scope": False}]})
-    drive(repo, cache, tmp_path, FakeClaude(), stages=("batch",))
-    drive(repo, cache, tmp_path, FakeClaude(), stages=("batch",))
+    drive(repo, cache, tmp_path, stages=("batch",))
+    drive(repo, cache, tmp_path, stages=("batch",))
     assert RS.batches(repo)["test-2000"] == ["p1"]
 
 
@@ -207,13 +231,12 @@ def test_map_stage_skips_an_issue_mapped_from_its_current_pages(tmp_path):
     F.save(idir, "pages.json", {"pages": []})
     F.save(idir, "map.json", {"inputs": {"pages.json": F.text_sha(idir / "pages.json")}})
     F.save(idir, "count.json", {"puzzles": []})
-    fake = FakeClaude()
-    s = drive(repo, cache, tmp_path, fake, stages=("map",))
-    assert fake.calls == [] and s["exceptions"] == []
-    # pages.json changed and no task made from it: an exception, not a launch
+    s = drive(repo, cache, tmp_path, stages=("map",))[-1]
+    assert s["ready"] == [] and s["exceptions"] == []
+    # pages.json changed and no task made from it: an exception, not a listing
     F.save(idir, "pages.json", {"pages": [], "changed": 1})
-    s = drive(repo, cache, tmp_path, fake, stages=("map",))
-    assert fake.calls == [] and "not made from the current pages.json" in s["exceptions"][0]
+    s = drive(repo, cache, tmp_path, stages=("map",))[-1]
+    assert s["ready"] == [] and "not made from the current pages.json" in s["exceptions"][0]
 
 
 def test_a_leaf_whose_fetch_failed_is_scanned_again(tmp_path):
@@ -231,7 +254,7 @@ def test_a_leaf_whose_fetch_failed_is_scanned_again(tmp_path):
         return 0
 
     o = D.Options(repo=repo, issues=["2000-01-01"], batch="test-2000", run_root=tmp_path / "runs", stages=("harvest",), cache=cache)
-    s = D.Drive(o, runner=FakeClaude(), blitz=blitz, sleep=lambda s: None).run()
+    s = D.Drive(o, blitz=blitz, sleep=lambda s: None).run()
     scans = [a for a in seen if a[:2] == ["harvest", "scan"]]
     assert len(scans) == 2 and "--force" in scans[1] and s["exceptions"] == []
     assert [a[1] for a in seen[2:]] == ["pages", "map-task"]
@@ -241,7 +264,7 @@ def test_a_leaf_whose_fetch_failed_is_scanned_again(tmp_path):
             F.save(pages, "scanA.json", {"failed": [{"leaf": 53, "error": "timed out"}]})
         return 0
 
-    s = D.Drive(o, runner=FakeClaude(), blitz=still_failing, sleep=lambda s: None).run()
+    s = D.Drive(o, blitz=still_failing, sleep=lambda s: None).run()
     assert s["exceptions"] == ["scan 2000-01-01: leaves [53] could not be fetched; the issue goes on without them"]
 
 
@@ -250,7 +273,7 @@ def test_a_refused_ship_is_an_exception(tmp_path):
     p = F.load(repo / "puzzles" / "p1", "puzzle.json")
     F.save(repo / "puzzles" / "p1", "puzzle.json", {**p, "state": "settled"})
     o = D.Options(repo=repo, issues=["2000-01-01"], batch="test-2000", run_root=tmp_path / "runs", stages=("ship",), cache=cache)
-    drv = D.Drive(o, runner=FakeClaude(), sleep=lambda s: None)
+    drv = D.Drive(o, sleep=lambda s: None)
 
     def blitz(args):
         drv.out = ["p1: not shipped: games2000-01-01b shipped from another folder (p0)", "1 refused, 0 shipped"]
@@ -260,44 +283,6 @@ def test_a_refused_ship_is_an_exception(tmp_path):
     s = drv.run()
     assert s["exceptions"] == ["ship p1: not shipped: games2000-01-01b shipped from another folder (p0)"]
     assert RS.cost_rows(repo, "test-2000") == []   # nothing ran, nothing shipped: no cost row
-
-
-def test_a_timed_out_attempt_is_unmeasured_and_the_cost_says_it_is_a_floor(tmp_path):
-    task = tmp_path / "t"
-    task.mkdir()
-    reps = [{"is_error": True, "result": "timed out after 1800s", "duration_ms": 1800000, "unmeasured": "timed out"}]
-
-    def runner(t, p, to):
-        if reps:
-            return reps.pop()
-        (t / "answers.tsv").write_text("id\tchoice\n", encoding="utf-8")
-        return report()
-
-    r = D.run_task(task, "adjudicate", "x", runner, retries=1, sleep=lambda s: None)
-    assert r.ok and r.attempts == 2 and r.unmeasured == 1 and round(r.dollars, 2) == 0.5
-    first = json.loads((task / D.RUN_FILE).read_text(encoding="utf-8"))["attempts"][0]
-    assert first["usage"] is None and first["unmeasured"] == "timed out"
-    c = r.cost()
-    assert c["unmeasured_attempts"] == 1 and "a floor" in c["dollars_from"]
-
-
-def test_a_failed_attempts_outputs_are_set_aside_and_never_pass_for_the_next(tmp_path):
-    task = tmp_path / "t"
-    task.mkdir()
-    calls = []
-
-    def runner(t, p, to):
-        calls.append(sorted(x.name for x in t.iterdir() if x.is_file()))
-        if len(calls) == 1:   # writes a partial out.xd, then times out
-            (t / "out.xd").write_text("partial", encoding="utf-8")
-            (t / "doubts.tsv").write_text("x", encoding="utf-8")
-            return {"is_error": True, "result": "timed out", "unmeasured": "timed out"}
-        return report()      # says done, but this attempt wrote nothing
-
-    r = D.run_task(task, "read", "x", runner, retries=1, sleep=lambda s: None)
-    assert not r.ok and "out.xd" in r.error
-    assert "out.xd" not in calls[1] and "doubts.tsv" not in calls[1]   # the second attempt began without them
-    assert (task / "attempts" / "1" / "out.xd").read_text(encoding="utf-8") == "partial"
 
 
 def test_measured_line_marks_a_floor():
@@ -314,7 +299,7 @@ def test_harvest_and_pair_leave_an_issue_with_shipped_puzzles(tmp_path):
     F.save(repo / "puzzles" / "p1", "puzzle.json", {**p, "state": "shipped"})
     seen = []
     o = D.Options(repo=repo, issues=["2000-01-01"], batch="test-2000", run_root=tmp_path / "runs", stages=("harvest", "pair"), cache=cache)
-    D.Drive(o, runner=FakeClaude(), blitz=lambda a: seen.append(a) or 0, sleep=lambda s: None).run()
+    D.Drive(o, blitz=lambda a: seen.append(a) or 0, sleep=lambda s: None).run()
     assert seen == []   # named to harvest pages or pair, a shipped issue would be rewritten (blitz#162's guard bypassed)
 
 
@@ -324,16 +309,16 @@ def test_a_waiting_copy_of_a_shipped_puzzle_is_an_exception(tmp_path):
     F.save(repo / "puzzles" / "p1", "puzzle.json", {**p, "state": "shipped", "title_printed": "His and Hers"})
     (repo / "puzzles" / "p2").mkdir()
     F.save(repo / "puzzles" / "p2", "puzzle.json", {**p, "id": "p2", "state": "waiting", "title_printed": "His  and hers"})
-    s = drive(repo, cache, tmp_path, FakeClaude(), stages=())
+    s = drive(repo, cache, tmp_path, stages=())[-1]
     assert len(s["exceptions"]) == 1 and s["exceptions"][0].startswith("copy? p2 waits") and "p1" in s["exceptions"][0]
 
 
 def test_an_issue_with_no_scans_stops_the_drive_before_any_model_runs(tmp_path):
     repo, cache = repo_with_puzzle(tmp_path)
-    seen, fake = [], FakeClaude()
+    seen = []
     o = D.Options(repo=repo, issues=["2000-01-01"], batch="test-2000", run_root=tmp_path / "runs", stages=("harvest", "map"), cache=cache)
-    s = D.Drive(o, runner=fake, blitz=lambda a: seen.append(a) or 0, sleep=lambda s: None).run()
-    assert seen == [] and fake.calls == [] and s["stages"] == []
+    s = D.Drive(o, blitz=lambda a: seen.append(a) or 0, sleep=lambda s: None).run()
+    assert seen == [] and s["ready"] == [] and s["stages"] == []
     assert "no scans in sources.tsv for 2000-01-01" in s["exceptions"][0]
 
 
@@ -346,13 +331,13 @@ def test_a_map_shown_other_pages_than_a_task_shows_now_is_mapped_again(tmp_path)
     F.save(idir, "count.json", {"puzzles": []})
     task = tmp_path / "runs" / "harvest" / "test" / "map" / "2000-01-01"
     F.save(task, "task.json", {"pages_json": sha, "shown": {"s0-L047": {}, "s0-L048": {}}})
-    calls = []
-    runner = lambda t, p, to: calls.append(t) or report(error="stopped here")
-    drive(repo, cache, tmp_path, runner, stages=("map",))
-    assert calls == []   # shown the same pages: it stands
+    s = drive(repo, cache, tmp_path, stages=("map",))[-1]
+    assert s["ready"] == []   # shown the same pages: it stands
     F.save(task, "task.json", {"pages_json": sha, "shown": {"s0-L046": {}, "s0-L047": {}, "s0-L048": {}}})
-    s = drive(repo, cache, tmp_path, runner, stages=("map",))
-    assert calls and "map 2000-01-01: the task failed" in s["exceptions"][0]
+    s = drive(repo, cache, tmp_path, stages=("map",))[-1]
+    assert [(t["kind"], t["id"]) for t in s["ready"]] == [("map", "2000-01-01")]
+    listed = json.loads(Path(s["ready_file"]).read_text(encoding="utf-8"))["tasks"][0]
+    assert f"Your task folder is {task}." in listed["prompt"] and (task / D.TASK_FILE).exists()
 
 
 def test_readings_made_from_other_pages_are_read_again_in_their_place(tmp_path, monkeypatch):
@@ -360,27 +345,27 @@ def test_readings_made_from_other_pages_are_read_again_in_their_place(tmp_path, 
     new readings take the old ones' places, and it is decided on them."""
     fake_trace(monkeypatch)
     repo, cache = repo_with_puzzle(tmp_path)
-    fake = FakeClaude()
-    drive(repo, cache, tmp_path, fake)
+    agents = agents_for(tmp_path)
+    drive(repo, cache, tmp_path, agents)
     d = repo / "puzzles" / "p1"
     Image.new("RGB", (300, 300), "white").save(cache / "s" / "leaf0002.jpg")
     p = F.load(d, "puzzle.json")
     p["pages"].append({"source": "ia:s", "scan": "s", "leaf": 2, "role": "clues", "area": None, "how": "test"})
     p["state"] = "located"
     F.save(d, "puzzle.json", p)
-    s = drive(repo, cache, tmp_path, fake, stages=("read", "settle"))
-    assert s["model_tasks"]["read"]["run"] == 2 and s["exceptions"] == []
+    ss = drive(repo, cache, tmp_path, agents, stages=("read", "settle"))
+    assert ss[-1]["model_tasks"]["read"]["run"] == 2 and ss[-1]["exceptions"] == []
     assert [F.load(d, f"readings/{n}.json").get("supersedes") for n in (3, 4)] == [1, 2]
     assert F.voting(d) == [3, 4] and "leaf0002" in F.load(d, "readings/3.json")["pages"]
     assert F.load(d, "puzzle.json")["state"] == "settled"
-    s = drive(repo, cache, tmp_path, fake, stages=("read", "settle"))
-    assert s["model_tasks"] == {}   # read again once
+    ss = drive(repo, cache, tmp_path, agents, stages=("read", "settle"))
+    assert len(ss) == 1 and ss[0]["model_tasks"] == {}   # read again once
     # located again from the same pages: no reading, decided again on the two that vote
     p = F.load(d, "puzzle.json")
     p["state"] = "located"
     F.save(d, "puzzle.json", p)
-    s = drive(repo, cache, tmp_path, fake, stages=("read", "settle"))
-    assert s["model_tasks"] == {} and F.load(d, "puzzle.json")["state"] == "settled" and F.voting(d) == [3, 4]
+    ss = drive(repo, cache, tmp_path, agents, stages=("read", "settle"))
+    assert ss[-1]["model_tasks"] == {} and ss[-1]["ready"] == [] and F.load(d, "puzzle.json")["state"] == "settled" and F.voting(d) == [3, 4]
 
 
 def test_an_issue_counted_again_is_paired_again_even_with_shipped_puzzles(tmp_path):
@@ -393,10 +378,54 @@ def test_an_issue_counted_again_is_paired_again_even_with_shipped_puzzles(tmp_pa
     F.save(repo / "issues" / "2000-01-01", "pairing.json", {"puzzles": []})
     seen = []
     o = D.Options(repo=repo, issues=["2000-01-01"], batch="test-2000", run_root=tmp_path / "runs", stages=("pair",), cache=cache)
-    dr = D.Drive(o, runner=FakeClaude(), blitz=lambda a: seen.append(a) or 0, sleep=lambda s: None)
+    dr = D.Drive(o, blitz=lambda a: seen.append(a) or 0, sleep=lambda s: None)
     dr.run()
     assert seen == []   # shipped, paired, not counted again: left as it is
-    dr = D.Drive(o, runner=FakeClaude(), blitz=lambda a: seen.append(a) or 0, sleep=lambda s: None)
+    dr = D.Drive(o, blitz=lambda a: seen.append(a) or 0, sleep=lambda s: None)
     dr.counted.add("2000-01-01")
     dr.pair()
     assert seen and seen[0][:2] == ["harvest", "pair"] and seen[0][seen[0].index("--issues") + 1] == "2000-01-01"
+
+
+def test_a_model_with_no_price_is_unmeasured_and_synthetic_lines_are_skipped(tmp_path):
+    f = tmp_path / "p" / "s" / "subagents" / "agent-1.jsonl"
+    transcript(f, "Your task folder is X.", calls=(("a", CALL1),))
+    lines = f.read_text(encoding="utf-8").splitlines()
+    extra = [{"type": "assistant", "timestamp": "2026-12-11T10:00:30Z",
+              "message": {"id": "b", "model": "claude-fable-5-2", "usage": CALL2}},
+             {"type": "assistant", "timestamp": "2026-12-11T10:00:31Z",
+              "message": {"id": "c", "model": "<synthetic>", "usage": {"input_tokens": 999, "output_tokens": 0}}}]
+    f.write_text("\n".join(lines + [json.dumps(x) for x in extra]) + "\n", encoding="utf-8")
+    r = D.measure([f])
+    assert r.measured and r.models == ["claude-opus-5-5", "claude-fable-5-2"] and r.usage["input"] == 6   # no 999
+    assert round(r.dollars, 6) == round((5 * 4 + 30 * 20 + 1000 * 0.2 + 200 * 5 + 1 * 8 + 10 * 40 + 500 * 0.2) / 1e6, 6)
+    lines = f.read_text(encoding="utf-8").splitlines()
+    f.write_text("\n".join(lines + [json.dumps({"type": "assistant", "message": {"id": "d", "model": "claude-haiku-9",
+                                                                                  "usage": CALL2}})]) + "\n", encoding="utf-8")
+    r = D.measure([f])
+    assert not r.measured and r.unpriced == ["claude-haiku-9"] and r.tokens is not None
+    c = r.cost()
+    assert "dollars" not in c and "not priced" in c["dollars_from"] and "claude-haiku-9" in c["models"]
+
+
+def test_an_adjudication_prepared_again_never_collects_the_old_answers(tmp_path, monkeypatch):
+    fake_trace(monkeypatch)
+    repo, cache = repo_with_puzzle(tmp_path)
+    agents = agents_for(tmp_path)
+    drive(repo, cache, tmp_path, agents)
+    d = repo / "puzzles" / "p1"
+    task = tmp_path / "runs" / "adjudicate" / "test-2000" / "p1"
+    assert (task / "answers.tsv").exists()
+    # the puzzle is adjudicated again (its value open again): the old answers are set aside, the task is listed anew
+    c = F.load(d, "compare.json")
+    c.pop("adjudication")
+    for x in c["differ"]:
+        x.pop("settled", None)
+        x.pop("route", None)
+    F.save(d, "compare.json", c)
+    p = F.load(d, "puzzle.json")
+    p["state"] = "waiting"
+    F.save(d, "puzzle.json", p)
+    s = drive(repo, cache, tmp_path, None, stages=("adjudicate",))[-1]
+    assert [t["kind"] for t in s["ready"]] == ["adjudicate"] and not (task / "answers.tsv").exists()
+    assert len(list((task / "previous").glob("*/answers.tsv"))) == 1 and len(agents.calls) == 3

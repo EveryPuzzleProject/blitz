@@ -74,6 +74,15 @@ def prepare(puzzle: Path, task: Path, cache: Path) -> dict:
         raise FileNotFoundError("compare.json: run compare first")
     a, b = (str(n) for n in cmp_["readings"])
     rows, sent, person = [], 0, 0
+    # a task folder prepared again (the puzzle adjudicated again) never inherits the last adjudicator's answers or its
+    # listing: they go to previous/<when>/, so the old answers.tsv is not collected for the new task.tsv, nor the old
+    # subagent's transcript counted again (as harvest map.task does)
+    old = [n for n in ("answers.tsv", ".drive-task.json", "task.tsv", ".task.json") if (task / n).exists()]
+    if old:
+        prev = task / "previous" / F.now().replace(":", "")
+        prev.mkdir(parents=True, exist_ok=True)
+        for n in old:
+            (task / n).replace(prev / n)
     task.mkdir(parents=True, exist_ok=True)
     (task / "crops").mkdir(exist_ok=True)
     (task / "work").mkdir(exist_ok=True)

@@ -1,22 +1,26 @@
 """`blitz drive <repo> --issues ... --batch <name>`: one command runs a year (or an issue range) through the run.
 
-A script drives the stages, not a chat session (blitz design/run-driver.md). It launches every model task (map agents,
-the two blind readers per puzzle, adjudicators) as its own headless `claude -p` run on the subscription, with the same
-prompts the run sessions gave their agents and bounded concurrency. It waits on those processes itself, so nothing
-hangs on a chat notification. Everything else (collect, count, pair, compare, trace, checks, decide, ship, results)
-runs as code, by the same functions the run's own commands call.
+A script drives the deterministic stages (blitz design/run-driver.md); it never launches a model itself. At each model
+stage (map, read, adjudicate) it writes the tasks that are ready, lists them (runs/drive/<batch>-ready.json, and a short
+list on stdout), and stops. The session running it starts each listed task as an Agent subagent, at most 4 at a time,
+with the prompt the list gives, and runs `blitz drive` again: the drive picks up the outputs from disk, collects them
+and goes on to the next stage. (Headless `claude -p` runs are not used: they bill pay-as-you-go credits, not the
+plan; the owner ruled them out, 2026-12-11.) Everything else (collect, count, pair, compare, trace, checks, decide,
+ship, results) runs as code, by the same functions the run's own commands call.
 
 It resumes from what is on disk. A stage runs only where its output is missing or its inputs changed: an issue whose
 map.json was made from the current pages.json is not mapped again, a puzzle with two voting readings is not read
-again, a decided puzzle is not decided again. A task whose run is on disk and succeeded is collected, not run again.
+again, a decided puzzle is not decided again. A task whose outputs are on disk is collected, not listed again.
 
-Every model task's usage (tokens by kind) and dollars, as `claude -p` reports them, go into the record the task's
-collect step writes (map.json, readings/<n>.json, compare.json's adjudication), beside tokens and seconds. The driver
-itself uses no model: its row in batches/<name>.cost.tsv says so.
+Each model task's usage is measured from its subagent's own transcript (`<claude config>/projects/*/*/subagents/
+agent-*.jsonl`, the one whose prompt names the task folder): tokens by kind summed over every model call it made,
+priced at list prices. It goes into the record the task's collect step writes (map.json, readings/<n>.json,
+compare.json's adjudication). The Agent tool's own usage notice is not used: it gives the agent's last context size,
+not its whole use. The driver itself uses no model: its row in batches/<name>.cost.tsv says so.
 
 Stages, in order (`--stages` picks some; the default is all but ship):
     harvest   blitz harvest scan, pages and map-task for the issues
-    map       a map agent per issue that has no map.json from its current pages.json; map-collect; count
+    map       a map task per issue that has no map.json from its current pages.json; map-collect; count
     pair      pair, when an issue was counted in this drive or has no pairing.json
     batch     every in-scope puzzle of the issues into batches/<batch>.tsv
     read      two blind readers per located puzzle; collect
@@ -30,24 +34,22 @@ from __future__ import annotations
 import json
 import os
 import secrets
-import shutil
 import subprocess
 import sys
 import threading
 import time
-from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass, field
+from datetime import datetime
 from pathlib import Path
 from typing import Callable
 
 from . import folder as F
 
 MODEL = "claude-opus-5-5"
-EFFORT = "medium"        # the effort the run sessions' agents ran at (the owner's effortLevel setting, 2026-12-10)
-TOOLS = ("Read", "Write", "Edit", "Bash", "Glob", "Grep")   # the readers used Read and Bash (and Write); nothing else
 STAGES = ("harvest", "map", "pair", "batch", "read", "settle", "adjudicate", "ship", "results")
 DEFAULT_STAGES = tuple(s for s in STAGES if s != "ship")
-RUN_FILE = ".claude-run.json"
+TASK_FILE = ".drive-task.json"   # in a task folder: when the drive listed it, its kind and its prompt
+AT_ONCE = 4                       # subagents the session runs at a time (the owner's limit, 2026-12-11)
 
 # The prompts the GAMES 1985 run session gave its agents (Agent tool, general-purpose, Opus 5.5), word for word, with
 # the task folder filled in. The readers' and adjudicators' rules are in their task folders (READ.md, ADJUDICATE.md).
@@ -63,153 +65,130 @@ PROMPTS = {
                    "only from the files in that folder. When you have written answers.tsv, reply with one line: done, and "
                    "how many calls you answered."),
 }
-OUTPUTS = {"map": ("map.json",), "read": ("out.xd",), "adjudicate": ("answers.tsv",)}   # a success must have written these
-# everything a task writes as its answer: set aside into attempts/<n>/ before each new attempt, so a success means this
-# attempt wrote them (a timed-out attempt's partial out.xd never passes for the next one's)
+OUTPUTS = {"map": ("map.json",), "read": ("out.xd",), "adjudicate": ("answers.tsv",)}   # a finished task has written these
+# everything a task writes as its answer: what an unfinished attempt left is set aside into attempts/<n>/ before the task
+# is listed again, so a partial out.xd never passes for the next agent's
 WRITES = {"map": ("map.json", "done.txt"), "read": ("out.xd", "doubts.tsv", "notes.md"), "adjudicate": ("answers.tsv",)}
 PUBLICATION_NAMES = {"games": "GAMES magazine"}
+# list prices, $ per million tokens (cache writes: 5-minute and 1-hour). A model not here is not priced: its task is
+# recorded unmeasured (tokens, no dollars), with an exception, so the results page marks a floor
+PRICES = {"claude-opus-5-5": {"input": 4.0, "output": 20.0, "cache_read": 0.2, "cache_write_5m": 5.0, "cache_write_1h": 8.0},
+          "claude-fable-5-2": {"input": 8.0, "output": 40.0, "cache_read": 0.2, "cache_write_5m": 10.0, "cache_write_1h": 16.0},
+          "claude-sonnet-5-5": {"input": 2.0, "output": 10.0, "cache_read": 0.1, "cache_write_5m": 2.5, "cache_write_1h": 4.0}}
 
 
-# ---- one model task ------------------------------------------------------------------------------------------------
+# ---- one model task: measured from its subagent's transcript -------------------------------------------------------
 
 
 @dataclass
 class Result:
-    """What a model task's run (or runs: a retry adds one) used and said."""
+    """What a model task's subagent (or subagents: a task listed again after an unfinished one) used."""
     ok: bool
-    usage: dict = field(default_factory=dict)   # input, output, cache_read, cache_write: summed over every attempt
+    usage: dict = field(default_factory=dict)   # input, output, cache_read, cache_write: summed over its model calls
     dollars: float = 0.0
     seconds: float = 0.0
-    attempts: int = 0
+    model: str = MODEL
+    transcripts: list[str] = field(default_factory=list)
+    models: list[str] = field(default_factory=list)     # every model its calls used
+    unpriced: list[str] = field(default_factory=list)   # those not in PRICES: no dollars, so not measured
     error: str = ""
-    reused: bool = False
-    unmeasured: int = 0   # attempts that timed out or crashed with no report: their spend is not in usage or dollars
 
     @property
-    def tokens(self) -> int:
-        return sum(int(v) for v in self.usage.values())
+    def measured(self) -> bool:
+        return bool(self.transcripts) and not self.unpriced
+
+    @property
+    def tokens(self) -> int | None:
+        return sum(int(v) for v in self.usage.values()) if self.transcripts else None
 
     def cost(self) -> dict:
-        """The record's cost fields: usage by kind and dollars, from claude -p's own report."""
-        return {"usage": dict(self.usage), "dollars": round(self.dollars, 4),
-                "dollars_from": "claude -p total_cost_usd (list prices), summed over "
-                                + (f"{self.attempts} attempts" if self.attempts > 1 else "its run")
-                                + (f"; {self.unmeasured} of them timed out or crashed with no report, so this is a floor"
-                                   if self.unmeasured else ""),
-                **({"unmeasured_attempts": self.unmeasured} if self.unmeasured else {})}
+        """The record's cost fields: usage by kind and dollars from the transcripts; nothing when none was found, and no
+        dollars when a model it used has no price here."""
+        if not self.transcripts:
+            return {}
+        src = f"the subagent transcript{'s' if len(self.transcripts) > 1 else ''} ({', '.join(self.transcripts)})"
+        if self.unpriced:
+            return {"usage": dict(self.usage), "models": list(self.models),
+                    "dollars_from": f"not priced: {', '.join(self.unpriced)} has no list price in blitz drive; usage from {src}"}
+        return {"usage": dict(self.usage), "dollars": round(self.dollars, 4), "models": list(self.models),
+                "dollars_from": f"{src}: every model call's usage, at list prices"}
 
 
-USAGE_KEYS = {"inputTokens": "input", "outputTokens": "output", "cacheReadInputTokens": "cache_read",
-              "cacheCreationInputTokens": "cache_write"}
+def transcripts_root() -> Path:
+    """Where Claude Code keeps session transcripts: <config dir>/projects (CLAUDE_CONFIG_DIR, else ~/.claude)."""
+    return Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude") / "projects"
 
 
-def usage_of(report: dict) -> dict:
-    """Tokens by kind from a `claude -p --output-format json` report, summed over every model it used."""
-    out = {v: 0 for v in USAGE_KEYS.values()}
-    for m in (report.get("modelUsage") or {}).values():
-        for k, v in USAGE_KEYS.items():
-            out[v] += int(m.get(k) or 0)
-    if not report.get("modelUsage"):
-        u = report.get("usage") or {}
-        out = {"input": int(u.get("input_tokens") or 0), "output": int(u.get("output_tokens") or 0),
-               "cache_read": int(u.get("cache_read_input_tokens") or 0),
-               "cache_write": int(u.get("cache_creation_input_tokens") or 0)}
-    return out
-
-
-# a Claude session sets many variables of its own (its session, its messaging socket and token, the owner's account and
-# email, the desktop app's switches): every CLAUDE* variable is dropped, so a driver started from a session passes none
-# on. Kept by name: machine settings claude itself needs, such as CLAUDE_CODE_GIT_BASH_PATH (on Windows, where Bash is)
-KEEP_VARS = ("CLAUDE_CODE_GIT_BASH_PATH", "CLAUDE_CONFIG_DIR")
-DROP_VARS = ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_BASE_URL", "ANTHROPIC_MODEL")   # off the subscription
-
-
-def clean_env() -> dict:
-    """The environment for a headless run: on the subscription (no API key, so claude logs in as the owner does), and
-    none of this session's own variables (a driver started from a Claude session would otherwise pass them on)."""
-    env = {k: v for k, v in os.environ.items()
-           if k in KEEP_VARS or not (k.startswith("CLAUDE") or k in DROP_VARS)}
-    env["CLAUDE_CODE_DISABLE_AUTO_MEMORY"] = "1"
-    return env
-
-
-def claude_command(prompt: str, model: str = MODEL, effort: str = EFFORT, exe: str | None = None) -> list[str]:
-    """A blind, minimal headless run: no settings, CLAUDE.md, memory or MCP servers of the owner's, only file tools."""
-    exe = exe or shutil.which("claude") or "claude"
-    return [exe, "-p", prompt, "--model", model, "--effort", effort, "--output-format", "json",
-            "--setting-sources", "", "--strict-mcp-config", "--no-session-persistence",
-            "--tools", ",".join(TOOLS), "--allowedTools", *TOOLS, "--permission-mode", "acceptEdits"]
-
-
-def claude_once(task: Path, prompt: str, timeout: float, model: str = MODEL, effort: str = EFFORT) -> dict:
-    """Run claude -p once in the task folder; its JSON report, or {is_error, result} when there is none."""
-    t0 = time.time()
+def _first_prompt(f: Path) -> str:
     try:
-        p = subprocess.run(claude_command(prompt, model, effort), cwd=task, env=clean_env(), capture_output=True,
-                           text=True, encoding="utf-8", errors="replace", timeout=timeout)
-    except subprocess.TimeoutExpired:
-        return {"is_error": True, "result": f"timed out after {timeout:.0f}s", "duration_ms": (time.time() - t0) * 1000,
-                "unmeasured": "timed out: claude -p gave no report, so this attempt's spend is unknown"}
-    try:
-        rep = json.loads(p.stdout.strip().splitlines()[-1]) if p.stdout.strip() else {}
-    except (json.JSONDecodeError, IndexError):
-        rep = {}
-    if not rep:
-        rep = {"is_error": True, "result": f"exit {p.returncode}: {(p.stderr or p.stdout)[-400:]}",
-               "unmeasured": f"exit {p.returncode} with no report, so this attempt's spend is unknown"}
-    rep.setdefault("duration_ms", (time.time() - t0) * 1000)
-    if p.returncode and not rep.get("is_error"):
-        rep["is_error"], rep["result"] = True, f"exit {p.returncode}: " + str(rep.get("result", ""))[:300]
-    return rep
+        with f.open(encoding="utf-8") as h:
+            for line in h:
+                d = json.loads(line)
+                if d.get("type") == "user":
+                    c = (d.get("message") or {}).get("content")
+                    return c if isinstance(c, str) else " ".join(b.get("text", "") for b in c or [] if isinstance(b, dict))
+    except (OSError, json.JSONDecodeError):
+        pass
+    return ""
 
 
-Runner = Callable[[Path, str, float], dict]   # (task folder, prompt, timeout) -> a claude -p JSON report
+def find_transcripts(task: Path, root: Path, since: float) -> list[Path]:
+    """The subagent transcripts, written since `since`, whose first prompt names this task folder."""
+    names = {f"Your task folder is {task}.", f"Your task folder is {Path(task).as_posix()}."}
+    out = []
+    for f in Path(root).glob("*/*/subagents/agent-*.jsonl"):
+        try:
+            if f.stat().st_mtime < since:
+                continue
+        except OSError:
+            continue
+        if any(n in _first_prompt(f) for n in names):
+            out.append(f)
+    return sorted(out)
 
 
-def run_task(task: Path, kind: str, prompt: str, runner: Runner, timeout: float = 1800, retries: int = 2,
-             backoff: float = 60, sleep=time.sleep) -> Result:
-    """A model task, resumed from its folder: a successful run on disk whose outputs are there is not run again. A
-    failed attempt (an error, a timeout, outputs missing) is tried again after a pause, up to `retries` times; every
-    attempt's usage and dollars count. The attempts are kept in the task folder's .claude-run.json."""
-    rec_path = task / RUN_FILE
-    rec = json.loads(rec_path.read_text(encoding="utf-8")) if rec_path.exists() else {"kind": kind, "attempts": []}
-    have = lambda: all((task / o).exists() for o in OUTPUTS[kind])
-
-    def result(ok: bool, error: str = "", reused: bool = False) -> Result:
-        r = Result(ok=ok, error=error, reused=reused, attempts=len(rec["attempts"]),
-                   unmeasured=sum(1 for a in rec["attempts"] if a.get("unmeasured")))
-        for a in rec["attempts"]:
-            for k, v in (a.get("usage") or {}).items():
-                r.usage[k] = r.usage.get(k, 0) + int(v)
-            r.dollars += float(a.get("dollars") or 0)
-            r.seconds += float(a.get("seconds") or 0)
-        return r
-
-    if rec["attempts"] and rec["attempts"][-1].get("ok") and have():
-        return result(True, reused=True)
-    for i in range(retries + 1):
-        if i:
-            sleep(backoff * i)
-        aside = [o for o in WRITES[kind] if (task / o).exists()]
-        if aside:   # what an earlier attempt (or a run before records were kept) left: kept, out of the way
-            keep = task / "attempts" / str(len(rec["attempts"]))
-            keep.mkdir(parents=True, exist_ok=True)
-            for o in aside:
-                os.replace(task / o, keep / o)
-        started = F.now()
-        rep = runner(task, prompt, timeout)
-        ok = not rep.get("is_error") and have()
-        unmeasured = rep.get("unmeasured")
-        rec["attempts"].append({"started": started, "ended": F.now(), "ok": ok,
-                                "usage": None if unmeasured else usage_of(rep), **({"unmeasured": unmeasured} if unmeasured else {}),
-                                "dollars": float(rep.get("total_cost_usd") or 0), "seconds": round(float(rep.get("duration_ms") or 0) / 1000, 1),
-                                "says": str(rep.get("result", ""))[:500], "session": rep.get("session_id"),
-                                **({} if ok else {"error": str(rep.get("result", ""))[:500] if rep.get("is_error") else
-                                                  f"no {', '.join(o for o in OUTPUTS[kind] if not (task / o).exists())} written"})})
-        rec_path.write_text(json.dumps(rec, indent=1), encoding="utf-8")
-        if ok:
-            return result(True)
-    return result(False, rec["attempts"][-1].get("error", "failed"))
+def measure(files: list[Path]) -> Result:
+    """Usage by kind, dollars and seconds from subagent transcripts: each model call once (a call's content blocks are
+    written as several lines with the same message id and usage)."""
+    r = Result(ok=True, usage={"input": 0, "output": 0, "cache_read": 0, "cache_write": 0})
+    for f in files:
+        calls, stamps = {}, []
+        for line in f.read_text(encoding="utf-8").splitlines():
+            try:
+                d = json.loads(line)
+            except json.JSONDecodeError:
+                continue
+            if d.get("timestamp"):
+                stamps.append(d["timestamp"])
+            m = d.get("message") or {}
+            if d.get("type") == "assistant" and m.get("usage"):
+                calls[m.get("id") or len(calls)] = (m.get("model") or MODEL, m["usage"])
+        for model, u in calls.values():
+            if model == "<synthetic>":   # a line Claude Code wrote itself, not a model call
+                continue
+            r.model = model
+            if model not in r.models:
+                r.models.append(model)
+            p = PRICES.get(model)
+            cw = int(u.get("cache_creation_input_tokens") or 0)
+            split = u.get("cache_creation") or {}
+            hour = int(split.get("ephemeral_1h_input_tokens") or 0)
+            got = {"input": int(u.get("input_tokens") or 0), "output": int(u.get("output_tokens") or 0),
+                   "cache_read": int(u.get("cache_read_input_tokens") or 0), "cache_write": cw}
+            for k, v in got.items():
+                r.usage[k] += v
+            if p is None:
+                if model not in r.unpriced:
+                    r.unpriced.append(model)
+                continue
+            r.dollars += (got["input"] * p["input"] + got["output"] * p["output"] + got["cache_read"] * p["cache_read"]
+                          + (cw - hour) * p["cache_write_5m"] + hour * p["cache_write_1h"]) / 1e6
+        if len(stamps) > 1:
+            t = sorted(datetime.fromisoformat(x.replace("Z", "+00:00")) for x in stamps)
+            r.seconds += (t[-1] - t[0]).total_seconds()
+        r.transcripts.append(f.name)
+    r.seconds = round(r.seconds, 1)
+    return r
 
 
 # ---- the drive -----------------------------------------------------------------------------------------------------
@@ -222,25 +201,22 @@ class Options:
     batch: str
     run_root: Path
     stages: tuple[str, ...] = DEFAULT_STAGES
-    workers: int = 20
     xword_ocr: str | None = None
     cache: Path = Path.home() / "Projects" / "xword-ocr" / ".cache" / "ia"
     device: str = "auto"
-    timeout: float = 1800
-    retries: int = 2
-    model: str = MODEL
-    effort: str = EFFORT
+    transcripts: Path | None = None   # where the subagents' transcripts are (default: transcripts_root())
     dry_run: bool = False
 
 
 class Drive:
-    """One drive over a publication repo. `runner` stands in for claude -p in tests."""
+    """One drive over a publication repo. It launches no model: ready model tasks are listed (self.ready) and the drive
+    stops after the stage that listed them."""
 
-    def __init__(self, o: Options, runner: Runner | None = None, blitz: Callable[[list[str]], int] | None = None,
-                 sleep=time.sleep):
+    def __init__(self, o: Options, blitz: Callable[[list[str]], int] | None = None, sleep=time.sleep):
+        o.run_root = Path(o.run_root).resolve()   # task folders are named in prompts and matched in transcripts: absolute
         self.o = o
         self.repo = Path(o.repo)
-        self.runner = runner or (lambda task, prompt, timeout: claude_once(task, prompt, timeout, o.model, o.effort))
+        self.transcripts = Path(o.transcripts) if o.transcripts else transcripts_root()
         self.blitz = blitz or self._blitz
         self.sleep = sleep
         from ..harvest import rules as R
@@ -253,7 +229,9 @@ class Drive:
         self.log_path = Path(o.run_root) / "drive" / f"{o.batch}.log"
         self.log_path.parent.mkdir(parents=True, exist_ok=True)
         self.lock = threading.Lock()
-        self.tasks: list[dict] = []        # every model task this drive saw: kind, id, ok, reused, usage, dollars, seconds
+        self.tasks: list[dict] = []        # every model task this drive collected: kind, id, usage, dollars, seconds
+        self.ready: list[dict] = []        # model tasks listed for the session's subagents: kind, id, task, prompt
+        self.ready_path = Path(o.run_root) / "drive" / f"{o.batch}-ready.json"
         self.exceptions: list[str] = []    # what needs a person or a session: a failed task, a refused collect, a stage error
         self.counted: set[str] = set()
         self.out: list[str] = []           # the last blitz command's output lines
@@ -284,37 +262,49 @@ class Drive:
         return p.wait()
 
     def _model_tasks(self, kind: str, jobs: list[tuple[str, Path]], then: Callable[[str, Path, Result], None]) -> None:
-        """Run model tasks `workers` at a time; `then` (collect) runs in this thread as each finishes."""
+        """A finished task (its outputs on disk) is measured from its subagent's transcript and collected (`then`); an
+        unfinished one is listed for the session (self.ready), what an earlier attempt left set aside first."""
         if not jobs:
             return
-        self.say(f"{kind}: {len(jobs)} task(s), {min(self.o.workers, len(jobs))} at a time")
-        if self.o.dry_run:
-            return
         names = {"publication": PUBLICATION_NAMES.get(self.pub, self.pub)}
-        with ThreadPoolExecutor(max_workers=self.o.workers) as pool:
-            futs = {pool.submit(run_task, task, kind, PROMPTS[kind].format(task=str(task), **names), self.runner,
-                                self.o.timeout, self.o.retries, sleep=self.sleep): (ident, task) for ident, task in jobs}
-            for fut in as_completed(futs):
-                ident, task = futs[fut]
-                try:
-                    r = fut.result()
-                except Exception as e:   # the runner itself broke: recorded, the drive goes on
-                    r = Result(ok=False, error=f"{type(e).__name__}: {e}")
-                self.tasks.append({"kind": kind, "id": ident, "task": str(task), "ok": r.ok, "reused": r.reused,
-                                   "attempts": r.attempts, "usage": r.usage, "tokens": r.tokens,
-                                   "dollars": round(r.dollars, 4), "seconds": r.seconds, "unmeasured": r.unmeasured})
-                self.say(f"{kind} {ident}: " + ("done" if r.ok else f"FAILED: {r.error}")
-                         + f" (${r.dollars:.2f}, {r.tokens:,} tokens, {r.seconds:.0f}s"
-                         + (", from an earlier run" if r.reused else "") + (f", {r.attempts} attempts" if r.attempts > 1 else "")
-                         + (f", {r.unmeasured} unmeasured" if r.unmeasured else "") + ")")
-                if not r.ok:
-                    self.exceptions.append(f"{kind} {ident}: the task failed ({r.error}); its folder: {task}")
-                    continue
+        for ident, task in jobs:
+            prompt = PROMPTS[kind].format(task=str(task), **names)
+            if all((task / o).exists() for o in OUTPUTS[kind]):
+                rec = json.loads((task / TASK_FILE).read_text(encoding="utf-8")) if (task / TASK_FILE).exists() else {}
+                found = find_transcripts(task, self.transcripts, float(rec.get("listed_ts") or 0))
+                r = measure(found) if found else Result(ok=True)
+                self.tasks.append({"kind": kind, "id": ident, "task": str(task), "usage": r.usage, "tokens": r.tokens or 0,
+                                   "dollars": round(r.dollars, 4) if r.measured else 0.0, "seconds": r.seconds,
+                                   "measured": r.measured})
+                self.say(f"{kind} {ident}: done" + (f" (${r.dollars:.2f}, {r.tokens:,} tokens, {r.seconds:.0f}s)" if r.measured
+                                                    else " (unmeasured)"))
+                if not found:
+                    self.exceptions.append(f"{kind} {ident}: no subagent transcript under {self.transcripts} names {task}: "
+                                           "its cost is not recorded")
+                elif r.unpriced:
+                    self.exceptions.append(f"{kind} {ident}: its subagent used {', '.join(r.unpriced)}, which has no list "
+                                           "price in blitz drive: its tokens are recorded, its dollars are not")
                 try:
                     then(ident, task, r)
                 except Exception as e:
                     self.exceptions.append(f"{kind} {ident}: collect refused: {type(e).__name__}: {e}")
                     self.say(f"{kind} {ident}: collect refused: {e}")
+                continue
+            self.ready.append({"kind": kind, "id": ident, "task": str(task), "prompt": prompt})
+            if self.o.dry_run:
+                continue
+            aside = [o for o in WRITES[kind] if (task / o).exists()]
+            if aside:   # an unfinished attempt's answer: kept, out of the way
+                keep = task / "attempts" / str(len(list((task / "attempts").glob("*"))) if (task / "attempts").exists() else 0)
+                keep.mkdir(parents=True, exist_ok=True)
+                for o in aside:
+                    os.replace(task / o, keep / o)
+            if not (task / TASK_FILE).exists():   # the first listing: transcripts from then on are this task's
+                (task / TASK_FILE).write_text(json.dumps({"kind": kind, "listed": F.now(), "listed_ts": time.time(),
+                                                          "prompt": prompt}, indent=1), encoding="utf-8")
+        n = sum(1 for t in self.ready if t["kind"] == kind)
+        if n:
+            self.say(f"{kind}: {n} task(s) ready for the session's subagents")
 
     def _issue_args(self) -> list[str]:
         return ["--issues", *self.o.issues]
@@ -429,8 +419,8 @@ class Drive:
             jobs.append((i, task))
 
         def collect(issue: str, task: Path, r: Result) -> None:
-            rec = M.collect(self.rules, issue, self.repo, task, self.harvest_run / "pages", self.o.model, r.tokens,
-                            round(r.seconds, 1), cost=r.cost())
+            rec = M.collect(self.rules, issue, self.repo, task, self.harvest_run / "pages", r.model, r.tokens,
+                            r.seconds if r.measured else None, cost=r.cost())
             self.say(f"map {issue}: {rec['counts']}")
             self.counted.add(issue)
 
@@ -518,7 +508,7 @@ class Drive:
 
         def collect(ident: str, task: Path, r: Result) -> None:
             pid, n = ident.split(" reading ")[0], int(ident.rsplit(" ", 1)[1])
-            RD.collect(dirs[pid], task, n, self.o.model, r.tokens, round(r.seconds, 1), cost=r.cost(),
+            RD.collect(dirs[pid], task, n, r.model, r.tokens, r.seconds if r.measured else None, cost=r.cost(),
                        supersedes=replaces.get((pid, n)))
 
         self._model_tasks("read", jobs, collect)
@@ -576,7 +566,7 @@ class Drive:
         dirs = self.puzzles()
 
         def collect(pid: str, task: Path, r: Result) -> None:
-            n = A.collect(dirs[pid], task, self.o.model, r.tokens, round(r.seconds, 1), cost=r.cost())
+            n = A.collect(dirs[pid], task, r.model, r.tokens, r.seconds if r.measured else None, cost=r.cost())
             o = self._settle_one(dirs[pid])
             self.say(f"adjudicate {pid}: {n}; decided again: {o['decision']}")
 
@@ -616,7 +606,22 @@ class Drive:
                 self.exceptions.append(f"{s}: {e}")
                 self.say(f"STOPPED at {s}: {e}")
                 break
+            if self.ready:   # the next stages need these tasks' outputs
+                break
+        self.write_ready()
         return self.summary(done)
+
+    def write_ready(self) -> None:
+        """runs/drive/<batch>-ready.json: the tasks for the session to start as subagents (none: the file is removed)."""
+        if self.o.dry_run:
+            return
+        if not self.ready:
+            self.ready_path.unlink(missing_ok=True)
+            return
+        self.ready_path.write_text(json.dumps({"batch": self.o.batch, "made": F.now(), "at_once": AT_ONCE,
+                                               "how": "start each task as an Agent subagent (general-purpose, Opus 5.5) "
+                                                      "with its prompt, at most at_once at a time; then run blitz drive again",
+                                               "tasks": self.ready}, indent=1), encoding="utf-8")
 
     def copies(self) -> list[str]:
         """A waiting puzzle that looks like a copy of one shipped from the same issue (same printed title and grid size):
@@ -636,20 +641,18 @@ class Drive:
             states[self.state(d)] = states.get(self.state(d), 0) + 1
         by_kind: dict[str, dict] = {}
         for t in self.tasks:
-            k = by_kind.setdefault(t["kind"], {"tasks": 0, "run": 0, "failed": 0, "tokens": 0, "dollars": 0.0, "seconds": 0.0,
-                                               "unmeasured_attempts": 0})
-            k["tasks"] += 1
-            k["failed"] += not t["ok"]
-            if not t["reused"]:   # a task run in an earlier drive was counted there
-                k["run"] += 1
-                k["unmeasured_attempts"] += t.get("unmeasured", 0)
-                k["tokens"] += t["tokens"]
-                k["dollars"] = round(k["dollars"] + t["dollars"], 4)
-                k["seconds"] = round(k["seconds"] + t["seconds"], 1)
+            k = by_kind.setdefault(t["kind"], {"run": 0, "unmeasured": 0, "tokens": 0, "dollars": 0.0, "seconds": 0.0})
+            k["run"] += 1
+            k["unmeasured"] += not t["measured"]
+            k["tokens"] += t["tokens"]
+            k["dollars"] = round(k["dollars"] + t["dollars"], 4)
+            k["seconds"] = round(k["seconds"] + t["seconds"], 1)
         wall = round(time.time() - self.t0, 1)
         out = {"batch": self.o.batch, "issues": self.o.issues, "stages": done, "states": states, "model_tasks": by_kind,
                "model_dollars": round(sum(k["dollars"] for k in by_kind.values()), 2), "driver_dollars": 0.0,
-               "unmeasured_attempts": sum(k["unmeasured_attempts"] for k in by_kind.values()),
+               "unmeasured": sum(k["unmeasured"] for k in by_kind.values()),
+               "ready": [{k: t[k] for k in ("kind", "id", "task")} for t in self.ready],
+               **({"ready_file": str(self.ready_path)} if self.ready and not self.o.dry_run else {}),
                "wall_seconds": wall, "exceptions": self.exceptions, "made": F.now(), "tool": F.TOOL}
         if not self.o.dry_run:
             sp = Path(self.o.run_root) / "drive" / f"{self.o.batch}-{time.strftime('%Y%m%dT%H%M%S')}.json"
@@ -658,10 +661,13 @@ class Drive:
             if any(k["run"] for k in by_kind.values()) or self.shipped:
                 self.cost_row(out)
         self.say(f"drive {self.o.batch}: done in {wall / 60:.1f} min; states {states}; model tasks "
-                 + "; ".join(f"{k}: {v['run']} run (${v['dollars']:.2f})" for k, v in by_kind.items())
+                 + "; ".join(f"{k}: {v['run']} collected (${v['dollars']:.2f})" for k, v in by_kind.items())
                  + f"; driver $0; {len(self.exceptions)} exception(s)")
         for e in self.exceptions:
             self.say("  exception: " + e)
+        if self.ready:
+            self.say(f"READY: {len(self.ready)} model task(s) in {self.ready_path}. Start each as an Agent subagent "
+                     f"(general-purpose, Opus 5.5) with its prompt, at most {AT_ONCE} at a time; then run this drive again.")
         return out
 
     def cost_row(self, s: dict) -> None:
@@ -673,8 +679,8 @@ class Drive:
         f.parent.mkdir(exist_ok=True)
         tasks = ", ".join(f"{v['run']} {k}" for k, v in s["model_tasks"].items() if v["run"])
         what = f"{self.pub} {' '.join(self.o.issues)}: blitz drive, stages {', '.join(s['stages'])}"
-        note = (f"the driver is a script and uses no model; it ran {tasks or 'no model tasks'} as headless claude -p runs "
-                f"(${s['model_dollars']:.2f}, counted in their records, not here); wall clock {s['wall_seconds'] / 60:.1f} min; "
+        note = (f"the driver is a script and uses no model; it collected {tasks or 'no model tasks'} the session ran as "
+                f"subagents (${s['model_dollars']:.2f} from their transcripts, counted in their records, not here); wall clock {s['wall_seconds'] / 60:.1f} min; "
                 f"{len(s['exceptions'])} exception(s); summary {Path(s.get('summary_file', '')).name}")
         row = [time.strftime("%Y-%m-%d"), "operating", what, "0", f"{s['wall_seconds'] / 3600:.2f}", "0", "0",
                "blitz drive (script, no model)", note]
@@ -689,31 +695,28 @@ class StageError(RuntimeError):
 
 
 def add_parser(sub, fn) -> None:
-    q = sub.add_parser("drive", help="run issues through the whole run from one command: model tasks as headless claude -p "
-                                     "runs, the rest as code; resumes from what is on disk (blitz design/run-driver.md)")
+    q = sub.add_parser("drive", help="run issues through the run's deterministic stages; at a model stage it lists the "
+                                     "ready tasks for the session's subagents and stops; run it again after them "
+                                     "(blitz design/run-driver.md)")
     q.add_argument("repo", help="the publication repo")
     q.add_argument("--issues", nargs="+", required=True, help="issue dates (YYYY-MM-DD); their scans must be in sources.tsv")
     q.add_argument("--batch", required=True, help="the batch: batches/<batch>.tsv, its cost file, and the run folders' name")
     q.add_argument("--stages", nargs="+", choices=STAGES, help=f"the stages to run (default: {' '.join(DEFAULT_STAGES)}; "
                                                                "ship only when named)")
     q.add_argument("--run-root", help="the run folder outside the repos (default $EPP_RUNS, else ~/Projects/blitz-work/runs)")
-    q.add_argument("--workers", type=int, default=20, help="model tasks at a time (default 20, as the 1983-85 runs)")
     q.add_argument("--xword-ocr", help="the pinned xword-ocr checkout (harvest scan and pair, trace)")
     q.add_argument("--cache", default=str(Path.home() / "Projects" / "xword-ocr" / ".cache" / "ia"), help="the page-image cache")
     q.add_argument("--device", default="auto", choices=["auto", "cpu", "cuda"], help="pair: where the key fit runs")
-    q.add_argument("--timeout", type=float, default=1800, help="seconds before a model task is stopped and tried again")
-    q.add_argument("--retries", type=int, default=2, help="times a failed model task is tried again (default 2)")
-    q.add_argument("--model", default=MODEL)
-    q.add_argument("--effort", default=EFFORT)
-    q.add_argument("--dry-run", action="store_true", help="say what would run; launch nothing and write nothing")
+    q.add_argument("--transcripts", help="where the subagents' transcripts are (default <CLAUDE_CONFIG_DIR or ~/.claude>/projects)")
+    q.add_argument("--dry-run", action="store_true", help="say what would run; list and write nothing")
     q.set_defaults(fn=fn)
 
 
 def main(a) -> int:
     root = Path(a.run_root) if a.run_root else (Path(os.environ["EPP_RUNS"]) if os.environ.get("EPP_RUNS")
                                                 else Path.home() / "Projects" / "blitz-work" / "runs")
-    o = Options(repo=Path(a.repo), issues=list(dict.fromkeys(a.issues)), batch=a.batch, run_root=root,
-                stages=tuple(a.stages or DEFAULT_STAGES), workers=a.workers, xword_ocr=a.xword_ocr, cache=Path(a.cache),
-                device=a.device, timeout=a.timeout, retries=a.retries, model=a.model, effort=a.effort, dry_run=a.dry_run)
+    o = Options(repo=Path(a.repo).resolve(), issues=list(dict.fromkeys(a.issues)), batch=a.batch, run_root=root.resolve(),
+                stages=tuple(a.stages or DEFAULT_STAGES), xword_ocr=a.xword_ocr, cache=Path(a.cache), device=a.device,
+                transcripts=Path(a.transcripts) if a.transcripts else None, dry_run=a.dry_run)
     s = Drive(o).run()
     return 1 if s["exceptions"] else 0

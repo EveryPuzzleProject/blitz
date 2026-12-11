@@ -526,7 +526,7 @@ def test_a_map_task_made_again_sets_the_last_agents_answer_aside(tmp_path):
     out = tmp_path / "task"
     M.task({"publication": "test"}, "2000-01-01", repo, cache, out)
     (out / "map.json").write_text("{}", encoding="utf-8")
-    (out / ".claude-run.json").write_text("{}", encoding="utf-8")
+    (out / ".drive-task.json").write_text("{}", encoding="utf-8")
     M.task({"publication": "test"}, "2000-01-01", repo, cache, out)
-    assert not (out / "map.json").exists() and not (out / ".claude-run.json").exists()
+    assert not (out / "map.json").exists() and not (out / ".drive-task.json").exists()
     assert len(list((out / "previous").glob("*/map.json"))) == 1

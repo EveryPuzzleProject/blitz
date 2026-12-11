@@ -12,53 +12,48 @@ uv run blitz drive ~/Projects/games --issues 1986-01-01 1986-02-01 --batch games
   --xword-ocr ~/Projects/xword-ocr-v1.0.1 --device cuda --stages harvest map pair batch read settle adjudicate ship results
 ```
 
-- **Model tasks run as separate headless runs.** Each map agent, reader and adjudicator is its own `claude -p` process
-  on the subscription. It gets the same prompt the 1985 session gave its agent, word for word, and runs on Opus 5.5 at
-  medium effort (the effort those agents ran at), 20 at a time. The rules (READ.md, ADJUDICATE.md, MAP.md) and the task
-  folders are unchanged, and the readers stay blind: a run gets no settings, CLAUDE.md, memory or MCP server, and only
-  the file tools. The second reading stays.
-- **The driver waits on those processes itself.** No chat notification is involved, so nothing can hang on a missed
-  one. A task that fails or times out (30 minutes) is tried again twice, after a pause. If it still fails, it is
-  listed as an exception, and the rest of the drive goes on.
+- **The drive launches no model (since 2026-12-11).** Headless `claude -p` runs bill pay-as-you-go credits, not
+  the plan, even on the same login: they began failing "Credit balance is too low" with the plan at 50%, and the owner
+  ruled them out ("let's go back to just using ordinary sessions"). At each model stage (map, read, adjudicate) the
+  drive writes the ready tasks, lists them in `runs/drive/<batch>-ready.json` (kind, id, task folder, prompt) and
+  stops: the next stages need their outputs.
+- **The session starts the listed tasks as Agent subagents** (general-purpose, Opus 5.5), **at most 4 at a time**, each
+  with its prompt from the list: the prompt the 1985 session gave its agent, word for word. The rules (READ.md,
+  ADJUDICATE.md, MAP.md) and the task folders are unchanged, and the readers stay blind: a reader's folder name says
+  nothing of its puzzle. The second reading stays. Then the session **runs the same `blitz drive` command again**; it
+  picks the outputs up from disk, collects them and goes on, until it lists nothing more.
+- **Keep the driving session small.** It reads only the drive's last lines and the ready file, starts the subagents,
+  and waits for them; it never opens their outputs (the drive collects them). That session's own turns were the
+  original cost.
 - **Everything else runs as code**, by the same functions the run's own commands call: scan, pages, map-task,
   map-collect, count, pair, the batch file, collect, compare, trace, checks, decide, adjudicate's prepare and collect,
   ship and results.
 - **It resumes from disk.** A stage runs only where its output is missing or its inputs changed. An issue mapped from
   its current pages.json is not mapped again. A puzzle with two readings is not read again. A decided puzzle is not
-  decided again. A model task whose run succeeded (recorded in its folder's `.claude-run.json`) is collected, not run
-  again. A drive stopped halfway is started again with the same command.
-- **A session is needed only** to start it, to read its summary (`runs/drive/<batch>-<time>.json` and the log), and
-  for its exceptions: a failed task, a refused collect, a stage that stopped.
+  decided again. A task whose outputs are on disk is collected, not listed again; one whose subagent wrote nothing is
+  listed again, what it left set aside into `attempts/<n>/` first.
+- **Exceptions** are in the summary (`runs/drive/<batch>-<time>.json` and the log): a refused collect, a stage that
+  stopped, a task with no transcript found.
 
 ## What it records
 
-Each model task's usage by kind (input, output, cache read, cache write) and its dollars, as `claude -p` reports
-them, go into the record its collect step writes: `readings/<n>.json`, `map.json`, and compare.json's
-`adjudication`. They sit beside `tokens` and `seconds`, and every attempt is counted. The results page uses those
-dollars where they are recorded. Old records keep the blend, so old batches' figures are unchanged (checked: 1980-82,
-1983, 1984 and 1985 give the same dollars as before). The driver adds one row to the batch's cost file: operating, 0
-tokens, $0, its wall clock as hours, by "blitz drive (script, no model)".
+Each model task's usage is measured from its subagent's own transcript: Claude Code writes one per subagent, at
+`<CLAUDE_CONFIG_DIR or ~/.claude>/projects/<project>/<session>/subagents/agent-<id>.jsonl`. The drive finds the
+transcripts whose first prompt names the task folder, written since the drive first listed it (`.drive-task.json` in
+the folder), and sums every model call's usage by kind (input, output, cache read, cache write; each call once),
+priced at list prices (1-hour cache writes at their own rate). Opus 5.5, Fable 5.2 and Sonnet 5.5 have prices; a call to any other model leaves the task's tokens recorded but its dollars not, with an exception, so the page marks a floor. Every model a task used is recorded (`models`). One known gap: an adjudication that never finished and is then prepared afresh (the puzzle adjudicated again) has its listing set aside with it, so that unfinished subagent's transcript is not counted: the dollars under-count by that one attempt. A task listed again after an unfinished subagent counts
+both. Usage, dollars and seconds go into the record its collect step writes: `readings/<n>.json`, `map.json`, and
+compare.json's `adjudication`, beside `tokens`, with `dollars_from` naming the transcripts. The Agent tool's usage
+notice is not used: it gives the agent's last context size, not its whole use (below).
+
+The results page uses those dollars where they are recorded. Old records keep what they had: the blend for 1983-85,
+`claude -p`'s report for GAMES 1986. The driver adds one row to the batch's cost file per drive that collected a task
+or shipped a puzzle: operating, 0 tokens, $0, its wall clock as hours, by "blitz drive (script, no model)".
 
 Where a dollar figure is not whole, the page says so. A batch's cost line counts its model tasks with measured dollars
 ("measured for 28 of 28"). When any are unmeasured, the line is marked **a floor**, and the over-time table puts ≥
-before those dollars. That covers 1983-85, whose tokens are the agents' last context sizes, and any attempt that
-timed out or crashed: claude -p gives no report then, so the attempt is kept with `usage: null` and the reason why.
-
-Before each attempt, a task's earlier answer files (out.xd, doubts.tsv, notes.md; answers.tsv; map.json, done.txt)
-are moved into `attempts/<n>/`. A success then means this attempt wrote them.
-
-The drive names only issues with no shipped puzzle to `harvest pages`. Re-driving an issue to settle a waiting
-puzzle never rewrites a shipped issue's pages. Two later steps do reach a named shipped issue (blitz#165):
-- **map-task** is made for every named issue, since a task touches only the run folder. A map shown other pages than
-  a task shows now is mapped again, and the issue counted again.
-- **pair** runs on every issue counted again, shipped or not, so a re-located puzzle keeps its answer key. Pair
-  writes folders in state located, counted or held, never one already read and decided past those. **A held folder
-  is re-paired too.** If its pages change (a key found or lost), its readings no longer match its pages and it is
-  read again: a re-pair can spend on held puzzles.
-
-So naming a published year to the drive can re-map, re-count, re-pair and re-read it. That needs the PM's go-ahead. A waiting puzzle whose printed title and
-grid size match a puzzle shipped from the same issue is listed as an exception ("copy?"), so no one answers calls for
-a second count of it until harvest matches copies across scans.
+before those dollars. That covers 1983-85, whose tokens are the agents' last context sizes, and a task whose
+transcript the drive could not find (an exception says so; its record has no tokens).
 
 ## Finding: 1983-85 recorded about a fifth of what their agents used
 
@@ -189,8 +184,9 @@ On this slice: readers 75% ($16.57), map agents 24% ($5.34), adjudication under 
 ## How a run goes now
 
 1. Add the issues' scans to sources.tsv.
-2. Run `blitz drive <repo> --issues ... --batch <name>`, with `--stages ... ship results` to ship. Run it again after
-   any stop; it resumes.
+2. Run `blitz drive <repo> --issues ... --batch <name>`, with `--stages ... ship results` to ship. When it ends with
+   READY, start the tasks in `runs/drive/<batch>-ready.json` as subagents (at most 4 at a time, each with its prompt),
+   then run the same command again. Run it again after any stop; it resumes.
 3. Read its summary (`runs/drive/<batch>-<time>.json`, the last lines of `runs/drive/<batch>.log`) and its exceptions.
 4. The batch's results page has the counts and the cost. The cost file has the driver's own row.
 
