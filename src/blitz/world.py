@@ -6,6 +6,7 @@ which (printings.tsv `solution_of`, links.tsv). This module turns those records 
 (read, settle, adjudicate, ship) takes them from there:
 
     blitz world locate <repo> --numbers 35-52 --batch nyw-1914-s2   puzzles/<pid>/puzzle.json and the batch file
+    blitz world pages <repo> --batch nyw-1914-s2                    the page OCR for those pages (rules ocr.tiles)
     blitz world read-tasks <repo> --batch nyw-1914-s2               the blind readers' task folders, with WORLD.md
     blitz world keys <repo>                                         which puzzles' keys are linked, found or missing
 
@@ -334,12 +335,65 @@ def keys_report(repo: Path, scans: Path, years: tuple[str, ...] = ("1914", "1915
     return {"counts": counts, "rows": rows}
 
 
+# ---- the page OCR: the harvest's scan step, for the pages a batch uses -------------------------------------------
+
+def ocr_tiles(repo: Path) -> int:
+    """rules/harvest.json `ocr.tiles`: how many tiles a side the page OCR reads the page in as well as whole. The
+    World's clue lists are small newspaper type the detector misses on a whole page (nyw-1914-s2: 157-420 lines on
+    some Minneapolis Journal pages against about 800 on others of the same size, and those puzzles' clues then had no
+    box); xword-ocr 1.0.1 reads it from XWORD_OCR_TILES, and the setting is in the ocr record, so changing it re-reads."""
+    rules = repo / "rules" / "harvest.json"
+    if not rules.exists():
+        return 1
+    return int((json.loads(rules.read_text(encoding="utf-8")).get("ocr") or {}).get("tiles", 1) or 1)
+
+
+def page_ocr(repo: Path, batch: str, scans: Path, run_root: Path, cache: Path, xword_ocr: Path | None = None) -> list[str]:
+    """Run the pinned xword-ocr's `pages` over the issues the batch's puzzle folders name (their grid and solution
+    pages), with the publication's OCR tiles, writing records into <repo>/pipeline. Returns the issue keys."""
+    import os
+    pids = [r["pid"] for r in _tsv(repo / "batches" / f"{batch}.tsv")]
+    keys = sorted({pg["scan"] for pid in pids
+                   for pg in json.loads((repo / "puzzles" / pid / "puzzle.json").read_text(encoding="utf-8"))["pages"]})
+    xo = toolset.pinned(xword_ocr)
+    env = {**os.environ, "XWORD_OCR_TILES": str(ocr_tiles(repo)), "PYTHONUTF8": "1"}
+    cmd = ["uv", "run", "--project", str(xo), "xword-ocr", "--records", str(repo / "pipeline"), "pages", *keys,
+           "--out", str(run_root / "pages" / batch), "--cache", str(cache), "--folder", str(scans), "--pub", "nyw"]
+    p = subprocess.run(cmd, env=env)
+    if p.returncode:
+        raise RuntimeError(f"xword-ocr pages failed ({p.returncode})")
+    # `pages` keeps an ocr record made with other settings (xword-ocr stages._current: a settings change is redone only
+    # on purpose); the tiles are that purpose, so the batch's own pages whose record differs are read again, once
+    tiles = ocr_tiles(repo)
+    want = {"engine": "rapidocr", "upscale_below": 2400, **({"tiles": tiles} if tiles > 1 else {})}
+    units = sorted({(pg["scan"], int(pg["leaf"])) for pid in pids
+                    for pg in json.loads((repo / "puzzles" / pid / "puzzle.json").read_text(encoding="utf-8"))["pages"]})
+    stale = []
+    for scan, leaf in units:
+        f = repo / "pipeline" / "scan" / f"{scan}.json"
+        rec = (json.loads(f.read_text(encoding="utf-8")).get(f"scan:{scan}/{leaf:04d}") or {}).get("ocr") if f.exists() else None
+        if not rec or rec.get("settings") != want:
+            stale.append([scan, leaf])
+    if stale:
+        code = ("import json,sys;from pathlib import Path;from xword_ocr.sources import folder;from xword_ocr import stages\n"
+                "cache,records,units=Path(sys.argv[1]),Path(sys.argv[2]),json.loads(sys.argv[3]);folder.load(cache)\n"
+                "ctx=stages.open_ctx(cache,records,'nyw',fresh={'ocr'})\n"
+                "for s,l in units:\n"
+                " print(s,l,len(stages.ocr(ctx,s,l)),'lines',flush=True)\n"
+                "print('records written back:',len(ctx.index.writeback()))")
+        p = subprocess.run(["uv", "run", "--project", str(xo), "python", "-c", code, str(cache), str(repo / "pipeline"),
+                            json.dumps(stale)], env=env)
+        if p.returncode:
+            raise RuntimeError(f"the page OCR with tiles {tiles} failed ({p.returncode})")
+    return keys
+
+
 # ---- the command ---------------------------------------------------------------------------------------------------
 
 def add_parser(sub, fn) -> None:
     q = sub.add_parser("world", help="the New York World's FUN puzzles into the run: puzzle folders from newyorkworld's "
                                      "records, reader tasks with the World's notes, a key report (src/blitz/world.py)")
-    q.add_argument("step", choices=["locate", "read-tasks", "keys"])
+    q.add_argument("step", choices=["locate", "pages", "read-tasks", "keys"])
     q.add_argument("repo", help="the newyorkworld repo")
     q.add_argument("--scans", default=str(Path.home() / "Projects" / "newyorkworld-scans"), help="the page folder (pages.tsv)")
     q.add_argument("--numbers", help="World numbers: 35-52, or 35,37,40-42 (locate)")
@@ -359,11 +413,15 @@ def main(a) -> int:
             raise SystemExit("locate needs --numbers and --batch")
         for r in locate(Path(a.repo), Path(a.scans), numbers_arg(a.numbers), a.batch, a.xword_ocr, a.force):
             print(f"No. {r['n']}: {r['pid'] or '-'} {r['status']}: {r['why']}")
-    elif a.step == "read-tasks":
+    elif a.step in ("pages", "read-tasks"):
         if not a.batch:
-            raise SystemExit("read-tasks needs --batch")
+            raise SystemExit(f"{a.step} needs --batch")
         root = Path(a.run_root) if a.run_root else (Path(os.environ["EPP_RUNS"]) if os.environ.get("EPP_RUNS")
                                                     else Path.home() / "Projects" / "blitz-work" / "runs")
+        if a.step == "pages":
+            keys = page_ocr(Path(a.repo), a.batch, Path(a.scans), root, Path(a.cache), a.xword_ocr)
+            print(f"page OCR for {len(keys)} issue(s), tiles {ocr_tiles(Path(a.repo))}")
+            return 0
         made = read_tasks(Path(a.repo), a.batch, root, Path(a.cache))
         print(f"{len(made)} task folder(s) under {root / 'read' / a.batch}")
     else:
