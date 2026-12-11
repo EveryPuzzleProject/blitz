@@ -75,7 +75,7 @@ unless `--force`, which keeps its log and adds what it replaced.
   `tool`, `xd` and `doubts` (sha256 over LF), `notes` (the reader's notes.md), `supersedes` (a re-read); `usage`,
   `dollars`, `dollars_from` when measured (below).
 
-A model task's cost: `tokens` and, when its runner measured them (`blitz drive`, from `claude -p`'s own report), `usage` (tokens by kind: `input`, `output`, `cache_read`, `cache_write`; `tokens` is then their sum), `dollars` (list prices, every attempt counted) and `dollars_from`. Records made from the Agent tool's usage notice (GAMES 1983-85) have no `usage`: their `tokens` is the agent's last context size, not its whole use, so the results page's blend understates them (design/run-driver.md).
+A model task's cost: `tokens` and, when its runner measured them (`blitz drive`, from `claude -p`'s own report), `usage` (tokens by kind: `input`, `output`, `cache_read`, `cache_write`; `tokens` is then their sum), `dollars` (list prices, every attempt counted) and `dollars_from`. Records made from the Agent tool's usage notice (GAMES 1983-85) have no `usage`: their `tokens` is the agent's last context size, not its whole use, so the results page's blend understates them (design/run-driver.md). An attempt that timed out or crashed gave no report: it is kept in the task's `.claude-run.json` with `usage: null` and `unmeasured` (why), and the record carries `unmeasured_attempts` (its dollars are then a floor). The results page says, per batch, how many model tasks have measured dollars, and marks a batch's dollars as a floor (≥) when any task is unmeasured.
 
 ## compare.json
 

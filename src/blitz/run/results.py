@@ -136,7 +136,9 @@ def puzzle_row(d: Path) -> dict:
                       "seconds": round(sum(_num(r.get("seconds")) for r in reads) + _num(adj.get("seconds")), 1),
                       "adjudicator_tokens": int(adj.get("tokens") or 0),
                       "dollars": round(sum(task_dollars(r) for r in reads) + task_dollars(adj), 4),
-                      "measured": sum(1 for r in reads + ([adj] if adj else []) if _measured(r))},
+                      "tasks": len(reads) + (1 if adj else 0),
+                      "measured": sum(1 for r in reads + ([adj] if adj else []) if _measured(r)),
+                      "unmeasured_attempts": sum(int(r.get("unmeasured_attempts") or 0) for r in reads + ([adj] if adj else []))},
             "audit": audit(d), "thumb": thumb(p), **({"not_located": not_located(p)} if state == "counted" else {})}
 
 
@@ -200,7 +202,8 @@ def issue_count(repo: Path, issue: str) -> dict:
     c = ct.get("counts") or {}
     return {"issue": issue, "printed": c.get("printed"), "in_scope": c.get("in_scope"), "out": (c.get("by_state") or {}).get("out"),
             "map_tokens": int(mp.get("tokens") or 0), "map_seconds": _num(mp.get("seconds")),
-            "map_dollars": task_dollars(mp), "map_measured": _measured(mp),
+            "map_dollars": task_dollars(mp), "map_measured": _measured(mp), "mapped": bool(mp),
+            "map_unmeasured_attempts": int(mp.get("unmeasured_attempts") or 0),
             "counted": bool(ct)}
 
 
@@ -282,6 +285,28 @@ def stop_rules(rows: list[dict], cost: dict, bx: dict, au: dict | None) -> list[
     ]
 
 
+FLOOR_NOTE = ("their tokens are what the Agent tool's usage notice gave: the agent's last context size, not all it used, "
+              "so these dollars are a floor (GAMES 1985: recorded $29.64, re-priced from the transcripts $114.65; design/run-driver.md)")
+
+
+def measured_line(tasks: int, measured: int, unmeasured_attempts: int = 0) -> dict:
+    """How many of a batch's model tasks (readers, adjudicators, the maps) have measured dollars, and what that means for
+    the batch's dollars: `floor` when any task is unmeasured, or an attempt's spend was lost (a timeout, a crash)."""
+    if not tasks:
+        says = "no model tasks"
+    elif measured == tasks:
+        says = f"dollars measured for all {tasks} model tasks (claude -p's own report)"
+    elif not measured:
+        says = f"dollars measured for none of the {tasks} model tasks: " + FLOOR_NOTE
+    else:
+        says = f"dollars measured for {measured} of {tasks} model tasks; for the other {tasks - measured}, " + FLOOR_NOTE
+    if unmeasured_attempts:
+        says += (f"; {unmeasured_attempts} attempt{'s' if unmeasured_attempts != 1 else ''} timed out or crashed with no report, "
+                 "so its spend is not counted (a floor)")
+    return {"tasks": tasks, "measured": measured, "unmeasured_attempts": unmeasured_attempts,
+            "floor": bool(tasks) and (measured < tasks or bool(unmeasured_attempts)), "says": says}
+
+
 def batch_result(repo: Path, name: str, pids: list[str]) -> dict:
     repo = Path(repo)
     rows = [puzzle_row(repo / "puzzles" / pid) for pid in pids if (repo / "puzzles" / pid / "puzzle.json").exists()]
@@ -316,6 +341,9 @@ def batch_result(repo: Path, name: str, pids: list[str]) -> dict:
     shipped = states["shipped"]
     hours = (model_seconds + map_seconds) / 3600 + op_hours
     per = (lambda v, nd=2: round(v / shipped, nd) if shipped else None)
+    measured = measured_line(sum(r["model"]["tasks"] for r in rows) + sum(i["mapped"] for i in issues),
+                             sum(r["model"]["measured"] for r in rows) + sum(i["map_measured"] for i in issues),
+                             sum(r["model"]["unmeasured_attempts"] for r in rows) + sum(i["map_unmeasured_attempts"] for i in issues))
     cost = {"model": {"tokens": model_tokens, "seconds": round(model_seconds, 1), "readings": sum(r["model"]["readings"] for r in rows),
                       "adjudicator_tokens": sum(r["model"]["adjudicator_tokens"] for r in rows), "dollars": round(model_dollars, 2),
                       "measured": sum(r["model"]["measured"] for r in rows),
@@ -331,6 +359,7 @@ def batch_result(repo: Path, name: str, pids: list[str]) -> dict:
                             "from": f"batches/{name}.cost.tsv, kind development: building the tools, kept out of the totals "
                                     "and the per-puzzle figures" if dev else "no development rows"},
             "tokens": round(tokens), "hours": round(hours, 2), "owner_messages": int(owner), "dollars": dollars,
+            "measured": measured,
             "rate": RATE_NOTE + "; an operating row's own dollars, where it gives them, stand",
             "per_shipped": {"tokens": per(tokens, 0), "hours": per(hours), "owner_messages": per(owner), "dollars": per(dollars)}}
     audited = sum(r["audit"]["values"] for r in rows)
@@ -414,12 +443,13 @@ def make(repo: Path) -> dict:
     over = [{"batch": b["batch"], "began": b["began"], "puzzles": b["puzzles"], "shipped": b["states"]["shipped"],
              "waiting": b["states"]["waiting"], "held": b["states"]["held"], "tokens": b["cost"]["tokens"],
              "dollars": b["cost"]["dollars"], "dollars_per_shipped": b["cost"]["per_shipped"]["dollars"],
+             "dollars_floor": b["cost"]["measured"]["floor"],
              "owner_messages": b["cost"]["owner_messages"], "accuracy": b["accuracy"]["says"]} for b in bs]
     return {"format": FORMAT, "publication": pub, "made": F.now(), "tool": F.TOOL,
             "about": "the results page's record (blitz puzzle results): counts, accuracy, the cost line and what waits, per batch and over time",
             "batches": bs, "over_time": over,
             "whole": {k: whole[k] for k in ("puzzles", "states", "shipped_by_grade", "held_by_reason", "reopened", "accuracy", "line")}
-            | {"cost": {k: whole["cost"][k] for k in ("tokens", "hours", "dollars", "per_shipped")}}}
+            | {"cost": {k: whole["cost"][k] for k in ("tokens", "hours", "dollars", "per_shipped", "measured")}}}
 
 
 def write(repo: Path) -> dict:

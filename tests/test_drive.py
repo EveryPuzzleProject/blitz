@@ -180,7 +180,12 @@ def test_the_headless_run_is_blind_and_on_the_subscription(monkeypatch):
     monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-test")
     monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", "x")
     env = D.clean_env()
-    assert "ANTHROPIC_API_KEY" not in env and "CLAUDE_CODE_SESSION_ID" not in env
+    monkeypatch.setenv("CLAUDE_CODE_MESSAGING_TOKEN", "x")
+    monkeypatch.setenv("CLAUDE_PID", "1")
+    monkeypatch.setenv("CLAUDE_CODE_GIT_BASH_PATH", r"C:\Git\bin\bash.exe")
+    env = D.clean_env()
+    assert not {"ANTHROPIC_API_KEY", "CLAUDE_CODE_SESSION_ID", "CLAUDE_CODE_MESSAGING_TOKEN", "CLAUDE_PID"} & set(env)
+    assert env["CLAUDE_CODE_GIT_BASH_PATH"].endswith("bash.exe")   # a machine setting claude needs passes through
     cmd = D.claude_command("go", exe="claude")
     assert cmd[cmd.index("--setting-sources") + 1] == "" and "--strict-mcp-config" in cmd
     assert cmd[cmd.index("--model") + 1] == "claude-opus-5-5" and cmd[cmd.index("--effort") + 1] == "medium"
@@ -253,3 +258,69 @@ def test_a_refused_ship_is_an_exception(tmp_path):
     s = drv.run()
     assert s["exceptions"] == ["ship p1: not shipped: games2000-01-01b shipped from another folder (p0)"]
     assert RS.cost_rows(repo, "test-2000") == []   # nothing ran, nothing shipped: no cost row
+
+
+def test_a_timed_out_attempt_is_unmeasured_and_the_cost_says_it_is_a_floor(tmp_path):
+    task = tmp_path / "t"
+    task.mkdir()
+    reps = [{"is_error": True, "result": "timed out after 1800s", "duration_ms": 1800000, "unmeasured": "timed out"}]
+
+    def runner(t, p, to):
+        if reps:
+            return reps.pop()
+        (t / "answers.tsv").write_text("id\tchoice\n", encoding="utf-8")
+        return report()
+
+    r = D.run_task(task, "adjudicate", "x", runner, retries=1, sleep=lambda s: None)
+    assert r.ok and r.attempts == 2 and r.unmeasured == 1 and round(r.dollars, 2) == 0.5
+    first = json.loads((task / D.RUN_FILE).read_text(encoding="utf-8"))["attempts"][0]
+    assert first["usage"] is None and first["unmeasured"] == "timed out"
+    c = r.cost()
+    assert c["unmeasured_attempts"] == 1 and "a floor" in c["dollars_from"]
+
+
+def test_a_failed_attempts_outputs_are_set_aside_and_never_pass_for_the_next(tmp_path):
+    task = tmp_path / "t"
+    task.mkdir()
+    calls = []
+
+    def runner(t, p, to):
+        calls.append(sorted(x.name for x in t.iterdir() if x.is_file()))
+        if len(calls) == 1:   # writes a partial out.xd, then times out
+            (t / "out.xd").write_text("partial", encoding="utf-8")
+            (t / "doubts.tsv").write_text("x", encoding="utf-8")
+            return {"is_error": True, "result": "timed out", "unmeasured": "timed out"}
+        return report()      # says done, but this attempt wrote nothing
+
+    r = D.run_task(task, "read", "x", runner, retries=1, sleep=lambda s: None)
+    assert not r.ok and "out.xd" in r.error
+    assert "out.xd" not in calls[1] and "doubts.tsv" not in calls[1]   # the second attempt began without them
+    assert (task / "attempts" / "1" / "out.xd").read_text(encoding="utf-8") == "partial"
+
+
+def test_measured_line_marks_a_floor():
+    assert RS.measured_line(28, 28)["floor"] is False
+    old = RS.measured_line(93, 0)
+    assert old["floor"] and "last context size" in old["says"] and "floor" in old["says"]
+    assert RS.measured_line(10, 10, 1)["floor"] and "timed out" in RS.measured_line(10, 10, 1)["says"]
+    assert RS.measured_line(0, 0)["floor"] is False
+
+
+def test_harvest_and_pair_leave_an_issue_with_shipped_puzzles(tmp_path):
+    repo, cache = repo_with_puzzle(tmp_path)
+    p = F.load(repo / "puzzles" / "p1", "puzzle.json")
+    F.save(repo / "puzzles" / "p1", "puzzle.json", {**p, "state": "shipped"})
+    seen = []
+    o = D.Options(repo=repo, issues=["2000-01-01"], batch="test-2000", run_root=tmp_path / "runs", stages=("harvest", "pair"), cache=cache)
+    D.Drive(o, runner=FakeClaude(), blitz=lambda a: seen.append(a) or 0, sleep=lambda s: None).run()
+    assert seen == []   # named to harvest pages or pair, a shipped issue would be rewritten (blitz#162's guard bypassed)
+
+
+def test_a_waiting_copy_of_a_shipped_puzzle_is_an_exception(tmp_path):
+    repo, cache = repo_with_puzzle(tmp_path)
+    p = F.load(repo / "puzzles" / "p1", "puzzle.json")
+    F.save(repo / "puzzles" / "p1", "puzzle.json", {**p, "state": "shipped", "title_printed": "His and Hers"})
+    (repo / "puzzles" / "p2").mkdir()
+    F.save(repo / "puzzles" / "p2", "puzzle.json", {**p, "id": "p2", "state": "waiting", "title_printed": "His  and hers"})
+    s = drive(repo, cache, tmp_path, FakeClaude(), stages=())
+    assert len(s["exceptions"]) == 1 and s["exceptions"][0].startswith("copy? p2 waits") and "p1" in s["exceptions"][0]

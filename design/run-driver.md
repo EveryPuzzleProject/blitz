@@ -39,6 +39,19 @@ dollars where they are recorded. Old records keep the blend, so old batches' fig
 1983, 1984 and 1985 give the same dollars as before). The driver adds one row to the batch's cost file: operating, 0
 tokens, $0, its wall clock as hours, by "blitz drive (script, no model)".
 
+Where a dollar figure is not whole, the page says so. A batch's cost line counts its model tasks with measured dollars
+("measured for 28 of 28"). When any are unmeasured, the line is marked **a floor**, and the over-time table puts ≥
+before those dollars. That covers 1983-85, whose tokens are the agents' last context sizes, and any attempt that
+timed out or crashed: claude -p gives no report then, so the attempt is kept with `usage: null` and the reason why.
+
+Before each attempt, a task's earlier answer files (out.xd, doubts.tsv, notes.md; answers.tsv; map.json, done.txt)
+are moved into `attempts/<n>/`. A success then means this attempt wrote them.
+
+The drive names only issues with no shipped puzzle to `harvest pages`, `map-task` and `pair`. Re-driving an issue to
+settle a waiting puzzle never rewrites a shipped issue's pages or pairing. A waiting puzzle whose printed title and
+grid size match a puzzle shipped from the same issue is listed as an exception ("copy?"), so no one answers calls for
+a second count of it until harvest matches copies across scans.
+
 ## Finding: 1983-85 recorded about a fifth of what their agents used
 
 The `tokens` that 1983-85 recorded for each agent came from the Agent tool's usage notice. That number is the agent's

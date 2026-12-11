@@ -193,6 +193,7 @@ function costLine(c) {
     <tr><th>all</th><th class="n">${fmt(c.tokens)}</th><th class="n">${fmt(c.hours, 2)}</th><th class="n">${fmt(c.owner_messages)}</th><th class="n">${fmt(c.dollars, 2)}</th><td></td></tr>
     <tr><th>per shipped puzzle</th><th class="n">${fmt(p.tokens)}</th><th class="n">${fmt(p.hours, 2)}</th><th class="n">${fmt(p.owner_messages, 2)}</th><th class="n">${fmt(p.dollars, 2)}</th><td></td></tr></table>
     ${c.development && c.development.rows.length ? `<div class="small" style="margin-top:4px">Apart from the above: <b>development</b> (building the tools this batch ran on), ${fmt(c.development.tokens)} tokens, ${fmt(c.development.hours, 2)} hours, ${fmt(c.development.owner_messages)} owner messages, $${fmt(c.development.dollars, 2)} <span class="muted">(${esc(c.development.from)})</span></div>` : ""}
+    ${c.measured ? `<div class="small note"${c.measured.floor ? ' style="color:#a15c00"' : ''}><b>${c.measured.floor ? 'A floor' : 'Measured'}</b>: ${esc(c.measured.says)}</div>` : ""}
     <div class="muted small note">${esc(c.rate)}</div>`;
 }
 function waitsList(b) {
@@ -295,7 +296,7 @@ function drawRun(r) {
   return `<h2>${esc(r.publication)}: the run</h2>
     <div class="muted small">recorded ${esc((r.made || "").slice(0, 16).replace("T", " "))} (blitz puzzle results) · every puzzle folder: ${esc(r.whole.line)}</div>
     ${bs.length > 1 || bs.length ? `<h3>Over time</h3><table><tr><th>batch</th><th>began</th><th>puzzles</th><th>shipped</th><th>waiting</th><th>held</th><th>tokens</th><th>$</th><th>$ per shipped</th><th>owner messages</th><th>accuracy</th></tr>
-      ${(r.over_time || []).map(o => `<tr><td><a href="#b-${esc(o.batch)}">${esc(o.batch)}</a></td><td>${esc(o.began)}</td><td class="n">${o.puzzles}</td><td class="n">${o.shipped}</td><td class="n">${o.waiting}</td><td class="n">${o.held}</td><td class="n">${fmt(o.tokens)}</td><td class="n">${fmt(o.dollars, 2)}</td><td class="n">${fmt(o.dollars_per_shipped, 2)}</td><td class="n">${fmt(o.owner_messages)}</td><td>${esc(o.accuracy)}</td></tr>`).join("")}</table>` : ""}
+      ${(r.over_time || []).map(o => `<tr><td><a href="#b-${esc(o.batch)}">${esc(o.batch)}</a></td><td>${esc(o.began)}</td><td class="n">${o.puzzles}</td><td class="n">${o.shipped}</td><td class="n">${o.waiting}</td><td class="n">${o.held}</td><td class="n">${fmt(o.tokens)}</td><td class="n">${o.dollars_floor ? '<span title="a floor: some model tasks unmeasured (see the batch)">≥ </span>' : ''}${fmt(o.dollars, 2)}</td><td class="n">${o.dollars_floor ? '<span title="a floor: some model tasks unmeasured (see the batch)">≥ </span>' : ''}${fmt(o.dollars_per_shipped, 2)}</td><td class="n">${fmt(o.owner_messages)}</td><td>${esc(o.accuracy)}</td></tr>`).join("")}</table>` : ""}
     ${bs.map(b => `<h3 id="b-${esc(b.batch)}">Batch ${esc(b.batch)}</h3><div class="small">${esc(b.line)}</div>
       ${states(b)}
       ${(b.stop_rules || []).length ? `<div class="small" style="margin-top:6px"><b>Stop rules</b> <span class="muted">(design/rethink.md section 7; any rule met stops the batch before its edition is published)</span></div>

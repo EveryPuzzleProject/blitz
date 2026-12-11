@@ -63,7 +63,10 @@ PROMPTS = {
                    "only from the files in that folder. When you have written answers.tsv, reply with one line: done, and "
                    "how many calls you answered."),
 }
-OUTPUTS = {"map": ("map.json",), "read": ("out.xd",), "adjudicate": ("answers.tsv",)}
+OUTPUTS = {"map": ("map.json",), "read": ("out.xd",), "adjudicate": ("answers.tsv",)}   # a success must have written these
+# everything a task writes as its answer: set aside into attempts/<n>/ before each new attempt, so a success means this
+# attempt wrote them (a timed-out attempt's partial out.xd never passes for the next one's)
+WRITES = {"map": ("map.json", "done.txt"), "read": ("out.xd", "doubts.tsv", "notes.md"), "adjudicate": ("answers.tsv",)}
 PUBLICATION_NAMES = {"games": "GAMES magazine"}
 
 
@@ -80,6 +83,7 @@ class Result:
     attempts: int = 0
     error: str = ""
     reused: bool = False
+    unmeasured: int = 0   # attempts that timed out or crashed with no report: their spend is not in usage or dollars
 
     @property
     def tokens(self) -> int:
@@ -89,7 +93,10 @@ class Result:
         """The record's cost fields: usage by kind and dollars, from claude -p's own report."""
         return {"usage": dict(self.usage), "dollars": round(self.dollars, 4),
                 "dollars_from": "claude -p total_cost_usd (list prices), summed over "
-                                + (f"{self.attempts} attempts" if self.attempts > 1 else "its run")}
+                                + (f"{self.attempts} attempts" if self.attempts > 1 else "its run")
+                                + (f"; {self.unmeasured} of them timed out or crashed with no report, so this is a floor"
+                                   if self.unmeasured else ""),
+                **({"unmeasured_attempts": self.unmeasured} if self.unmeasured else {})}
 
 
 USAGE_KEYS = {"inputTokens": "input", "outputTokens": "output", "cacheReadInputTokens": "cache_read",
@@ -110,12 +117,18 @@ def usage_of(report: dict) -> dict:
     return out
 
 
+# a Claude session sets many variables of its own (its session, its messaging socket and token, the owner's account and
+# email, the desktop app's switches): every CLAUDE* variable is dropped, so a driver started from a session passes none
+# on. Kept by name: machine settings claude itself needs, such as CLAUDE_CODE_GIT_BASH_PATH (on Windows, where Bash is)
+KEEP_VARS = ("CLAUDE_CODE_GIT_BASH_PATH", "CLAUDE_CONFIG_DIR")
+DROP_VARS = ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_BASE_URL", "ANTHROPIC_MODEL")   # off the subscription
+
+
 def clean_env() -> dict:
     """The environment for a headless run: on the subscription (no API key, so claude logs in as the owner does), and
     none of this session's own variables (a driver started from a Claude session would otherwise pass them on)."""
     env = {k: v for k, v in os.environ.items()
-           if not k.startswith("CLAUDE_CODE_") and k not in ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_BASE_URL",
-                                                              "CLAUDECODE")}
+           if k in KEEP_VARS or not (k.startswith("CLAUDE") or k in DROP_VARS)}
     env["CLAUDE_CODE_DISABLE_AUTO_MEMORY"] = "1"
     return env
 
@@ -135,13 +148,15 @@ def claude_once(task: Path, prompt: str, timeout: float, model: str = MODEL, eff
         p = subprocess.run(claude_command(prompt, model, effort), cwd=task, env=clean_env(), capture_output=True,
                            text=True, encoding="utf-8", errors="replace", timeout=timeout)
     except subprocess.TimeoutExpired:
-        return {"is_error": True, "result": f"timed out after {timeout:.0f}s", "duration_ms": (time.time() - t0) * 1000}
+        return {"is_error": True, "result": f"timed out after {timeout:.0f}s", "duration_ms": (time.time() - t0) * 1000,
+                "unmeasured": "timed out: claude -p gave no report, so this attempt's spend is unknown"}
     try:
         rep = json.loads(p.stdout.strip().splitlines()[-1]) if p.stdout.strip() else {}
     except (json.JSONDecodeError, IndexError):
         rep = {}
     if not rep:
-        rep = {"is_error": True, "result": f"exit {p.returncode}: {(p.stderr or p.stdout)[-400:]}"}
+        rep = {"is_error": True, "result": f"exit {p.returncode}: {(p.stderr or p.stdout)[-400:]}",
+               "unmeasured": f"exit {p.returncode} with no report, so this attempt's spend is unknown"}
     rep.setdefault("duration_ms", (time.time() - t0) * 1000)
     if p.returncode and not rep.get("is_error"):
         rep["is_error"], rep["result"] = True, f"exit {p.returncode}: " + str(rep.get("result", ""))[:300]
@@ -161,7 +176,8 @@ def run_task(task: Path, kind: str, prompt: str, runner: Runner, timeout: float 
     have = lambda: all((task / o).exists() for o in OUTPUTS[kind])
 
     def result(ok: bool, error: str = "", reused: bool = False) -> Result:
-        r = Result(ok=ok, error=error, reused=reused, attempts=len(rec["attempts"]))
+        r = Result(ok=ok, error=error, reused=reused, attempts=len(rec["attempts"]),
+                   unmeasured=sum(1 for a in rec["attempts"] if a.get("unmeasured")))
         for a in rec["attempts"]:
             for k, v in (a.get("usage") or {}).items():
                 r.usage[k] = r.usage.get(k, 0) + int(v)
@@ -174,10 +190,18 @@ def run_task(task: Path, kind: str, prompt: str, runner: Runner, timeout: float 
     for i in range(retries + 1):
         if i:
             sleep(backoff * i)
+        aside = [o for o in WRITES[kind] if (task / o).exists()]
+        if aside:   # what an earlier attempt (or a run before records were kept) left: kept, out of the way
+            keep = task / "attempts" / str(len(rec["attempts"]))
+            keep.mkdir(parents=True, exist_ok=True)
+            for o in aside:
+                os.replace(task / o, keep / o)
         started = F.now()
         rep = runner(task, prompt, timeout)
         ok = not rep.get("is_error") and have()
-        rec["attempts"].append({"started": started, "ended": F.now(), "ok": ok, "usage": usage_of(rep),
+        unmeasured = rep.get("unmeasured")
+        rec["attempts"].append({"started": started, "ended": F.now(), "ok": ok,
+                                "usage": None if unmeasured else usage_of(rep), **({"unmeasured": unmeasured} if unmeasured else {}),
                                 "dollars": float(rep.get("total_cost_usd") or 0), "seconds": round(float(rep.get("duration_ms") or 0) / 1000, 1),
                                 "says": str(rep.get("result", ""))[:500], "session": rep.get("session_id"),
                                 **({} if ok else {"error": str(rep.get("result", ""))[:500] if rep.get("is_error") else
@@ -278,10 +302,11 @@ class Drive:
                     r = Result(ok=False, error=f"{type(e).__name__}: {e}")
                 self.tasks.append({"kind": kind, "id": ident, "task": str(task), "ok": r.ok, "reused": r.reused,
                                    "attempts": r.attempts, "usage": r.usage, "tokens": r.tokens,
-                                   "dollars": round(r.dollars, 4), "seconds": r.seconds})
+                                   "dollars": round(r.dollars, 4), "seconds": r.seconds, "unmeasured": r.unmeasured})
                 self.say(f"{kind} {ident}: " + ("done" if r.ok else f"FAILED: {r.error}")
                          + f" (${r.dollars:.2f}, {r.tokens:,} tokens, {r.seconds:.0f}s"
-                         + (", from an earlier run" if r.reused else "") + (f", {r.attempts} attempts" if r.attempts > 1 else "") + ")")
+                         + (", from an earlier run" if r.reused else "") + (f", {r.attempts} attempts" if r.attempts > 1 else "")
+                         + (f", {r.unmeasured} unmeasured" if r.unmeasured else "") + ")")
                 if not r.ok:
                     self.exceptions.append(f"{kind} {ident}: the task failed ({r.error}); its folder: {task}")
                     continue
@@ -293,6 +318,14 @@ class Drive:
 
     def _issue_args(self) -> list[str]:
         return ["--issues", *self.o.issues]
+
+    def open_issues(self) -> list[str]:
+        """The drive's issues with no shipped puzzle. Naming an issue lets harvest pages and pair rewrite it even when it
+        has shipped puzzles (blitz#162's guard), so the drive names only these to them: re-driving an issue to settle a
+        waiting puzzle never rewrites a shipped issue's pages or pairing. To redo one of those, run harvest by hand."""
+        from ..harvest.cli import shipped_issues
+        done = shipped_issues(self.repo)
+        return [i for i in self.o.issues if i not in done]
 
     def puzzles(self) -> dict[str, Path]:
         """The puzzle folders of the drive's issues."""
@@ -323,7 +356,13 @@ class Drive:
 
     def harvest(self) -> None:
         x = ["--xword-ocr", self.o.xword_ocr] if self.o.xword_ocr else []
-        base = [str(self.repo), *self._issue_args(), "--run", str(self.harvest_run)]
+        issues = self.open_issues()
+        if not issues:
+            self.say("harvest: every issue has shipped puzzles: left as harvested")
+            return
+        if len(issues) < len(self.o.issues):
+            self.say(f"harvest: {', '.join(i for i in self.o.issues if i not in issues)} left as harvested (shipped puzzles)")
+        base = [str(self.repo), "--issues", *issues, "--run", str(self.harvest_run)]
         scan = ["--cache", str(self.o.cache), *x]
         if self.blitz(["harvest", "scan", *base, *scan]):
             raise StageError(f"harvest scan failed (see {self.log_path})")
@@ -377,12 +416,12 @@ class Drive:
             self.say(f"count {i}: {c['counts']}")
 
     def pair(self) -> None:
-        need = [i for i in self.o.issues if i in self.counted or not (self.repo / "issues" / i / "pairing.json").exists()]
+        need = [i for i in self.open_issues() if i in self.counted or not (self.repo / "issues" / i / "pairing.json").exists()]
         if not need:
             self.say("pair: every issue paired, none counted again: nothing to do")
             return
         x = ["--xword-ocr", self.o.xword_ocr] if self.o.xword_ocr else []
-        if self.blitz(["harvest", "pair", str(self.repo), *self._issue_args(), *x, "--cache", str(self.o.cache),
+        if self.blitz(["harvest", "pair", str(self.repo), "--issues", *need, *x, "--cache", str(self.o.cache),
                        "--device", self.o.device, "--run", str(self.harvest_run)]):
             raise StageError("harvest pair failed")
 
@@ -534,23 +573,38 @@ class Drive:
                 break
         return self.summary(done)
 
+    def copies(self) -> list[str]:
+        """A waiting puzzle that looks like a copy of one shipped from the same issue (same printed title and grid size):
+        harvest counted it twice (two scans of one issue), so its calls are for a person to check, not to answer."""
+        ps = {pid: F.load(d, "puzzle.json") or {} for pid, d in self.puzzles().items()}
+        key = lambda p: (p.get("issue"), " ".join(str(p.get("title_printed") or "").lower().split()),
+                         json.dumps(p.get("grid_size"), sort_keys=True))
+        shipped = {key(p): pid for pid, p in ps.items() if p.get("state") == "shipped" and p.get("title_printed")}
+        return [f"copy? {pid} waits, and its title and grid size match {shipped[key(p)]}, shipped from the same issue: "
+                f"check it is a second count of that puzzle before answering its calls"
+                for pid, p in ps.items() if p.get("state") == "waiting" and key(p) in shipped]
+
     def summary(self, done: list[str]) -> dict:
+        self.exceptions += [c for c in self.copies() if c not in self.exceptions]
         states: dict[str, int] = {}
         for d in self.puzzles().values():
             states[self.state(d)] = states.get(self.state(d), 0) + 1
         by_kind: dict[str, dict] = {}
         for t in self.tasks:
-            k = by_kind.setdefault(t["kind"], {"tasks": 0, "run": 0, "failed": 0, "tokens": 0, "dollars": 0.0, "seconds": 0.0})
+            k = by_kind.setdefault(t["kind"], {"tasks": 0, "run": 0, "failed": 0, "tokens": 0, "dollars": 0.0, "seconds": 0.0,
+                                               "unmeasured_attempts": 0})
             k["tasks"] += 1
             k["failed"] += not t["ok"]
             if not t["reused"]:   # a task run in an earlier drive was counted there
                 k["run"] += 1
+                k["unmeasured_attempts"] += t.get("unmeasured", 0)
                 k["tokens"] += t["tokens"]
                 k["dollars"] = round(k["dollars"] + t["dollars"], 4)
                 k["seconds"] = round(k["seconds"] + t["seconds"], 1)
         wall = round(time.time() - self.t0, 1)
         out = {"batch": self.o.batch, "issues": self.o.issues, "stages": done, "states": states, "model_tasks": by_kind,
                "model_dollars": round(sum(k["dollars"] for k in by_kind.values()), 2), "driver_dollars": 0.0,
+               "unmeasured_attempts": sum(k["unmeasured_attempts"] for k in by_kind.values()),
                "wall_seconds": wall, "exceptions": self.exceptions, "made": F.now(), "tool": F.TOOL}
         if not self.o.dry_run:
             sp = Path(self.o.run_root) / "drive" / f"{self.o.batch}-{time.strftime('%Y%m%dT%H%M%S')}.json"
