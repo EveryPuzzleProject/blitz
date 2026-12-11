@@ -232,6 +232,8 @@ class Drive:
         self.tasks: list[dict] = []        # every model task this drive saw: kind, id, ok, reused, usage, dollars, seconds
         self.exceptions: list[str] = []    # what needs a person or a session: a failed task, a refused collect, a stage error
         self.counted: set[str] = set()
+        self.out: list[str] = []           # the last blitz command's output lines
+        self.shipped = 0
         self.t0 = time.time()
 
     # -- plumbing
@@ -246,12 +248,14 @@ class Drive:
     def _blitz(self, args: list[str]) -> int:
         """A blitz command, as the run sessions ran it, in a child process (scan, pages, map-task, pair, ship, results)."""
         self.say("blitz " + " ".join(args))
+        self.out = []
         if self.o.dry_run:
             return 0
         p = subprocess.Popen([sys.executable, "-m", "blitz.cli", *args], text=True, encoding="utf-8", errors="replace",
                              stdout=subprocess.PIPE, stderr=subprocess.STDOUT, bufsize=1)
         for line in p.stdout:   # streamed, so a long scan shows its progress in the log as it goes
             if line.strip() and "SSL_CERT" not in line:
+                self.out.append(line.rstrip())
                 self.say("  " + line.rstrip())
         return p.wait()
 
@@ -501,6 +505,12 @@ class Drive:
             return
         if self.blitz(["puzzle", "ship", *dirs]):
             raise StageError("puzzle ship failed")
+        # a puzzle ship refused (an id another folder shipped, say) is an exception for a person, not a quiet line
+        for line in self.out:
+            if ": not shipped: " in line:
+                self.exceptions.append(f"ship {line.strip()}")
+            elif ": shipped as " in line:
+                self.shipped += 1
 
     def results(self) -> None:
         if self.blitz(["puzzle", "results", str(self.repo)]):
@@ -546,7 +556,7 @@ class Drive:
             sp = Path(self.o.run_root) / "drive" / f"{self.o.batch}-{time.strftime('%Y%m%dT%H%M%S')}.json"
             sp.write_text(json.dumps(out, indent=1), encoding="utf-8")
             out["summary_file"] = str(sp)
-            if any(k["run"] for k in by_kind.values()) or "ship" in done:
+            if any(k["run"] for k in by_kind.values()) or self.shipped:
                 self.cost_row(out)
         self.say(f"drive {self.o.batch}: done in {wall / 60:.1f} min; states {states}; model tasks "
                  + "; ".join(f"{k}: {v['run']} run (${v['dollars']:.2f})" for k, v in by_kind.items())

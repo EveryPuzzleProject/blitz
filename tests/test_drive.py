@@ -236,3 +236,20 @@ def test_a_leaf_whose_fetch_failed_is_scanned_again(tmp_path):
 
     s = D.Drive(o, runner=FakeClaude(), blitz=still_failing, sleep=lambda s: None).run()
     assert s["exceptions"] == ["scan 2000-01-01: leaves [53] could not be fetched; the issue goes on without them"]
+
+
+def test_a_refused_ship_is_an_exception(tmp_path):
+    repo, cache = repo_with_puzzle(tmp_path)
+    p = F.load(repo / "puzzles" / "p1", "puzzle.json")
+    F.save(repo / "puzzles" / "p1", "puzzle.json", {**p, "state": "settled"})
+    o = D.Options(repo=repo, issues=["2000-01-01"], batch="test-2000", run_root=tmp_path / "runs", stages=("ship",), cache=cache)
+    drv = D.Drive(o, runner=FakeClaude(), sleep=lambda s: None)
+
+    def blitz(args):
+        drv.out = ["p1: not shipped: games2000-01-01b shipped from another folder (p0)", "1 refused, 0 shipped"]
+        return 0
+
+    drv.blitz = blitz
+    s = drv.run()
+    assert s["exceptions"] == ["ship p1: not shipped: games2000-01-01b shipped from another folder (p0)"]
+    assert RS.cost_rows(repo, "test-2000") == []   # nothing ran, nothing shipped: no cost row
