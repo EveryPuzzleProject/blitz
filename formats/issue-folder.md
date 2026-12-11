@@ -68,7 +68,11 @@ What holds for the publication as a rule (`src/blitz/harvest/rules.py`):
   `size` (the cached image's pixels: every box in these files is in them), `records` (the xword-ocr stage records).
 - `grids`: `id` `s<n>-L<leaf>-g<k>`, `box`, `quad`, `rows`, `cols`, `cells` (`#` black, `.` white, letters for a
   filled grid), `filled`, `pitch`, `from` (`layout` or `answer-layout`), `same_as` (the main scan's grid this one
-  duplicates: same black squares, same folio, or a leaf within 3 where either has no folio).
+  duplicates) and `same_by`: `folio` (same black squares, same folio, or a leaf within 3 where either has no folio,
+  filled or not alike), or `align` (issue-pages/5: same black squares on a grid of at least 100 squares with 8 black,
+  where the folios disagree or are missing, chosen so the matched pairs keep both scans' page order; a puzzle never
+  matches its own key, printed pages later in both. GAMES 1986-01's backup folio map goes wrong mid-issue and 1986-02's
+  main has none: before 5, six crosswords were counted twice, once a scan).
 - `blocks`: the OCR lines outside the grids, grouped into columns: `id` `b<k>` (reading order), `box`, `n` lines,
   `clue_lines` (lines that start with a number), `numbers` (those numbers), `heading` (ACROSS or DOWN), `first`.
 - `pointers`: every pointer phrase: `kind` (`answers-at`, `answers-elsewhere`, `answer-heading`, `continued-on`,

@@ -428,3 +428,50 @@ def test_harvest_leaves_shipped_issues_alone_unless_named(tmp_path):
     old = {"version": "issue-pages/3", "made": "x", "tool": "t", "pages": [1]}
     assert HC.same_content(old, {**old, "version": "issue-pages/4", "made": "y"})
     assert not HC.same_content(old, {**old, "pages": [2]}) and not HC.same_content(None, old)
+
+
+def _grid(gid, seed, size=15, filled=False, box=(100, 100, 900, 900), blank=False):
+    """A size x size grid whose black squares come from `seed` (one pattern a seed)."""
+    import random
+    r = random.Random(seed)
+    cells = ["".join("." if blank or r.random() > 0.17 else "#" for _ in range(size)) for _ in range(size)]
+    if filled:
+        cells = [row.replace(".", "A") for row in cells]
+    return {"id": gid, "box": list(box), "rows": size, "cols": size, "filled": filled, "cells": cells}
+
+
+def _page(s, leaf, folio, grids):
+    return {"id": P.page_id(s, leaf), "s": s, "leaf": leaf, "folio": folio, "size": [1000, 1400], "grids": grids}
+
+
+def test_duplicates_align_scans_whose_folios_disagree():
+    """GAMES 1986-01: the backup's folio map goes wrong mid-issue and its leaves drift from the main's (an insert it
+    lacks), so the folio rule found one copy of six. Aligned, each puzzle meets its copy, a puzzle never meets its own
+    key (pages later in both scans, the same black squares), and a blank grid meets nothing."""
+    main = [_page(0, 30, 25, [_grid("s0-L030-g1", 1)]),
+            _page(0, 36, 31, [_grid("s0-L036-g1", 2)]),
+            _page(0, 38, 33, [_grid("s0-L038-g1", 3, size=21, filled=True)]),   # the finder calls a dense grid filled
+            _page(0, 44, 39, [_grid("s0-L044-g1", 4, box=(100, 800, 900, 1300)),   # two on a page, the finder's
+                              _grid("s0-L044-g2", 5, box=(100, 100, 900, 700))]),  # order the other way about
+            _page(0, 50, 45, [_grid("s0-L050-g1", 0, blank=True)]),
+            _page(0, 77, 72, [_grid("s0-L077-g1", 3, size=21, filled=True), _grid("s0-L077-g2", 2, filled=True,
+                                                                                     box=(100, 950, 500, 1350))])]
+    other = [_page(1, 26, 25, [_grid("s1-L026-g1", 1)]),          # folio right: the folio rule's
+             _page(1, 30, 6, [_grid("s1-L030-g1", 2)]),           # folio wrong from here on
+             _page(1, 32, 8, [_grid("s1-L032-g1", 3, size=21)]),
+             _page(1, 36, 12, [_grid("s1-L036-g1", 5, box=(100, 100, 900, 700)),
+                               _grid("s1-L036-g2", 4, box=(100, 800, 900, 1300))]),
+             _page(1, 40, 16, [_grid("s1-L040-g1", 0, blank=True)]),
+             _page(1, 65, 60, [_grid("s1-L065-g1", 3, size=21, filled=True)])]
+    dups = dict(map(tuple, P.duplicates(main + other)))
+    assert dups == {"s1-L026-g1": "s0-L030-g1", "s1-L030-g1": "s0-L036-g1", "s1-L032-g1": "s0-L038-g1",
+                    "s1-L036-g1": "s0-L044-g2", "s1-L036-g2": "s0-L044-g1", "s1-L065-g1": "s0-L077-g1"}
+    by = {g["id"]: g.get("same_by") for p in other for g in p["grids"]}
+    assert by["s1-L026-g1"] == "folio" and by["s1-L030-g1"] == "align" and by["s1-L040-g1"] is None
+
+
+def test_duplicates_keep_the_folio_rule_when_a_page_is_photographed_twice():
+    """GAMES 1983-05: the backup has one 15x15 on leaves 32 and 34; both stay duplicates of the main's one grid."""
+    main = [_page(0, 32, None, [_grid("s0-L032-g1", 7)])]
+    other = [_page(1, 32, 31, [_grid("s1-L032-g1", 7)]), _page(1, 34, 43, [_grid("s1-L034-g1", 7)])]
+    assert sorted(map(tuple, P.duplicates(main + other))) == [("s1-L032-g1", "s0-L032-g1"), ("s1-L034-g1", "s0-L032-g1")]
