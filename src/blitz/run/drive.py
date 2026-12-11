@@ -48,6 +48,7 @@ from . import folder as F
 MODEL = "claude-opus-5-5"
 STAGES = ("harvest", "map", "pair", "batch", "read", "settle", "adjudicate", "ship", "results")
 DEFAULT_STAGES = tuple(s for s in STAGES if s != "ship")
+ABANDONED_AFTER = 30 * 60   # seconds: a subagent transcript that has not ended and not grown for this long was stopped
 TASK_FILE = ".drive-task.json"   # in a task folder: when the drive listed it, its kind and its prompt
 AT_ONCE = 4                       # subagents the session runs at a time (the owner's limit, 2026-12-11)
 
@@ -75,8 +76,8 @@ PUBLICATION_NAMES = {"games": "GAMES magazine"}
 PRICES = {"claude-opus-5-5": {"input": 4.0, "output": 20.0, "cache_read": 0.2, "cache_write_5m": 5.0, "cache_write_1h": 8.0},
           "claude-fable-5-2": {"input": 8.0, "output": 40.0, "cache_read": 0.2, "cache_write_5m": 10.0, "cache_write_1h": 16.0},
           "claude-sonnet-5-5": {"input": 2.0, "output": 10.0, "cache_read": 0.1, "cache_write_5m": 2.5, "cache_write_1h": 4.0},
-          # Haiku 5.5's prices hold for prompts up to 100K tokens; a call whose prompt is longer is priced at its `long`
-          # rates ($0.50 / $2.50, the cache kinds alike)
+          # Haiku 5.5's prices hold for prompts up to 100K tokens; a call whose prompt is longer (input, cache reads and
+          # cache writes together) is priced at its `long` rates ($0.50 / $2.50, the cache kinds alike)
           "claude-haiku-5-5": {"input": 0.1, "output": 0.5, "cache_read": 0.01, "cache_write_5m": 0.125, "cache_write_1h": 0.2,
                                "long": {"over": 100_000, "input": 0.5, "output": 2.5, "cache_read": 0.05,
                                         "cache_write_5m": 0.625, "cache_write_1h": 1.0}}}
@@ -169,6 +170,16 @@ def ended(f: Path) -> bool:
         return False
     m = last.get("message") or {}
     return bool(last.get("toolEndsTurn")) or (last.get("type") == "assistant" and m.get("stop_reason") == "end_turn")
+
+
+def abandoned(f: Path, now: float | None = None) -> bool:
+    """A subagent that stopped without finishing (stopped, crashed, out of usage): its transcript has not ended and
+    has not grown for ABANDONED_AFTER seconds. Its task is listed again; its usage counts when the task is collected."""
+    try:
+        idle = (now or time.time()) - f.stat().st_mtime
+    except OSError:
+        return False
+    return idle > ABANDONED_AFTER and not ended(f)
 
 
 def measure(files: list[Path]) -> Result:
@@ -309,13 +320,19 @@ class Drive:
             model = model_of(ident) if model_of else MODEL
             rec = json.loads((task / TASK_FILE).read_text(encoding="utf-8")) if (task / TASK_FILE).exists() else {}
             found = find_transcripts(task, self.transcripts, float(rec.get("listed_ts") or 0)) if rec else []
-            if found and not all(ended(f) for f in found):
+            done = [f for f in found if ended(f)]
+            dead = [f for f in found if f not in done and abandoned(f)]
+            if len(done) + len(dead) < len(found):
                 # its subagent is still at work: its outputs may change and its transcript grow, so it is neither
                 # collected (a partial out.xd, an undercounted cost) nor listed again (a second subagent on one task)
                 self.running.append({"kind": kind, "id": ident, "task": str(task)})
                 self.say(f"{kind} {ident}: its subagent is still working")
                 continue
-            if all((task / o).exists() for o in OUTPUTS[kind]):
+            if dead and not done:
+                # every subagent on it stopped without finishing: what it left is not an answer, so it is listed again
+                self.exceptions.append(f"{kind} {ident}: its subagent stopped without finishing ({', '.join(f.name for f in dead)}, "
+                                       f"idle over {ABANDONED_AFTER // 60} min): listed again; its usage counts when the task is collected")
+            if (done or not found) and all((task / o).exists() for o in OUTPUTS[kind]):
                 r = measure(found) if found else Result(ok=True)
                 self.tasks.append({"kind": kind, "id": ident, "task": str(task), "usage": r.usage, "tokens": r.tokens or 0,
                                    "dollars": round(r.dollars, 4) if r.measured else 0.0, "seconds": r.seconds,
@@ -347,9 +364,10 @@ class Drive:
                 keep.mkdir(parents=True, exist_ok=True)
                 for o in aside:
                     os.replace(task / o, keep / o)
-            if not (task / TASK_FILE).exists():   # the first listing: transcripts from then on are this task's
-                (task / TASK_FILE).write_text(json.dumps({"kind": kind, "listed": F.now(), "listed_ts": time.time(),
-                                                          "prompt": prompt, "model": model}, indent=1), encoding="utf-8")
+            if not rec:   # the first listing: transcripts from then on are this task's
+                rec = {"kind": kind, "listed": F.now(), "listed_ts": time.time()}
+            rec.update(prompt=prompt, model=model)   # what this listing asks for (a later --reader-model may change it)
+            (task / TASK_FILE).write_text(json.dumps(rec, indent=1), encoding="utf-8")
         n = sum(1 for t in self.ready if t["kind"] == kind)
         if n:
             self.say(f"{kind}: {n} task(s) ready for the session's subagents")
@@ -775,6 +793,9 @@ def reader_models(given: list[str] | None) -> tuple[str, str] | None:
         return None
     if len(given) > 2:
         raise SystemExit("--reader-model takes one model, or two (reading 1's and reading 2's)")
+    unknown = [m for m in given if m not in PRICES]
+    if unknown:
+        raise SystemExit(f"--reader-model: {', '.join(unknown)} has no list price in blitz drive (known: {', '.join(PRICES)})")
     return (given[0], given[-1])
 
 

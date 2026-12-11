@@ -156,10 +156,17 @@ The saving holds either way; the table uses whichever way each reading ran.
   self-check. The drive used to collect such a task as finished, and could list it again.
   - Now a task whose transcript has not ended is reported as running: neither collected nor listed.
   - A transcript has ended when its `.meta.json` says finished, or its last line ends the turn.
+  - A subagent that stopped without finishing would leave its task running forever. Once its transcript has not grown
+    for 30 minutes (`ABANDONED_AFTER`) and no other subagent on the task has finished, the task is listed again with
+    an exception. Its usage counts when the task is collected.
+- **A task listed again takes this listing's model**, in the ready list and in `.drive-task.json`.
+- **`--reader-model` names must have a list price** in the drive.
 - **Tests** (tests/test_drive.py):
   - `test_reader_models_are_listed_per_reading_and_recorded_from_the_transcript`;
   - `test_haiku_calls_over_100k_prompt_tokens_are_priced_at_its_long_rates`;
-  - `test_a_task_whose_subagent_is_still_working_is_neither_collected_nor_listed_again`.
+  - `test_a_task_whose_subagent_is_still_working_is_neither_collected_nor_listed_again`;
+  - `test_a_subagent_that_stopped_without_finishing_is_abandoned_and_its_task_listed_again`;
+  - `test_reader_model_names_must_have_a_price`.
 
 ## Several puzzles in one process (not built)
 

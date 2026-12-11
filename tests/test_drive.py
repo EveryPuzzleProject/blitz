@@ -508,3 +508,56 @@ def test_a_task_whose_subagent_is_still_working_is_neither_collected_nor_listed_
     s = drive(repo, cache, tmp_path, None, stages=("read", "settle"))[-1]
     assert s["running"] == [] and s["model_tasks"]["read"]["run"] == 2 and F.readings(d) == [1, 2]
     assert D.ended(root / "agent-1.jsonl") and D.ended(root / "agent-2.jsonl")
+
+
+def test_a_subagent_that_stopped_without_finishing_is_abandoned_and_its_task_listed_again(tmp_path, monkeypatch):
+    """A subagent that never ends (stopped, crashed, out of usage) would keep its task running forever. Once its
+    transcript has not grown for ABANDONED_AFTER, the task is listed again with an exception, what it left set aside,
+    and on the model this listing names (the task file follows). A second subagent's finished transcript beside the
+    dead one lets the task be collected, both counted."""
+    import os
+    fake_trace(monkeypatch)
+    repo, cache = repo_with_puzzle(tmp_path)
+    ss = drive(repo, cache, tmp_path, None, stages=("read", "settle"))
+    tasks = json.loads(Path(ss[0]["ready_file"]).read_text(encoding="utf-8"))["tasks"]
+    root = tmp_path / "claude-projects" / "proj" / "sess" / "subagents"
+    t1, t2 = (Path(t["task"]) for t in tasks)
+    # reading 1's subagent wrote out.xd, then stopped before its self-check ended its turn; reading 2's finished
+    transcript(root / "agent-1.jsonl", tasks[0]["prompt"], ended=False)
+    (t1 / "out.xd").write_text(HEAD + GRID + CLUES, encoding="utf-8")
+    (t1 / "doubts.tsv").write_text("\t".join(F.DOUBT_COLUMNS) + "\n", encoding="utf-8")
+    transcript(root / "agent-2.jsonl", tasks[1]["prompt"])
+    for o, text in (("out.xd", HEAD + GRID + CLUES), ("doubts.tsv", "\t".join(F.DOUBT_COLUMNS) + "\n"), ("notes.md", "3x3\n")):
+        (t2 / o).write_text(text, encoding="utf-8")
+    # within ABANDONED_AFTER it is still working
+    s = drive(repo, cache, tmp_path, None, stages=("read", "settle"))[-1]
+    assert [r["id"] for r in s["running"]] == ["p1 reading 1"] and s["ready"] == []
+    old = time.time() - D.ABANDONED_AFTER - 60   # listed, and last written to, over ABANDONED_AFTER ago
+    rec = json.loads((t1 / D.TASK_FILE).read_text(encoding="utf-8"))
+    (t1 / D.TASK_FILE).write_text(json.dumps({**rec, "listed_ts": old - 60}), encoding="utf-8")
+    os.utime(root / "agent-1.jsonl", (old, old))
+    assert D.abandoned(root / "agent-1.jsonl") and not D.abandoned(root / "agent-2.jsonl")
+    sonnet = ("claude-sonnet-5-5", "claude-opus-5-5")   # the run's readers changed meanwhile
+    s = drive(repo, cache, tmp_path, None, stages=("read", "settle"), reader_models=sonnet)[-1]
+    listed = json.loads(Path(s["ready_file"]).read_text(encoding="utf-8"))["tasks"]
+    assert s["running"] == [] and [(t["id"], t["model"]) for t in listed] == [("p1 reading 1", "claude-sonnet-5-5")]
+    assert any("p1 reading 1: its subagent stopped without finishing (agent-1.jsonl" in e for e in s["exceptions"])
+    assert not (t1 / "out.xd").exists() and (t1 / "attempts" / "0" / "out.xd").exists()   # set aside, not collected
+    assert json.loads((t1 / D.TASK_FILE).read_text(encoding="utf-8"))["model"] == "claude-sonnet-5-5"
+    d = repo / "puzzles" / "p1"
+    assert F.readings(d) == [2]
+    # a second subagent, beside the dead one, finishes on the model listed: collected, both transcripts counted
+    transcript(root / "agent-3.jsonl", listed[0]["prompt"], model="claude-sonnet-5-5")
+    for o, text in (("out.xd", HEAD + GRID + CLUES), ("doubts.tsv", "\t".join(F.DOUBT_COLUMNS) + "\n"), ("notes.md", "3x3\n")):
+        (t1 / o).write_text(text, encoding="utf-8")
+    s = drive(repo, cache, tmp_path, None, stages=("read", "settle"), reader_models=sonnet)[-1]
+    assert s["running"] == [] and s["ready"] == [] and F.readings(d) == [1, 2]
+    r1 = F.load(d, "readings/1.json")
+    assert r1["usage"] == {k: 2 * v for k, v in USAGE.items()} and set(r1["models"]) == {"claude-opus-5-5", "claude-sonnet-5-5"}
+    assert not any("listed for" in e for e in s["exceptions"])
+
+
+def test_reader_model_names_must_have_a_price():
+    import pytest
+    with pytest.raises(SystemExit, match="claude-sonet-5-5 has no list price"):
+        D.reader_models(["claude-opus-5-5", "claude-sonet-5-5"])
