@@ -74,6 +74,20 @@ def _num(v) -> float:
         return 0.0
 
 
+def _measured(rec: dict) -> bool:
+    """A model task whose runner measured its usage by kind and its dollars (blitz drive, from `claude -p`'s report)."""
+    return isinstance(rec.get("usage"), dict) and str(rec.get("dollars", "")).strip() != ""
+
+
+def task_dollars(rec: dict) -> float:
+    """A model task's dollars: as measured when its record has them, else its tokens at the blended rate. Records made from
+    the Agent tool's usage notice (GAMES 1983-85) hold the agent's last context size, not its whole use, so the blend
+    understates them (blitz design/run-driver.md)."""
+    if not rec:
+        return 0.0
+    return _num(rec.get("dollars")) if _measured(rec) else _num(rec.get("tokens")) * PER_M / 1e6   # unrounded: summed, then rounded
+
+
 def _title(d: Path) -> str:
     t = d / "transcription.xd"
     if t.exists():
@@ -120,7 +134,9 @@ def puzzle_row(d: Path) -> dict:
                             for x in dec.get("misprints_proposed") or [] if x.get("unconfirmed")],
             "model": {"readings": len(reads), "tokens": sum(int(r.get("tokens") or 0) for r in reads) + int(adj.get("tokens") or 0),
                       "seconds": round(sum(_num(r.get("seconds")) for r in reads) + _num(adj.get("seconds")), 1),
-                      "adjudicator_tokens": int(adj.get("tokens") or 0)},
+                      "adjudicator_tokens": int(adj.get("tokens") or 0),
+                      "dollars": round(sum(task_dollars(r) for r in reads) + task_dollars(adj), 4),
+                      "measured": sum(1 for r in reads + ([adj] if adj else []) if _measured(r))},
             "audit": audit(d), "thumb": thumb(p), **({"not_located": not_located(p)} if state == "counted" else {})}
 
 
@@ -184,6 +200,7 @@ def issue_count(repo: Path, issue: str) -> dict:
     c = ct.get("counts") or {}
     return {"issue": issue, "printed": c.get("printed"), "in_scope": c.get("in_scope"), "out": (c.get("by_state") or {}).get("out"),
             "map_tokens": int(mp.get("tokens") or 0), "map_seconds": _num(mp.get("seconds")),
+            "map_dollars": task_dollars(mp), "map_measured": _measured(mp),
             "counted": bool(ct)}
 
 
@@ -281,7 +298,9 @@ def batch_result(repo: Path, name: str, pids: list[str]) -> dict:
     in_batch = {i["issue"]: sum(r["issue"] == i["issue"] for r in rows) for i in issues}
     map_tokens = sum(i["map_tokens"] * in_batch[i["issue"]] / max(1, i["in_scope"] or 1) for i in issues)
     map_seconds = sum(i["map_seconds"] * in_batch[i["issue"]] / max(1, i["in_scope"] or 1) for i in issues)
+    map_dollars = sum(i["map_dollars"] * in_batch[i["issue"]] / max(1, i["in_scope"] or 1) for i in issues)
     model_tokens = sum(r["model"]["tokens"] for r in rows)
+    model_dollars = sum(r["model"]["dollars"] for r in rows)
     model_seconds = sum(r["model"]["seconds"] for r in rows)
     every = cost_rows(repo, name)
     ops = [o for o in every if (o.get("kind") or "operating").strip() != "development"]
@@ -292,15 +311,17 @@ def batch_result(repo: Path, name: str, pids: list[str]) -> dict:
     owner = sum(_num(o.get("owner_messages")) for o in ops)
     # a row's own dollars (worked out from its session's token kinds) stand; a row without them takes the blend
     op_dollars = sum(row_dollars(o) for o in ops)
-    dollars = round(_dollars(model_tokens + map_tokens) + op_dollars, 2)
+    dollars = round(model_dollars + map_dollars + op_dollars, 2)
     tokens = model_tokens + map_tokens + op_tokens
     shipped = states["shipped"]
     hours = (model_seconds + map_seconds) / 3600 + op_hours
     per = (lambda v, nd=2: round(v / shipped, nd) if shipped else None)
     cost = {"model": {"tokens": model_tokens, "seconds": round(model_seconds, 1), "readings": sum(r["model"]["readings"] for r in rows),
-                      "adjudicator_tokens": sum(r["model"]["adjudicator_tokens"] for r in rows), "dollars": _dollars(model_tokens),
-                      "hours": round(model_seconds / 3600, 2), "from": "readings/<n>.json tokens and seconds; compare.json adjudication"},
-            "harvest_map": {"tokens": round(map_tokens), "seconds": round(map_seconds, 1), "hours": round(map_seconds / 3600, 2), "dollars": _dollars(map_tokens),
+                      "adjudicator_tokens": sum(r["model"]["adjudicator_tokens"] for r in rows), "dollars": round(model_dollars, 2),
+                      "measured": sum(r["model"]["measured"] for r in rows),
+                      "hours": round(model_seconds / 3600, 2), "from": "readings/<n>.json tokens and seconds; compare.json adjudication; "
+                                                                      "a task's own measured dollars where it has them, else the blend"},
+            "harvest_map": {"tokens": round(map_tokens), "seconds": round(map_seconds, 1), "hours": round(map_seconds / 3600, 2), "dollars": round(map_dollars, 2),
                             "from": "issues/<issue>/map.json tokens and seconds, shared evenly among each issue's puzzles in scope"},
             "operating": {"tokens": round(op_tokens), "hours": round(op_hours, 2), "owner_messages": int(owner), "rows": ops, "dollars": round(op_dollars, 2),
                           "from": f"batches/{name}.cost.tsv" if ops else f"batches/{name}.cost.tsv: no rows yet"},

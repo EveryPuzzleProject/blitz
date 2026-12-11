@@ -120,11 +120,12 @@ class BadDoubts(ValueError):
 
 
 def collect(puzzle: Path, task: Path, n: int, model: str, tokens: int | None, seconds: float | None,
-            role: str = "reader", note: str = "", supersedes: int | None = None) -> dict:
+            role: str = "reader", note: str = "", supersedes: int | None = None, cost: dict | None = None) -> dict:
     """Copy a reader's files into readings/<n>.* and write readings/<n>.json. A reading is never overwritten.
     The doubts are checked first (every `where` a value of this reading, confidence and how from the rules);
     collect refuses a reading whose doubts fail, so a doubt can never be dropped unseen later. A re-read by a
-    reader names the reading it supersedes: puzzle.json's `voting` then has the new one in its place."""
+    reader names the reading it supersedes: puzzle.json's `voting` then has the new one in its place. `cost`, when the
+    task's runner measured it (blitz drive): {usage: tokens by kind, dollars, dollars_from}, kept beside tokens."""
     rd = puzzle / "readings"
     rd.mkdir(exist_ok=True)
     if (rd / f"{n}.xd").exists():
@@ -150,7 +151,8 @@ def collect(puzzle: Path, task: Path, n: int, model: str, tokens: int | None, se
     meta = {"reading": n, "role": role, "model": model, "rules": info["rules"], "pages": info["pages"],
             "tokens": tokens, "seconds": seconds, "made": F.now(), "tool": F.TOOL,
             "xd": F.text_sha(rd / f"{n}.xd"), "doubts": F.text_sha(rd / f"{n}.doubts.tsv"), "notes": notes,
-            **({"supersedes": supersedes} if supersedes is not None else {}), **({"note": note} if note else {})}
+            **({"supersedes": supersedes} if supersedes is not None else {}), **({"note": note} if note else {}),
+            **(cost or {})}
     F.save(puzzle, f"readings/{n}.json", meta)
     p = F.load(puzzle, "puzzle.json")
     if supersedes is not None:
