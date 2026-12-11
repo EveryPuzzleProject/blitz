@@ -175,6 +175,7 @@ On this slice: readers 75% ($16.57), map agents 24% ($5.34), adjudication under 
   - **Why this copy is affected:** a previous owner's answers in it make the finder call it filled, so its map task never had leaf 46.
   - **Next fix:** give a map task the pages a "(Continued)" title chain reaches, two leaves out for a big grid. Then re-map the issue and re-read this puzzle.
 - **A reading task is reused by puzzle id** (`read/<batch>-tasks.tsv`) without checking it was prepared from the current puzzle. The 1986 re-run set the old run's folders aside by hand. The task list should record the puzzle's fingerprint.
+- **A blank-and-filled pair within 3 leaves still chains with no anchor.** Suppose a puzzle's answer is printed within 3 pages of it, and the main scan lacks the puzzle's leaf. Then the puzzle could still be taken for a copy of its key. No such case is known in GAMES, where keys are printed at the back. Needing an anchor for every blank-and-filled pair would close it.
 - **Blockless or barred grids never align** between scans (they have fewer than 8 black squares). The drive's `copies()` lists a waiting copy of a shipped puzzle, and count could flag two in-scope grids from different scans with the same size and title.
 
 ## How a run goes now
