@@ -152,6 +152,25 @@ def find_transcripts(task: Path, root: Path, since: float) -> list[Path]:
     return sorted(out)
 
 
+def ended(f: Path) -> bool:
+    """Has this subagent finished? Claude Code marks it in the transcript's meta file (`finished`); failing that, its
+    last line ends its turn (a final answer, or the hand-back tool's result). A reader writes out.xd before its
+    self-check, so outputs on disk alone do not mean the task is done."""
+    meta = f.with_name(f.name[:-len(".jsonl")] + ".meta.json")
+    try:
+        if json.loads(meta.read_text(encoding="utf-8")).get("finished"):
+            return True
+    except (OSError, json.JSONDecodeError):
+        pass
+    try:
+        lines = [l for l in f.read_text(encoding="utf-8").splitlines() if l.strip()]
+        last = json.loads(lines[-1]) if lines else {}
+    except (OSError, json.JSONDecodeError):
+        return False
+    m = last.get("message") or {}
+    return bool(last.get("toolEndsTurn")) or (last.get("type") == "assistant" and m.get("stop_reason") == "end_turn")
+
+
 def measure(files: list[Path]) -> Result:
     """Usage by kind, dollars and seconds from subagent transcripts: each model call once (a call's content blocks are
     written as several lines with the same message id and usage)."""
@@ -245,6 +264,7 @@ class Drive:
         self.lock = threading.Lock()
         self.tasks: list[dict] = []        # every model task this drive collected: kind, id, usage, dollars, seconds
         self.ready: list[dict] = []        # model tasks listed for the session's subagents: kind, id, task, prompt
+        self.running: list[dict] = []      # listed tasks whose subagent is still working: neither collected nor listed again
         self.ready_path = Path(o.run_root) / "drive" / f"{o.batch}-ready.json"
         self.exceptions: list[str] = []    # what needs a person or a session: a failed task, a refused collect, a stage error
         self.counted: set[str] = set()
@@ -287,9 +307,15 @@ class Drive:
         for ident, task in jobs:
             prompt = PROMPTS[kind].format(task=str(task), **names)
             model = model_of(ident) if model_of else MODEL
+            rec = json.loads((task / TASK_FILE).read_text(encoding="utf-8")) if (task / TASK_FILE).exists() else {}
+            found = find_transcripts(task, self.transcripts, float(rec.get("listed_ts") or 0)) if rec else []
+            if found and not all(ended(f) for f in found):
+                # its subagent is still at work: its outputs may change and its transcript grow, so it is neither
+                # collected (a partial out.xd, an undercounted cost) nor listed again (a second subagent on one task)
+                self.running.append({"kind": kind, "id": ident, "task": str(task)})
+                self.say(f"{kind} {ident}: its subagent is still working")
+                continue
             if all((task / o).exists() for o in OUTPUTS[kind]):
-                rec = json.loads((task / TASK_FILE).read_text(encoding="utf-8")) if (task / TASK_FILE).exists() else {}
-                found = find_transcripts(task, self.transcripts, float(rec.get("listed_ts") or 0))
                 r = measure(found) if found else Result(ok=True)
                 self.tasks.append({"kind": kind, "id": ident, "task": str(task), "usage": r.usage, "tokens": r.tokens or 0,
                                    "dollars": round(r.dollars, 4) if r.measured else 0.0, "seconds": r.seconds,
@@ -631,7 +657,7 @@ class Drive:
                 self.exceptions.append(f"{s}: {e}")
                 self.say(f"STOPPED at {s}: {e}")
                 break
-            if self.ready:   # the next stages need these tasks' outputs
+            if self.ready or self.running:   # the next stages need these tasks' outputs
                 break
         self.write_ready()
         return self.summary(done)
@@ -678,6 +704,7 @@ class Drive:
                "model_dollars": round(sum(k["dollars"] for k in by_kind.values()), 2), "driver_dollars": 0.0,
                "unmeasured": sum(k["unmeasured"] for k in by_kind.values()),
                "ready": [{k: t[k] for k in ("kind", "id", "task")} for t in self.ready],
+               "running": self.running,
                **({"ready_file": str(self.ready_path)} if self.ready and not self.o.dry_run else {}),
                "wall_seconds": wall, "exceptions": self.exceptions, "made": F.now(), "tool": F.TOOL}
         if not self.o.dry_run:

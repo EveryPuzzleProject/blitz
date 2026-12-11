@@ -23,12 +23,16 @@ USAGE = {"input": 6, "output": 40, "cache_read": 1500, "cache_write": 200}
 DOLLARS = round((6 * 4 + 40 * 20 + 1500 * 0.2 + 200 * 5) / 1e6, 4)
 
 
-def transcript(path: Path, prompt: str, calls=(("m1", CALL1), ("m1", CALL1), ("m2", CALL2)), model="claude-opus-5-5") -> None:
+def transcript(path: Path, prompt: str, calls=(("m1", CALL1), ("m1", CALL1), ("m2", CALL2)), model="claude-opus-5-5",
+               ended: bool = True) -> None:
+    """A subagent transcript; `ended`: its last call ends its turn (the subagent has finished)."""
     path.parent.mkdir(parents=True, exist_ok=True)
     lines = [{"type": "user", "timestamp": "2026-12-11T10:00:00Z", "message": {"role": "user", "content": prompt}}]
     for k, (mid, u) in enumerate(calls):
+        last = ended and k == len(calls) - 1
         lines.append({"type": "assistant", "timestamp": f"2026-12-11T10:00:{6 * (k + 1):02d}Z",
-                      "message": {"id": mid, "model": model, "usage": u, "content": [{"type": "text", "text": "x"}]}})
+                      "message": {"id": mid, "model": model, "usage": u, "content": [{"type": "text", "text": "x"}],
+                                  "stop_reason": "end_turn" if last else "tool_use"}})
     path.write_text("\n".join(json.dumps(x) for x in lines) + "\n", encoding="utf-8")
 
 
@@ -473,3 +477,34 @@ def test_haiku_calls_over_100k_prompt_tokens_are_priced_at_its_long_rates(tmp_pa
     r = D.measure([f])
     assert round(r.dollars, 8) == round((5 * 0.1 + 30 * 0.5 + 1000 * 0.01 + 200 * 0.125
                                          + 10 * 0.5 + 100 * 2.5 + 120_000 * 0.05) / 1e6, 8)
+
+
+def test_a_task_whose_subagent_is_still_working_is_neither_collected_nor_listed_again(tmp_path, monkeypatch):
+    """A reader writes out.xd before its self-check: a drive run while its subagent still works must not collect it (a
+    partial reading, an undercounted cost) nor, before it has written anything, list it again (two subagents on one
+    task). It is collected once the transcript ends: Claude Code's meta file says finished, or its last call ends its
+    turn."""
+    fake_trace(monkeypatch)
+    repo, cache = repo_with_puzzle(tmp_path)
+    ss = drive(repo, cache, tmp_path, None, stages=("read", "settle"))
+    tasks = json.loads(Path(ss[0]["ready_file"]).read_text(encoding="utf-8"))["tasks"]
+    root = tmp_path / "claude-projects" / "proj" / "sess" / "subagents"
+    # reading 1's subagent has written out.xd and is still at work; reading 2's has written nothing yet
+    for k, t in enumerate(tasks, 1):
+        transcript(root / f"agent-{k}.jsonl", t["prompt"], ended=False)
+    t1 = Path(tasks[0]["task"])
+    (t1 / "out.xd").write_text(HEAD + GRID + CLUES, encoding="utf-8")
+    (t1 / "doubts.tsv").write_text("\t".join(F.DOUBT_COLUMNS) + "\n", encoding="utf-8")
+    s = drive(repo, cache, tmp_path, None, stages=("read", "settle"))[-1]
+    d = repo / "puzzles" / "p1"
+    assert s["ready"] == [] and [r["id"] for r in s["running"]] == ["p1 reading 1", "p1 reading 2"]
+    assert F.readings(d) == [] and (t1 / "out.xd").exists() and s["stages"] == ["read"]   # nothing collected or set aside
+    # reading 1's subagent finishes (Claude Code's meta file); reading 2's last call ends its turn, its files written
+    (root / "agent-1.meta.json").write_text(json.dumps({"finished": True}), encoding="utf-8")
+    transcript(root / "agent-2.jsonl", tasks[1]["prompt"])
+    t2 = Path(tasks[1]["task"])
+    (t2 / "out.xd").write_text(HEAD + GRID + CLUES, encoding="utf-8")
+    (t2 / "doubts.tsv").write_text("\t".join(F.DOUBT_COLUMNS) + "\n", encoding="utf-8")
+    s = drive(repo, cache, tmp_path, None, stages=("read", "settle"))[-1]
+    assert s["running"] == [] and s["model_tasks"]["read"]["run"] == 2 and F.readings(d) == [1, 2]
+    assert D.ended(root / "agent-1.jsonl") and D.ended(root / "agent-2.jsonl")
