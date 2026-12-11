@@ -47,8 +47,16 @@ timed out or crashed: claude -p gives no report then, so the attempt is kept wit
 Before each attempt, a task's earlier answer files (out.xd, doubts.tsv, notes.md; answers.tsv; map.json, done.txt)
 are moved into `attempts/<n>/`. A success then means this attempt wrote them.
 
-The drive names only issues with no shipped puzzle to `harvest pages`, `map-task` and `pair`. Re-driving an issue to
-settle a waiting puzzle never rewrites a shipped issue's pages or pairing. A waiting puzzle whose printed title and
+The drive names only issues with no shipped puzzle to `harvest pages`. Re-driving an issue to settle a waiting
+puzzle never rewrites a shipped issue's pages. Two later steps do reach a named shipped issue (blitz#165):
+- **map-task** is made for every named issue, since a task touches only the run folder. A map shown other pages than
+  a task shows now is mapped again, and the issue counted again.
+- **pair** runs on every issue counted again, shipped or not, so a re-located puzzle keeps its answer key. Pair
+  writes folders in state located, counted or held, never one already read and decided past those. **A held folder
+  is re-paired too.** If its pages change (a key found or lost), its readings no longer match its pages and it is
+  read again: a re-pair can spend on held puzzles.
+
+So naming a published year to the drive can re-map, re-count, re-pair and re-read it. That needs the PM's go-ahead. A waiting puzzle whose printed title and
 grid size match a puzzle shipped from the same issue is listed as an exception ("copy?"), so no one answers calls for
 a second count of it until harvest matches copies across scans.
 
