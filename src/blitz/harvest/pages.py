@@ -20,7 +20,7 @@ from ..run import folder as F
 from . import rules as R
 
 FORMAT = "issue-pages/1"
-VERSION = "issue-pages/3"  # 2: text blocks from the lines outside the grids; 3: a grid split in two is joined
+VERSION = "issue-pages/4"  # 2: text blocks from the lines outside the grids; 3: a blank grid split in two is joined; 4: a filled key too
 
 # Pointer phrasings, general to printed puzzles (no publication's own headings; those go in the rules).
 _NUMS = r"(\d{1,3}(?:\s*(?:,|and|&|-)\s*\d{1,3})*)"
