@@ -359,7 +359,8 @@ class Drive:
         x = ["--xword-ocr", self.o.xword_ocr] if self.o.xword_ocr else []
         issues = self.open_issues()
         if not issues:
-            self.say("harvest: every issue has shipped puzzles: left as harvested")
+            self.say("harvest: every issue has shipped puzzles: their scans and pages left as harvested")
+            self._map_tasks()
             return
 
         def scans(i: str) -> list:
@@ -388,9 +389,18 @@ class Drive:
                 raise StageError(f"harvest scan --force failed (see {self.log_path})")
         for i, leaves in ({} if self.o.dry_run else self.failed_leaves()).items():
             self.exceptions.append(f"scan {i}: leaves {leaves} could not be fetched; the issue goes on without them")
-        for step, extra in (("pages", []), ("map-task", ["--cache", str(self.o.cache)])):
-            if self.blitz(["harvest", step, *base, *extra]):
-                raise StageError(f"harvest {step} failed (see {self.log_path})")
+        if self.blitz(["harvest", "pages", *base]):
+            raise StageError(f"harvest pages failed (see {self.log_path})")
+        self._map_tasks()
+
+    def _map_tasks(self) -> None:
+        """Map tasks for every issue of the drive with a pages.json, shipped ones too: a task is only the run folder's
+        (the repo is untouched), and it is remade when what the model would be shown changed (map.task_pages), so the
+        map stage can tell a map made from another page selection."""
+        issues = [i for i in self.o.issues if (self.repo / "issues" / i / "pages.json").exists()]
+        if issues and self.blitz(["harvest", "map-task", str(self.repo), "--issues", *issues, "--run", str(self.harvest_run),
+                                  "--cache", str(self.o.cache)]):
+            raise StageError(f"harvest map-task failed (see {self.log_path})")
 
     def map(self) -> None:
         from ..harvest import count as C, map as M
@@ -401,12 +411,18 @@ class Drive:
                 self.exceptions.append(f"map {i}: no pages.json (harvest first)")
                 continue
             old = F.load(self.repo / "issues" / i, "map.json")
-            if old and (old.get("inputs") or {}).get("pages.json") == F.text_sha(pj):
+            task = self.harvest_run / "map" / i
+            meta = F.load(task, "task.json")
+            # a map stands while it was made from the current pages.json and shown what a task shows now (a change to
+            # which pages a task gives, harvest map.task_pages, invalidates it)
+            same_shown = not meta or set((old or {}).get("shown") or {}) == set(meta.get("shown") or {})
+            if old and (old.get("inputs") or {}).get("pages.json") == F.text_sha(pj) and same_shown:
                 if not (self.repo / "issues" / i / "count.json").exists():
                     self.counted.add(i)
                 continue
-            task = self.harvest_run / "map" / i
-            meta = F.load(task, "task.json")
+            if old and not same_shown:
+                self.say(f"map {i}: a task now shows {sorted(set(meta['shown']) - set(old.get('shown') or {}))} more, "
+                         f"{sorted(set(old.get('shown') or {}) - set(meta['shown']))} fewer: mapped again")
             if not meta or meta.get("pages_json") != F.text_sha(pj):
                 self.exceptions.append(f"map {i}: its task folder was not made from the current pages.json (run the harvest stage)")
                 continue
@@ -463,15 +479,27 @@ class Drive:
         from . import read as RD
         rows = self._task_rows()
         given = {(r[0], int(r[1])): r[2] for r in rows}
+        replaces: dict[tuple[str, int], int] = {}
         jobs = []
         for pid, d in self.puzzles().items():
             p = F.load(d, "puzzle.json")
             if p.get("state") != "located":
                 continue
             have = set(F.readings(d))
-            for n in (1, 2):
-                if n in have:
-                    continue
+            # a reading made from other pages than the puzzle has now (located again) is read again, in its place
+            redo = RD.stale(d) if len(F.voting(d)) >= 2 else []
+            if len(F.voting(d)) >= 2 and not redo:
+                # located again (its map changed) from the very pages its readings were made from: they stand, and
+                # the puzzle is decided again on them (settle), with no model run
+                if not self.o.dry_run:
+                    F.log(d, "read", "located again from the same pages its two readings were made from: they stand",
+                          state="read")
+                continue
+            want = [(n, None) for n in (1, 2) if n not in have] if not redo else \
+                [(max(have) + k + 1, old) for k, old in enumerate(redo)]
+            for n, old in want:
+                if old is not None:
+                    replaces[(pid, n)] = old
                 tok = given.get((pid, n))
                 if tok is None:   # a blind task folder: its name says nothing of the puzzle
                     tok = secrets.token_hex(4)
@@ -486,7 +514,8 @@ class Drive:
 
         def collect(ident: str, task: Path, r: Result) -> None:
             pid, n = ident.split(" reading ")[0], int(ident.rsplit(" ", 1)[1])
-            RD.collect(dirs[pid], task, n, self.o.model, r.tokens, round(r.seconds, 1), cost=r.cost())
+            RD.collect(dirs[pid], task, n, self.o.model, r.tokens, round(r.seconds, 1), cost=r.cost(),
+                       supersedes=replaces.get((pid, n)))
 
         self._model_tasks("read", jobs, collect)
 
@@ -502,7 +531,9 @@ class Drive:
 
     def settle(self) -> None:
         from . import compare
-        todo = [(pid, d) for pid, d in self.puzzles().items() if self.state(d) == "read" and len(F.voting(d)) >= 2]
+        from . import read as RD
+        todo = [(pid, d) for pid, d in self.puzzles().items() if self.state(d) == "read" and len(F.voting(d)) >= 2
+                and not RD.stale(d)]   # a reading still to be read again: decided once both are in
         self.say(f"settle: {len(todo)} puzzle(s) read and not yet decided")
         if self.o.dry_run:
             return

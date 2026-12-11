@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import difflib
 import json
+import os
 import re
 import time
 from pathlib import Path
@@ -127,6 +128,17 @@ def task(rules: dict, issue: str, repo: Path, cache: Path, out: Path) -> dict:
         raise FileNotFoundError(f"issues/{issue}/pages.json: run `blitz harvest pages` first")
     tp = task_pages(pg)
     out = Path(out)
+    # a task made again (new pages.json, rules or pages shown) never inherits the last one's answer: what that agent
+    # wrote and its run record go to previous/<when>/, so a runner does not take its map.json for this task's
+    if (out / "task.json").exists():
+        prev = out / "previous" / F.now().replace(":", "")
+        for name in ("map.json", "done.txt", ".claude-run.json", "task.json", "task.md"):
+            if (out / name).exists():
+                prev.mkdir(parents=True, exist_ok=True)
+                os.replace(out / name, prev / name)
+        for f in (out / "pages").glob("*.jpg") if (out / "pages").exists() else []:
+            if f.stem not in {p["id"] for p in tp}:
+                f.unlink()
     (out / "pages").mkdir(parents=True, exist_ok=True)
     shown = {}
     for p in tp:

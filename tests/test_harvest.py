@@ -510,3 +510,23 @@ def test_map_task_follows_a_clue_list_over_several_pages():
     got = {p["id"]: p["why"] for p in M.task_pages(pg)}
     assert set(got) == {"s0-L046", "s0-L047", "s0-L048", "s0-L049"}
     assert got["s0-L046"][0].startswith("past s0-L047")
+
+
+def test_a_map_task_made_again_sets_the_last_agents_answer_aside(tmp_path):
+    from PIL import Image
+    repo = tmp_path / "games"
+    F_ = __import__("blitz.run.folder", fromlist=["save"])
+    cache = tmp_path / "cache"
+    (cache / "s").mkdir(parents=True)
+    Image.new("RGB", (100, 140), "white").save(cache / "s" / "leaf0001.jpg")
+    page = {"id": "s0-L001", "scan": "s", "s": 0, "leaf": 1, "folio": 1, "size": [100, 140], "lines": 0,
+            "grids": [{"id": "s0-L001-g1", "box": [10, 10, 90, 90], "rows": 3, "cols": 3, "filled": False,
+                       "cells": ["...", ".#.", "..."]}], "blocks": [], "pointers": []}
+    F_.save(repo / "issues" / "2000-01-01", "pages.json", {"pages": [page], "scans": []})
+    out = tmp_path / "task"
+    M.task({"publication": "test"}, "2000-01-01", repo, cache, out)
+    (out / "map.json").write_text("{}", encoding="utf-8")
+    (out / ".claude-run.json").write_text("{}", encoding="utf-8")
+    M.task({"publication": "test"}, "2000-01-01", repo, cache, out)
+    assert not (out / "map.json").exists() and not (out / ".claude-run.json").exists()
+    assert len(list((out / "previous").glob("*/map.json"))) == 1
