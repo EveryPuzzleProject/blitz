@@ -14,8 +14,8 @@ No. 33 are 35 to 52 (1914-08-30 to 12-27).
 - **No harvest.** newyorkworld already says, by hand, which page is which World puzzle (printings.tsv) and which page
   answers which (printings.tsv `solution_of`, links.tsv). `blitz world locate` makes the puzzle folders from those
   records. A page's place is its issue key and leaf in newyorkworld-scans, as xword-ocr's own folder source numbers them
-  (`read_folder`, run with the pinned 1.0.1 code). The page OCR is `xword-ocr pages --folder`, run once for the issues
-  the puzzles use (27 issues, 97 s).
+  (`read_folder`, run with the pinned 1.0.1 code). The page OCR is `blitz world pages`: the pinned `xword-ocr pages --folder` for the
+  issues the puzzles use, with the publication's `ocr.tiles` (below).
 - **The copy read** is the Milwaukee Sentinel's where we have it (it carried FUN on the World's own Sundays), else the
   Minneapolis Journal's. The other copies are named in the grid page's `how`.
 - **The key**, in this order, each page entry saying which: a page printings.tsv records as this puzzle's solution; a
@@ -54,10 +54,69 @@ readings gave identical trace requests, identical decisions and identical transc
 
 ## The pilot: Nos. 35-52 (batch nyw-1914-s2)
 
-PILOT
+Run 2026-12-11. All 18 have a key page (printings `solution_of` 9, links.tsv 3, the printed pointer 6). Readers: the two
+blind Opus readers with READ.md and WORLD.md, run as Agent subagents in the session (at most 3 at a time; the headless
+`claude -p` path bills pay-as-you-go credit, so it was closed by the PM after one reading). Then settle, adjudicate (6
+values, as subagents with drive's prompt), ship and results with `blitz drive`.
+
+**Result: 1 shipped, 10 waiting, 7 held.** No. 50 (12-13) shipped clean (edition made, not published). The 7 held are
+held for their shape, as they should be: an X of diagonal bars (No. 43), an arrow whose across words skip black squares
+(No. 44), seven figures under one title (No. 45), two puzzles in one with bars for word ends (Nos. 46, 48), a turkey
+picture in the grid (No. 47), and a fill-in puzzle with no clues (No. 51). xd can't hold the first five; Nos. 47 and 51
+are a person's call.
+
+**Why the 10 wait** (a puzzle can wait for more than one reason):
+
+| Reason | Puzzles | What answers it |
+|---|---|---|
+| a clue with no box on the page (text with no recorded crop) | 9 | the page OCR (below) |
+| a reader guessed (a blotted label or word) | 6 | a person, on the calls page |
+| a reader proposes a misprint correction (a printed pair that doesn't match the grid, mostly) | 6 | a person: misprint call or keep |
+| readings differ and the value has no crop to adjudicate on | 3 | a person, or the crop once traced |
+| a check (an unclued starter word printed in the grid; two lines labelled alike) | 2 | a person |
+
+No. 41 (10-11) waits only for one clue with no box.
+
+**Text with no recorded crop: the page OCR, not the readers.** The first trace left 519 of 920 clue values page-only.
+The cause was the page OCR, which had read each 1914 page whole: on some Minneapolis Journal pages it found 157-420 lines
+against about 800 on others of the same size (about 2650x3850), and the small clue type was what it missed. The World's
+1913-14 pages (nyw-1914-s1) had been read in 2x2 tiles, set by hand; the setting is now newyorkworld rules/harvest.json
+`ocr.tiles: 2`, and `blitz world pages` runs the pinned page OCR with it, re-reading a page whose record was made with
+other settings. On the 1914-09-20 page the clue block went from 24 lines to 143. After it: **456 tight, 225 loose, 239
+page-only** (from 278, 123, 519). Most of the 239 are in held puzzles; among the waiting ones, the misses left are clues
+whose label the OCR found and whose text it did not (No. 49, 12-06, has 20). Re-running trace by hand was needed,
+because trace's run-once check covers the readings and the pages but not the page OCR record (a follow-up in shared
+code, not changed here while GAMES 1986 is open).
+
+**Grid and clue errors against the keys.** The readers took every letter from the printed key, so the check is the two
+blind readings against each other and the answers against their clues. On the 11 puzzles that aren't shape holds, no
+letter differs between the readings. The non-words are real old words (NEIF, ELOD, PLET, GORMAND, SIMITAR), or key
+misprints the readers wrote as printed and flagged: WORM for WARM making TOUNT (No. 46), RIAD for RAID (No. 48), DEY
+(No. 45), TAP where the clue wants TAG (No. 52), TEIC and ELET (No. 51). No. 50, the one shipped, has none.
+
+**Cost and time.** $50.41 for the 18, $2.80 a puzzle: 36 readings $48.53 ($0.69-$3.14 each; the odd shapes cost most)
+and 6 adjudications $1.88, priced from the subagents' own usage at Opus 5.5 list. Wall clock: readers and adjudicators
+54 minutes (22:17-23:11 UTC, 3 at a time; 129 reader-minutes); page OCR 97 s, tiles 2 re-read about 3 minutes; settle,
+ship and results under a minute.
 
 ## Keys for 1915-17: mostly found, not linked
 
 `blitz world keys` over newyorkworld's tables (docs/keys-1914-17.tsv in that repo):
 
-KEYS
+| Year | Linked | Found, not linked | Missing | No page for the puzzle | Page in another scans folder |
+|---|---|---|---|---|---|
+| 1914 | 42 | 6 | 1 | 0 | 0 |
+| 1915 | 24 | 10 | 4 | 14 | 0 |
+| 1916 | 7 | 44 | 0 | 2 | 0 |
+| 1917 | 7 | 26 | 3 | 2 | 14 |
+
+- **Linked**: printings.tsv `solution_of` or a links.tsv `yes` row names the key page.
+- **Found, not linked**: no record pairs them, but the next Sunday's page (14 days at most) has a solution box printings
+  records. `locate` takes it as the key, and the readers check it is this puzzle's.
+- **Missing**: no record and no saved solution box in the window.
+- **No page**: printings.tsv has no page for the puzzle itself (the puzzle is known, the page isn't saved).
+- **Page in another scans folder**: the 1917 keys are on Boston Globe pages, which are in bostonglobe-scans, not
+  newyorkworld-scans; locate can't use them until the page is in the World's folder or locate learns a second folder.
+
+So the 1915-17 keys are mostly there and only not linked. status.tsv's `solution_seen` counts only `solution_of`,
+which is why it looked as if they were missing.
