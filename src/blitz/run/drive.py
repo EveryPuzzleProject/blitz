@@ -355,11 +355,21 @@ class Drive:
         return out
 
     def harvest(self) -> None:
+        from ..harvest import rules as R
         x = ["--xword-ocr", self.o.xword_ocr] if self.o.xword_ocr else []
         issues = self.open_issues()
         if not issues:
             self.say("harvest: every issue has shipped puzzles: left as harvested")
             return
+
+        def scans(i: str) -> list:
+            try:
+                return R.scans(self.rules, i)
+            except FileNotFoundError:   # no sources.tsv at all
+                return []
+        none = [i for i in issues if not scans(i)]
+        if none:   # mapped anyway, an issue with no pages costs a map agent and counts nothing
+            raise StageError(f"no scans in sources.tsv for {', '.join(none)}: add them first")
         if len(issues) < len(self.o.issues):
             self.say(f"harvest: {', '.join(i for i in self.o.issues if i not in issues)} left as harvested (shipped puzzles)")
         base = [str(self.repo), "--issues", *issues, "--run", str(self.harvest_run)]
