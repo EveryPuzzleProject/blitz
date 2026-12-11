@@ -248,12 +248,12 @@ class Drive:
         self.say("blitz " + " ".join(args))
         if self.o.dry_run:
             return 0
-        p = subprocess.run([sys.executable, "-m", "blitz.cli", *args], text=True, encoding="utf-8", errors="replace",
-                           capture_output=True)
-        for line in (p.stdout + p.stderr).splitlines():
+        p = subprocess.Popen([sys.executable, "-m", "blitz.cli", *args], text=True, encoding="utf-8", errors="replace",
+                             stdout=subprocess.PIPE, stderr=subprocess.STDOUT, bufsize=1)
+        for line in p.stdout:   # streamed, so a long scan shows its progress in the log as it goes
             if line.strip() and "SSL_CERT" not in line:
-                self.say("  " + line)
-        return p.returncode
+                self.say("  " + line.rstrip())
+        return p.wait()
 
     def _model_tasks(self, kind: str, jobs: list[tuple[str, Path]], then: Callable[[str, Path, Result], None]) -> None:
         """Run model tasks `workers` at a time; `then` (collect) runs in this thread as each finishes."""
