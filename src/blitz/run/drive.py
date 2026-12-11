@@ -305,10 +305,37 @@ class Drive:
 
     # -- stages
 
+    def failed_leaves(self) -> dict[str, list[int]]:
+        """{issue: [leaves]} that a page scan recorded as failed (archive.org timed out, say), from <run>/pages/<scan>.json."""
+        from ..harvest import rules as R
+        out: dict[str, list[int]] = {}
+        for i in self.o.issues:
+            for sc in R.scans(self.rules, i):
+                rec = F.load(self.harvest_run / "pages", f"{sc['scan']}.json") or {}
+                bad = [int(x.get("leaf")) for x in rec.get("failed") or []]
+                if bad:
+                    out.setdefault(i, []).extend(bad)
+        return out
+
     def harvest(self) -> None:
         x = ["--xword-ocr", self.o.xword_ocr] if self.o.xword_ocr else []
         base = [str(self.repo), *self._issue_args(), "--run", str(self.harvest_run)]
-        for step, extra in (("scan", [*x, "--cache", str(self.o.cache)]), ("pages", []), ("map-task", ["--cache", str(self.o.cache)])):
+        scan = ["--cache", str(self.o.cache), *x]
+        if self.blitz(["harvest", "scan", *base, *scan]):
+            raise StageError(f"harvest scan failed (see {self.log_path})")
+        # a leaf whose fetch failed is fetched again: scan --force on its issues (the stage cache keeps the pages done),
+        # twice at most; a leaf still missing is an exception, and the drive goes on without it (bad scans don't block)
+        for attempt in range(2):
+            bad = {} if self.o.dry_run else self.failed_leaves()
+            if not bad:
+                break
+            self.say(f"scan: failed leaves {bad}: scanning those issues again")
+            self.sleep(30 * (attempt + 1))
+            if self.blitz(["harvest", "scan", str(self.repo), "--issues", *bad, "--run", str(self.harvest_run), *scan, "--force"]):
+                raise StageError(f"harvest scan --force failed (see {self.log_path})")
+        for i, leaves in ({} if self.o.dry_run else self.failed_leaves()).items():
+            self.exceptions.append(f"scan {i}: leaves {leaves} could not be fetched; the issue goes on without them")
+        for step, extra in (("pages", []), ("map-task", ["--cache", str(self.o.cache)])):
             if self.blitz(["harvest", step, *base, *extra]):
                 raise StageError(f"harvest {step} failed (see {self.log_path})")
 

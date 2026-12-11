@@ -209,3 +209,30 @@ def test_map_stage_skips_an_issue_mapped_from_its_current_pages(tmp_path):
     F.save(idir, "pages.json", {"pages": [], "changed": 1})
     s = drive(repo, cache, tmp_path, fake, stages=("map",))
     assert fake.calls == [] and "not made from the current pages.json" in s["exceptions"][0]
+
+
+def test_a_leaf_whose_fetch_failed_is_scanned_again(tmp_path):
+    repo, cache = repo_with_puzzle(tmp_path)
+    (repo / "sources.tsv").write_text("date\tidentifier\trole\n2000-01-01\tscanA\tmain\n", encoding="utf-8")
+    pages = tmp_path / "runs" / "harvest" / "test" / "pages"
+    seen = []
+
+    def blitz(args):
+        seen.append(args)
+        if args[:2] == ["harvest", "scan"]:
+            F.save(pages, "scanA.json", {"failed": [] if "--force" in args else [{"leaf": 53, "error": "timed out"}]})
+        return 0
+
+    o = D.Options(repo=repo, issues=["2000-01-01"], batch="test-2000", run_root=tmp_path / "runs", stages=("harvest",), cache=cache)
+    s = D.Drive(o, runner=FakeClaude(), blitz=blitz, sleep=lambda s: None).run()
+    scans = [a for a in seen if a[:2] == ["harvest", "scan"]]
+    assert len(scans) == 2 and "--force" in scans[1] and s["exceptions"] == []
+    assert [a[1] for a in seen[2:]] == ["pages", "map-task"]
+
+    def still_failing(args):
+        if args[:2] == ["harvest", "scan"]:
+            F.save(pages, "scanA.json", {"failed": [{"leaf": 53, "error": "timed out"}]})
+        return 0
+
+    s = D.Drive(o, runner=FakeClaude(), blitz=still_failing, sleep=lambda s: None).run()
+    assert s["exceptions"] == ["scan 2000-01-01: leaves [53] could not be fetched; the issue goes on without them"]
