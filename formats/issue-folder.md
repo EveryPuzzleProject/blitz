@@ -72,7 +72,7 @@ What holds for the publication as a rule (`src/blitz/harvest/rules.py`):
   filled or not alike), or `align` (issue-pages/5: same black squares on a grid of at least 100 squares with 8 black,
   where the folios disagree or are missing, chosen so the matched pairs keep both scans' page order; a puzzle never
   matches its own key, printed pages later in both. GAMES 1986-01's backup folio map goes wrong mid-issue and 1986-02's
-  main has none: before 5, six crosswords were counted twice, once a scan).
+  main has none: before 5, six crosswords were counted twice, once a scan). A blank grid pairs with a filled one by `align` only where the pairs near it share its leaf offset, so the only copy of a puzzle is never taken for its key. A blockless or barred grid (fewer than 8 black) never aligns: two scans of one count twice unless `folio` pairs them.
 - `blocks`: the OCR lines outside the grids, grouped into columns: `id` `b<k>` (reading order), `box`, `n` lines,
   `clue_lines` (lines that start with a number), `numbers` (those numbers), `heading` (ACROSS or DOWN), `first`.
 - `pointers`: every pointer phrase: `kind` (`answers-at`, `answers-elsewhere`, `answer-heading`, `continued-on`,

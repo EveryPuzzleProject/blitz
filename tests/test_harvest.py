@@ -475,3 +475,20 @@ def test_duplicates_keep_the_folio_rule_when_a_page_is_photographed_twice():
     main = [_page(0, 32, None, [_grid("s0-L032-g1", 7)])]
     other = [_page(1, 32, 31, [_grid("s1-L032-g1", 7)]), _page(1, 34, 43, [_grid("s1-L034-g1", 7)])]
     assert sorted(map(tuple, P.duplicates(main + other))) == [("s1-L032-g1", "s0-L032-g1"), ("s1-L034-g1", "s0-L032-g1")]
+
+
+def test_duplicates_never_take_the_only_copy_of_a_puzzle_for_its_key():
+    """A puzzle and its answer key have the same black squares. Where one scan lacks the puzzle's page (a failed fetch,
+    a gap), the other scan's puzzle must not be marked a copy of the key: it is the puzzle's only copy."""
+    # the main has the key only; the backup the puzzle only, its folios wrong
+    assert P.duplicates([_page(0, 80, 74, [_grid("m-key", 9, filled=True)]),
+                         _page(1, 31, 6, [_grid("b-puz", 9)])]) == []
+    # the main, with no folios, has another puzzle and this puzzle's key; the backup has this puzzle
+    assert P.duplicates([_page(0, 30, None, [_grid("m-puzQ", 8)]), _page(0, 80, None, [_grid("m-keyP", 9, filled=True)]),
+                         _page(1, 31, 6, [_grid("b-puzP", 9)])]) == []
+    # the same blank-and-filled pair, anchored by its neighbours' offset, is a copy (the finder's flag misread)
+    dups = P.duplicates([_page(0, 36, None, [_grid("m-a", 1)]), _page(0, 38, None, [_grid("m-dense", 9, filled=True)]),
+                         _page(0, 42, None, [_grid("m-b", 2)]),
+                         _page(1, 30, 6, [_grid("b-a", 1)]), _page(1, 32, 8, [_grid("b-dense", 9)]),
+                         _page(1, 36, 12, [_grid("b-b", 2)])])
+    assert sorted(map(tuple, dups)) == [("b-a", "m-a"), ("b-b", "m-b"), ("b-dense", "m-dense")]

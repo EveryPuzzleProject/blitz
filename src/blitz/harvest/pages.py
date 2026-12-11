@@ -269,6 +269,9 @@ def same_pattern(a: dict, b: dict, need: float = 0.97) -> bool:
 
 ALIGN_CELLS = 100   # an aligned match (folios not agreeing) needs a grid this big (10x10) ...
 ALIGN_BLACKS = 8    # ... with this many black squares, so a blank or near-blank grid never matches every grid its size
+                    # (so a blockless or barred grid never aligns: two scans of one still count twice unless the folio
+                    # rule pairs them, and the drive lists a waiting copy of a shipped puzzle)
+ANCHOR_LEAVES = 8   # a blank-and-filled pair needs a pair of the chain this near, at the same leaf offset
 
 
 def blacks_of(g: dict) -> int:
@@ -279,15 +282,17 @@ def duplicates(pages: list[dict]) -> list[list[str]]:
     """The grids of a second scan that are the main scan's grids photographed again: [[second's id, main's id], ...];
     each such grid gets `same_as` (and `same_by`: how it was matched).
 
-    - **folio**: the same black squares on the same folio (or a leaf within 3 when either has no folio), filled or not
-      alike. This was the only rule up to issue-pages/4.
+    - **folio**: the same black squares on the same folio (or a leaf within 3 when either has no folio), both blank or
+      both filled. This was the only rule up to issue-pages/4.
     - **align**: where the folios disagree or are missing (a scan's page map that goes wrong mid-issue, GAMES 1986-01's
       backup; or a scan with no folios read, 1986-02's main). Any grid pair with the same black squares, both at least
       ALIGN_CELLS squares with ALIGN_BLACKS black, filled or not (the finder's filled flag can differ between two
       photographs of one dense grid), is a candidate. The chosen pairs keep both scans' order (leaf, then top to bottom
       and left to right on the page): the heaviest such chain, where a pair the folio rule also allows weighs most. Leaves drift between scans
-      (an insert one scan lacks), but the order holds. So a puzzle never matches its own answer key, which is printed
-      pages later in both scans."""
+      (an insert one scan lacks), but the order holds, so a puzzle and its own answer key, printed pages later in both
+      scans, are not chained where both scans have both. A blank grid paired with a filled one (the finder's flag misread, or a puzzle and its
+      own key) is taken only where the chain's pairs nearby share its leaf offset: a puzzle whose page one scan lacks is
+      never taken for a copy of its key."""
     def place(p: dict, g: dict) -> tuple:
         """A grid's place in its scan: the leaf, then its band on the page (tenths of the height, so two grids side by
         side share one), then left to right."""
@@ -322,6 +327,11 @@ def duplicates(pages: list[dict]) -> list[list[str]]:
                 # a grid's place: its leaf, then top to bottom and left to right on the page (the finder's own order
                 # of two grids on a page can differ between scans)
                 cands.append((pa, pb, w, g, h, "folio" if folio else "align"))
+        # an align pair whose filled flags differ (a blank grid and a filled one) may be a puzzle and its own answer
+        # key, which have the same black squares; kept apart from the chain and taken only where anchored (below)
+        mixed = [c for c in cands if c[5] == "align" and c[3]["filled"] != c[4]["filled"]
+                 and abs(c[0][0] - c[1][0]) > 3]
+        cands = [c for c in cands if not any(c is m for m in mixed)]
         # the heaviest chain increasing in both scans' places
         cands.sort(key=lambda c: (c[0], c[1]))
         best = [c[2] for c in cands]
@@ -336,6 +346,20 @@ def duplicates(pages: list[dict]) -> list[list[str]]:
         while i >= 0:
             chain.append(cands[i])
             i = prev[i]
+        # a blank-and-filled pair (the finder calls one photograph of a dense grid filled: GAMES 1986-01's "His and
+        # Hers") joins the chain only where the chain's pairs nearby (within ANCHOR_LEAVES of the second scan's leaf)
+        # show the same leaf offset, within 2, and it crosses none of them. A puzzle and its key, printed pages apart,
+        # never have that, so the only copy of a puzzle is never taken for a copy of its key
+        for c in sorted(mixed, key=lambda c: -c[2]):
+            taken = {id(x[3]) for x in chain} | {id(x[4]) for x in chain}
+            if id(c[3]) in taken or id(c[4]) in taken:
+                continue
+            off = c[1][0] - c[0][0]
+            anchored = any(abs(x[0][0] - c[0][0]) <= ANCHOR_LEAVES and abs((x[1][0] - x[0][0]) - off) <= 2
+                           for x in chain)
+            crosses = any((x[0] < c[0]) != (x[1] < c[1]) for x in chain)
+            if anchored and not crosses:
+                chain.append(c)
         # the folio rule's own pairs off the chain stand, as before issue-pages/5: a second scan's grid with no twin yet
         # takes one the rule allows, even a main grid already taken (a page the second scan photographed twice,
         # GAMES 1983-05's backup leaves 32 and 34)
