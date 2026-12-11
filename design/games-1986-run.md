@@ -26,19 +26,19 @@ edition is the owner's button.
 |---|---|---|
 | Issues, scans | 12 issues: 12 main scans and 5 backups | 12 issues: 12 main, 4 backups |
 | Grids printed; crosswords in scope | 172 printed; 60 in scope | 131; 52 |
-| Shipped | **25** (23 clean, 2 unsolved) | 26 |
-| Waiting for a person | 17, on 25 calls | 13 |
+| Shipped | **26** (24 clean, 2 unsolved) | 26 |
+| Waiting for a person | 16, on 23 calls | 13 |
 | Held | 11: 9 for shape, 2 with no solution | 11 |
 | Counted, not located | 7 (4 of them one puzzle, below) | 2 |
 | Tight boxes | 97.7% of 7,400 clue lines and headers | 97.8% |
-| $ per shipped puzzle | **$2.82** (2.99M tokens) | $1.14 |
-| $ per in-scope puzzle | **$1.18** | $0.57 |
+| $ per shipped puzzle | **$2.82** (3.00M tokens) | $1.14 |
+| $ per in-scope puzzle | **$1.22** | $0.57 |
 | Owner messages | 0 | 0 |
-| Wall clock | **64 minutes** for the year's drive (03-12, and 01 re-mapped), plus 11 minutes for 01/02 earlier in the day | about 50 minutes |
+| Wall clock | **64 minutes** for the year's drive (03-12, and 01 re-mapped), plus 11 minutes for 01/02 earlier in the day and 11 for the review fix below | about 50 minutes |
 
-The cost is $70.51 for 25 shipped puzzles, all measured, from the results page's cost line:
-- **Readers and adjudicators:** $55.26. That is 106 readings and 13 adjudications; each task's own usage was priced,
-  with no blend.
+The cost is $73.29 for 26 shipped puzzles, all measured, from the results page's cost line:
+- **Readers and adjudicators:** $58.04. That is 110 readings and 14 adjudications; each task's own usage was priced,
+  with no blend. It includes $2.27 for four readings made with no answer key (the review fix below).
 - **Map agents:** $14.16 for the twelve issues' current maps, plus $1.09 for January's first map, which the re-map
   replaced. That first map is an operating row in the cost file.
 - **The driver:** $0. It is a script.
@@ -59,7 +59,7 @@ they are; cheaper readers wait for the owner's answer.
 | Rule | Value | Met? |
 |---|---|---|
 | Any grid error in the audit | this audit draws no grids | not scored |
-| Error bound worse than 1 in 70 | 253 items drawn (150 lines, 103 headers), not marked yet | not scored |
+| Error bound worse than 1 in 70 | 258 items drawn (150 lines, 108 headers), not marked yet | not scored |
 | Shipped or waiting on at most 3 calls, of counted less shape holds | 41 of 51 = **80%** | no, but only just |
 | Tight boxes | 97.7% | no |
 | $ per shipped puzzle over $15 | $2.82 | no |
@@ -67,6 +67,7 @@ they are; cheaper readers wait for the owner's answer.
 
 The production rule passes at its threshold:
 - **Against it:** the 7 counted puzzles that were never located, the 2 no-solution holds, and 11-L058, which waits on 4 calls.
+- The Ornery moving from waiting to shipped (below) leaves the share as it was.
 - **What would lift it to 85%:** counting the four FOUR BY FOUR BY FOUR grids once (below).
 
 ## The Ornery hold: fixed in the stage
@@ -98,8 +99,19 @@ which holds no clues of the puzzle.
 - **A re-made map task** moves the last agent's answer to `previous/<when>/`, so a runner cannot take the old map
   for the new task.
 
-**The result.** L048 was read again from leaves 46, 47 and 48. Readings 3 and 4 supersede 1 and 2, and the clues now
-agree. It waits only on two header calls: which line is the Title and which the Feature.
+**What the review found, and the fix.** The drive re-counted 1986-01 but did not pair it again: pair ran only on
+issues with no shipped puzzle. Count re-locates a puzzle from the map, and its answer key comes only from pair, so
+L048 (the Ornery, key on leaf 74) and L036 (Parking Spaces, key on leaf 73) were read again with no key. L048's
+readings had an all-blank grid and it would have shipped unsolved.
+- **Code:** the drive now pairs every issue it counted again, shipped or not, before reading. Pair writes only
+  folders not yet read, so shipped puzzles stay as they are. Tested.
+- **Data:** 1986-01 was paired again (both keys back). L048 was waiting, which pair does not touch, so a logged
+  count step set it back to located first. Both were read again: readings 5 and 6 supersede 3 and 4. The keyless
+  readings ($2.27) stay on disk and in the model line; a development row in the cost file names them.
+
+**The result.** L048 was read from leaves 46, 47 and 48 and its key, leaf 74. 1,026 of 1,027 values agreed, the
+adjudicator settled the last, and it **shipped clean** as games1986-01-01d. L036 is held for shape: its key shows a
+car pictogram (CAR) in six squares, which xd cannot hold yet.
 
 **The scope.** The drive touches only the issues it names (here 1986-01..12). The new page rule would re-map 22
 issues of 1983-85 if those years were driven again. Those years are published, so **re-driving a published year
@@ -107,16 +119,16 @@ needs the PM's go-ahead**, and none was done.
 
 ## The kinds of wait
 
-17 puzzles wait on 25 calls. Grouped by the check or call that holds them:
+16 puzzles wait on 23 calls. Grouped by the check or call that holds them:
 
 | Kind | Calls | Puzzles | What would fix it |
 |---|---|---|---|
-| The readings differ | 7 | 6 | 6 are headers: a Feature line (3, two of them with loose boxes), the Ornery's Title and Feature, and a Byline the adjudicator saw in neither reading. 1 is a clue, a pick by context |
+| The readings differ | 5 | 5 | 4 are headers: a Feature line (3, two of them with loose boxes) and a Byline the adjudicator saw in neither reading. 1 is a clue, a pick by context |
 | A reader's correction proposal or guess | 8 | 6 | 1 waits because the printed word is a real spelling ("Swelled"). The rest are punctuation and apostrophes, which wait by the owner's rule |
 | No box on the page for a clue | 6 | 6 | trace's line matching: the follow-up 1985 named, and as common again |
 | Text twice | 4 | 4 | **New this year.** The check flags a clue text printed twice in one puzzle ("See puzzle title: 4 wds."). Most are likely real repeats; a person confirms them |
 
-Adjudication ran 12 times on this drive and settled 31 calls; 4 of those puzzles shipped.
+Adjudication ran 13 times and settled 32 calls; 5 of those puzzles shipped.
 
 ## Holds
 
@@ -148,5 +160,6 @@ Adjudication ran 12 times on this drive and settled 31 calls; 4 of those puzzles
 
 ## The audit
 
-The audit drew 150 clue lines and 103 headers, and no grids. The auditor is oops6498, alias alex. The sample is
-`batches/games-1986.audit.json`, with seed 1595466483 (derived, so no one chose it). It never blocks publishing.
+The audit drew 150 clue lines and 108 headers, and no grids. The auditor is oops6498, alias alex. The sample is
+`batches/games-1986.audit.json`, with seed 2372074339 (derived, so no one chose it). It was drawn again after the
+Ornery shipped, before anything was marked; the first draw is recorded with it. It never blocks publishing.
