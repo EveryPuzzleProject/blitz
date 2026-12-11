@@ -114,12 +114,14 @@ out a grid error.
 - `blitz drive --reader-model M [M2]`: the readers' model, one for both readings or two for a mixed pair.
   `--reader-effort`: the readers' effort. Left out, both are `--model` and `--effort`, as before.
 - Each reading's record names the model it ran on, and its effort when it is not the run's usual.
+- A re-read (a reading made from other pages, read again in its place) runs on the model of the reading it replaces.
+  So a mixed pair stays one reading from each model.
 - **Readers run at most 4 at a time by default** (`--reader-workers`, at most `--workers`); map agents and
   adjudicators keep `--workers`.
   - Each headless `claude -p` is **about 200 MB**. On 12-11 the machine held about 11 GB in Claude processes, with
     this test's 18 readers beside the 1986 drive.
   - At 4 at a time, a 30-reading issue takes about 4x as long as at 20 at a time: roughly 40 minutes instead of 10.
-- Tests: `test_reader_model_and_effort_by_reading_default_to_the_drive` and
+- Tests: `test_reader_model_and_effort_by_reading_default_to_the_drive`, `test_a_mixed_pairs_re_read_runs_on_the_model_of_the_reading_it_replaces` and
   `test_readers_run_at_most_four_at_a_time_by_default` (tests/test_drive.py).
 
 ## Several puzzles in one process (not built)
