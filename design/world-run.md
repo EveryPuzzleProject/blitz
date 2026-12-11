@@ -84,15 +84,27 @@ against about 800 on others of the same size (about 2650x3850), and the small cl
 `ocr.tiles: 2`, and `blitz world pages` runs the pinned page OCR with it, re-reading a page whose record was made with
 other settings. On the 1914-09-20 page the clue block went from 24 lines to 143. After it: **456 tight, 225 loose, 239
 page-only** (from 278, 123, 519). Most of the 239 are in held puzzles; among the waiting ones, the misses left are clues
-whose label the OCR found and whose text it did not (No. 49, 12-06, has 20). Re-running trace by hand was needed,
-because trace's run-once check covers the readings and the pages but not the page OCR record (a follow-up in shared
-code, not changed here while GAMES 1986 is open).
+whose label the OCR found and whose text it did not (No. 49, 12-06, has 20). Re-running trace took a hand step:
+trace's run-once check covers the readings and the pages but not the page OCR record, so each puzzle's trace.json was
+removed and traced again (kept in blitz-work/runs/read/nyw-1914-s2-attempts/). Each puzzle's log has a `manual` entry
+for it, at the place it happened. The check should cover the OCR record: a follow-up in shared code, after GAMES 1986.
 
 **Grid and clue errors against the keys.** The readers took every letter from the printed key, so the check is the two
 blind readings against each other and the answers against their clues. On the 11 puzzles that aren't shape holds, no
 letter differs between the readings. The non-words are real old words (NEIF, ELOD, PLET, GORMAND, SIMITAR), or key
 misprints the readers wrote as printed and flagged: WORM for WARM making TOUNT (No. 46), RIAD for RAID (No. 48), DEY
-(No. 45), TAP where the clue wants TAG (No. 52), TEIC and ELET (No. 51). No. 50, the one shipped, has none.
+(No. 45), TAP where the clue wants TAG (No. 52), TEIC and ELET (No. 51). No. 50, the one shipped, has one to look at before its edition is published: A12 "Had knowledge of." (KNEW). The
+page shows "Ma…" and the OCR read "Mad", so the print is probably "Mad", a misprint. Both readers wrote "Had" from
+context and listed it as a doubt, but neither proposed a correction, so decide had nothing to wait on and the xd has no
+note. A bug report on its proof page reopens it (ship.reopen). The reader notes should say that a word settled from
+context against the letters printed is written as printed, with the correction proposed.
+
+**The field form against Nos. 1-33.** The Metadata block and the `^Printed` pairs match. Description is printings.tsv's
+short shape plus a sentence on the `_` squares (Nos. 1-33 have longer, hand-written ones). `## Printed` carries what the
+readers read: the heading, and any feature or credit. Nos. 1-33 also carry `number`, `instructions` and
+`solution heading`, typed from the page. The readers don't read the instructions paragraph or the key's heading, and
+No. 50 prints no number. Carrying them would need the reader notes to ask for them (a new version, for the next batch);
+until then these files lack those lines.
 
 **Cost and time.** $50.41 for the 18, $2.80 a puzzle: 36 readings $48.53 ($0.69-$3.14 each; the odd shapes cost most)
 and 6 adjudications $1.88, priced from the subagents' own usage at Opus 5.5 list. Wall clock: readers and adjudicators
