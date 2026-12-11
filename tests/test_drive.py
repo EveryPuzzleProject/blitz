@@ -324,3 +324,12 @@ def test_a_waiting_copy_of_a_shipped_puzzle_is_an_exception(tmp_path):
     F.save(repo / "puzzles" / "p2", "puzzle.json", {**p, "id": "p2", "state": "waiting", "title_printed": "His  and hers"})
     s = drive(repo, cache, tmp_path, FakeClaude(), stages=())
     assert len(s["exceptions"]) == 1 and s["exceptions"][0].startswith("copy? p2 waits") and "p1" in s["exceptions"][0]
+
+
+def test_an_issue_with_no_scans_stops_the_drive_before_any_model_runs(tmp_path):
+    repo, cache = repo_with_puzzle(tmp_path)
+    seen, fake = [], FakeClaude()
+    o = D.Options(repo=repo, issues=["2000-01-01"], batch="test-2000", run_root=tmp_path / "runs", stages=("harvest", "map"), cache=cache)
+    s = D.Drive(o, runner=fake, blitz=lambda a: seen.append(a) or 0, sleep=lambda s: None).run()
+    assert seen == [] and fake.calls == [] and s["stages"] == []
+    assert "no scans in sources.tsv for 2000-01-01" in s["exceptions"][0]
