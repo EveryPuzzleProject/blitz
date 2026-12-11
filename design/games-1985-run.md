@@ -62,6 +62,22 @@ The PM asked that a grid split by the finder be fixed in the stage, not counted 
 
 The joined grid keeps the first half's id and records `joined: {with, how, why}`.
 
+**A wrong join can only be undone in code** for now. There is no "Undo: two grids" button on the count or pages
+view, and the 0.3 threshold sits between the closest real split (0.18) and the closest real pair of separate grids
+(0.38). If a person finds two puzzles joined into one, the fix is a change to `_lined_up` (or a pin the stage reads)
+and a rebuild of that issue. A button that records the decision, as `confirm-part` does for the opposite case, is a
+follow-up.
+
+**Shipped issues are left alone.** Because `issue-pages/4` is a new version, a later `harvest pages` with no
+`--issues` would have rebuilt every issue. That includes 1980-01 and 1981-09, whose keys would then join and lose
+the second half's grid id. Two guards now stop this (blitz#162, after review):
+- `pages` keeps the old file when the rebuild differs only in version, made and tool.
+- `pages` and `pair` do not rewrite an issue that has shipped puzzles (a puzzle folder in state shipped, or a
+  shipped.tsv row not withdrawn) unless `--issues` names it or `--force` is given. They print the issues they left.
+
+Checked on the games repo: `pair` with no `--issues` now writes nothing, where before the guard it rewrote 1982-12 and
+six 1984 issues.
+
 - **Blank grids** (the puzzle grid): 1984-09-01 "R-r-r-rip!" (15x10 + 15x5, 0.18 squares apart) is the only pair in
   1983-85 that joins. A first threshold of 0.5 squares wrongly joined 1983-05-01's four 7x7 game grids (0.38-0.49
   apart), so it is 0.3. 1984's two halves were already counted once by the owner's part-confirmed decision, so 1984 is
@@ -116,13 +132,14 @@ In 1985 it is still the proposals, but the new "no box" kind is now a third of t
 
 ## Follow-ups
 
-- **Pair re-paired published issues.** `blitz harvest pair` with no `--issues` re-paired 1982-84 issues whose
-  inputs had changed since they were published, among them 1984-09 after its part-confirmed decision. Those
-  changes were reverted here. Pair should be run with `--issues` for the batch, or should refuse to rewrite an issue
-  whose puzzles have shipped.
+- **An "Undo: two grids" decision** on the count or pages view, for a wrong join (above).
+- **Why pair wants to re-pair published issues.** 1984-06, -08, -09 and -12 would pair differently from the same
+  code today (1984-09 after its part-confirmed decision). The guard leaves them alone; whether their pairing should
+  be redone is a separate question.
 - **The finder's partial keys** in xword-ocr (the four above).
 - **Trace's "no box for a clue"** (5 waits).
-- The results page's audit line still ends in "[object Object]" for 1983 and 1984 (`esc(a.how)` on an object).
+- Fixed here: the results page's audit line ended in "[object Object]". The audit record had two `how` keys, and
+  the second (how each part was checked) replaced the first (how the sample was drawn). The second is now `methods`.
 
 ## The audit
 

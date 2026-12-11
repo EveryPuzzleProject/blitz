@@ -366,7 +366,7 @@ def score(repo: Path, batch: str) -> dict | None:
                                  f"{len(grid_rows)}, and every check passed in {sum(g['checks_failed'] == 0 for g in grid_rows)} "
                                  f"of {len(grid_rows)} (compare.json, checks.json)"),
                       "rows": grid_rows},
-            "how": how,
+            "methods": how,   # how each part was checked (audit-how.jsonl); "how" above is how the sample was drawn
             "others": {"marks": len(om), "wrong": sum(m.get("choice") == "wrong" for m in om),
                        "people": sorted({(m.get("who") or {}).get("name") or "?" for m in om}),
                        "says": "marks by people other than the auditor: shown here, never scored"},

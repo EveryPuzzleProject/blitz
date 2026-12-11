@@ -406,3 +406,25 @@ def test_pages_join_a_grid_the_finder_split():
     assert P.join_split(narrow) == narrow
     small = [g("s1", [0, 0, 1595, 290], 2, 11, filled=True), g("s2", [0, 300, 1595, 590], 2, 11, filled=True)]
     assert P.join_split(small) == small
+    # the threshold sits between 1984-09's 0.18 and 1983-05's 0.38: two blank halves 0.35 squares apart stay apart
+    gap = [g("h1", [0, 0, 1450, 2175], 15, 10), g("h2", [1501, 0, 2226, 2175], 15, 5)]
+    assert P.join_split(gap) == gap
+
+
+def test_harvest_leaves_shipped_issues_alone_unless_named(tmp_path):
+    """A run with no --issues covers every issue; an issue with a shipped puzzle is not rewritten by pages or pair
+    unless --issues names it or --force is given, and a rebuild that changes only version and made keeps the old file."""
+    from types import SimpleNamespace
+    from blitz.harvest import cli as HC
+    for pid, issue, state in [("p1", "1984-09-01", "shipped"), ("p2", "1985-11-01", "waiting")]:
+        (tmp_path / "puzzles" / pid).mkdir(parents=True)
+        (tmp_path / "puzzles" / pid / "puzzle.json").write_text(json.dumps({"issue": issue, "state": state}), encoding="utf-8")
+    (tmp_path / "shipped.tsv").write_text("xdid\tdate\tnumber\tstatus\ngames1982-12-01\t1982-12-01\t\tpublished\n"
+                                          "games1980-01-01\t1980-01-01\t\twithdrawn\n", encoding="utf-8")
+    a = SimpleNamespace(force=False, issues=[], issues_file=None)
+    assert HC.guarded(a, tmp_path) == {"1984-09-01", "1982-12-01"}
+    assert HC.guarded(SimpleNamespace(force=False, issues=["1984-09-01"], issues_file=None), tmp_path) == {"1982-12-01"}
+    assert HC.guarded(SimpleNamespace(force=True, issues=[], issues_file=None), tmp_path) == set()
+    old = {"version": "issue-pages/3", "made": "x", "tool": "t", "pages": [1]}
+    assert HC.same_content(old, {**old, "version": "issue-pages/4", "made": "y"})
+    assert not HC.same_content(old, {**old, "pages": [2]}) and not HC.same_content(None, old)
