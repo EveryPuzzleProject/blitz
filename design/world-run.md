@@ -87,7 +87,10 @@ page-only** (from 278, 123, 519). Most of the 239 are in held puzzles; among the
 whose label the OCR found and whose text it did not (No. 49, 12-06, has 20). Re-running trace took a hand step:
 trace's run-once check covers the readings and the pages but not the page OCR record, so each puzzle's trace.json was
 removed and traced again (kept in blitz-work/runs/read/nyw-1914-s2-attempts/). Each puzzle's log has a `manual` entry
-for it, at the place it happened. The check should cover the OCR record: a follow-up in shared code, after GAMES 1986.
+for it, at the place it happened: after drive's settle on the whole-page OCR (about 23:02 UTC) and a re-settle that
+reused the old trace (about 23:09:3x, no trace entry), and before the first trace on the tiled OCR. That trace is the one
+that let No. 50 ship: its one page-only clue got a box (25 tight, 6 loose, 1 page-only became 25, 7, 0). No code change
+altered trace's request between the two. The check should cover the OCR record: a follow-up in shared code, after GAMES 1986.
 
 **Grid and clue errors against the keys.** The readers took every letter from the printed key, so the check is the two
 blind readings against each other and the answers against their clues. On the 11 puzzles that aren't shape holds, no

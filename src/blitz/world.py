@@ -279,7 +279,7 @@ def field_form(transcription: str, puzzle: dict, repo: Path) -> tuple[str, list[
         desc = w["shape"][:1].upper() + w["shape"][1:]
         frm = "printings.tsv shape (hand-indexed from the page)"
         if any("_" in row for row in x["grid"]):
-            desc += "; the squares shown as _ are not part of the puzzle (the outside of the figure, and the open panel in it)"
+            desc += "; the squares shown as _ are not part of the puzzle (the outside of the figure, and any open panel in it)"
             frm += ", and the grid's _ squares"
         added.append({"header": "Description", "value": desc + ".", "from": frm})
     if grid:
