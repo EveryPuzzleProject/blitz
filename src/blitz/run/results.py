@@ -75,7 +75,7 @@ def _num(v) -> float:
 
 
 def _measured(rec: dict) -> bool:
-    """A model task whose runner measured its usage by kind and its dollars (blitz drive, from `claude -p`'s report)."""
+    """A model task whose runner measured its usage by kind and its dollars (blitz drive: from its subagent's transcript, or from `claude -p`'s report before 2026-12-11)."""
     return isinstance(rec.get("usage"), dict) and str(rec.get("dollars", "")).strip() != ""
 
 
@@ -295,7 +295,7 @@ def measured_line(tasks: int, measured: int, unmeasured_attempts: int = 0) -> di
     if not tasks:
         says = "no model tasks"
     elif measured == tasks:
-        says = f"dollars measured for all {tasks} model tasks (claude -p's own report)"
+        says = f"dollars measured for all {tasks} model tasks (from each task's own usage)"
     elif not measured:
         says = f"dollars measured for none of the {tasks} model tasks: " + FLOOR_NOTE
     else:

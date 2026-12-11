@@ -255,9 +255,11 @@ PR flow above is the one volunteers use, and the one to keep exercised.
 ## Running issues through the run: `blitz drive` (design/run-driver.md)
 
 One command runs a year or an issue range: harvest, the map agents, count and pairing, two blind readers per
-puzzle, compare/trace/checks/decide, adjudication, and (when named) ship and results. The model tasks run as
-headless `claude -p` processes on the subscription, 20 at a time, and their usage and dollars go into their records.
-It resumes from disk, so after any stop run the same command again. Add the issues' scans to sources.tsv first.
+puzzle, compare/trace/checks/decide, adjudication, and (when named) ship and results. It launches no model:
+at each model stage it lists the ready tasks in `runs/drive/<batch>-ready.json` and stops. Start them as Agent
+subagents, at most 4 at a time, each with its prompt, then run the same command again; it collects their outputs and
+measures each task's usage from its subagent's transcript. (Not `claude -p`: that bills pay-as-you-go credits.) It
+resumes from disk, so after any stop run the same command again. Add the issues' scans to sources.tsv first.
 
 ```bash
 blitz drive ../games --issues 1986-01-01 1986-02-01 --batch games-1986 --xword-ocr ../xword-ocr-v1.0.1 --device cuda \

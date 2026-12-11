@@ -132,7 +132,7 @@ def task(rules: dict, issue: str, repo: Path, cache: Path, out: Path) -> dict:
     # wrote and its run record go to previous/<when>/, so a runner does not take its map.json for this task's
     if (out / "task.json").exists():
         prev = out / "previous" / F.now().replace(":", "")
-        for name in ("map.json", "done.txt", ".claude-run.json", "task.json", "task.md"):
+        for name in ("map.json", "done.txt", ".drive-task.json", "task.json", "task.md"):
             if (out / name).exists():
                 prev.mkdir(parents=True, exist_ok=True)
                 os.replace(out / name, prev / name)
