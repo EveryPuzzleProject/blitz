@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import difflib
 import json
+import os
 import re
 import time
 from pathlib import Path
@@ -35,10 +36,18 @@ def rules_version() -> str:
 # ---- what the model is shown -----------------------------------------------------------------------
 
 
+CLUE_RUN = 1         # how many leaves past the page beside a grid a clue list is followed (a 25x25 spreads over three pages)
+CLUE_LIST_LINES = 20  # a page holds a clue list: a text block with an ACROSS or DOWN heading, or this many clue lines
+
+
+def clue_list(page: dict) -> bool:
+    return any(b.get("heading") or b.get("clue_lines", 0) >= CLUE_LIST_LINES for b in page.get("blocks") or [])
+
+
 def task_pages(pg: dict) -> list[dict]:
     """The pages the model is given, and why each: grid pages (of the main scan; another scan's only for a grid
     the main scan lacks), pages a pointer names, the pages either side of a page with an empty grid or a
-    'continued' line."""
+    'continued' line, and past those, while each holds a clue list, up to CLUE_RUN leaves more."""
     pages = {p["id"]: p for p in pg["pages"]}
     why: dict[str, list[str]] = {}
 
@@ -63,6 +72,18 @@ def task_pages(pg: dict) -> list[dict]:
             if ptr["kind"] in ("continued", "continued-on", "continued-from"):
                 for d in (-1, 1):
                     add(P.page_id(p["s"], p["leaf"] + d), f"beside {p['id']}, which says {ptr['quote']!r}")
+    # a clue list run over several pages: from a page given for being beside a grid's page, the next page outward is
+    # given too when the page beside holds a clue list (CLUE_RUN leaves past it). GAMES 1986-01's "World's Most
+    # Ornery Crossword", a 25x25: its Hard Across clues are two leaves before the grid, past its Easy clues' page
+    for p in list(pg["pages"]):
+        for d in (-1, 1):
+            if not any(w.startswith(f"beside {p['id']}") for w in why.get(P.page_id(p["s"], p["leaf"] + d), [])):
+                continue
+            for k in range(1, CLUE_RUN + 1):
+                near, far = pages.get(P.page_id(p["s"], p["leaf"] + d * k)), P.page_id(p["s"], p["leaf"] + d * (k + 1))
+                if near is None or not clue_list(near) or far not in pages:
+                    break
+                add(far, f"past {near['id']}, whose clue list may run on from {p['id']}'s grid")
     return [{**pages[k], "why": v} for k, v in sorted(why.items(), key=lambda kv: (pages[kv[0]]["s"], pages[kv[0]]["leaf"]))]
 
 
@@ -107,6 +128,17 @@ def task(rules: dict, issue: str, repo: Path, cache: Path, out: Path) -> dict:
         raise FileNotFoundError(f"issues/{issue}/pages.json: run `blitz harvest pages` first")
     tp = task_pages(pg)
     out = Path(out)
+    # a task made again (new pages.json, rules or pages shown) never inherits the last one's answer: what that agent
+    # wrote and its run record go to previous/<when>/, so a runner does not take its map.json for this task's
+    if (out / "task.json").exists():
+        prev = out / "previous" / F.now().replace(":", "")
+        for name in ("map.json", "done.txt", ".claude-run.json", "task.json", "task.md"):
+            if (out / name).exists():
+                prev.mkdir(parents=True, exist_ok=True)
+                os.replace(out / name, prev / name)
+        for f in (out / "pages").glob("*.jpg") if (out / "pages").exists() else []:
+            if f.stem not in {p["id"] for p in tp}:
+                f.unlink()
     (out / "pages").mkdir(parents=True, exist_ok=True)
     shown = {}
     for p in tp:
