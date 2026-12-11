@@ -2,7 +2,7 @@
 
 From xword-ocr's page scans (`xword-ocr pages`, one page-scan/1 JSON a scan: every page's OCR lines and grids)
 this records, for every page of every scan of the issue: its folio (printed page number), its grids (box, size,
-black squares, filled or empty), its text blocks (OCR lines grouped into columns, so the model can name an area
+black squares, filled or empty; a grid the finder split in two, joined: `join_split`), its text blocks (OCR lines grouped into columns, so the model can name an area
 by number and code can check it), and the pointer strings its OCR holds ("Answers on page 62", "continued on
 page 47", "Answers in tomorrow's classifieds"), each quoted with its box and the leaves it names. A grid of a
 second scan with the same black squares on the same folio as one of the main scan is marked as its duplicate.
@@ -20,7 +20,7 @@ from ..run import folder as F
 from . import rules as R
 
 FORMAT = "issue-pages/1"
-VERSION = "issue-pages/2"  # 2: text blocks from the lines outside the grids
+VERSION = "issue-pages/4"  # 2: text blocks from the lines outside the grids; 3: a blank grid split in two is joined; 4: a filled key too
 
 # Pointer phrasings, general to printed puzzles (no publication's own headings; those go in the rules).
 _NUMS = r"(\d{1,3}(?:\s*(?:,|and|&|-)\s*\d{1,3})*)"
@@ -178,6 +178,77 @@ def pointers(page: dict, extra: list[dict] = ()) -> list[dict]:
 # ---- the issue's pages -------------------------------------------------------------------------------
 
 
+JOIN_GAP = 0.3    # two halves of a split grid are at most this many squares apart (or overlap by at most JOIN_OVERLAP):
+#   "R-r-r-rip!" 0.13-0.18 apart; four 7x7 game grids printed apart (1983-05-01 leaf 49) 0.38-0.49
+JOIN_OVERLAP = 0.25
+JOIN_EDGE = 0.5   # and their top and bottom (left and right) edges within this many squares of each other
+JOIN_PITCH = 0.1  # and their squares the same size, within this share
+JOIN_KEY_SIDE = 13  # filled halves join only into a square key at least this wide (see _joinable)
+
+
+def _joinable(a: dict, b: dict) -> str | None:
+    """'side' or 'stacked' when two grids on one page are two halves of one printed grid: the same rows (or
+    columns), the same square size, edges in line and no gap a square wide between them. GAMES 1984 "R-r-r-rip!"
+    (15 rows, 10 + 5 columns, 0.18 squares apart): the finder split one 15x15 at a heavy rule. Filled grids (answer
+    keys) are often printed edge to edge, so two of them join only when neither is square and together they make a
+    square key at least JOIN_KEY_SIDE wide (GAMES 1985-11 leaf 85: 6x15 over 9x15, the key of a 15x15); two whole keys
+    side by side never do, each being square already."""
+    if a["filled"] != b["filled"] or not a.get("pitch") or not b.get("pitch"):
+        return None
+    how = _lined_up(a, b)
+    if how and a["filled"]:
+        rows, cols = (a["rows"], a["cols"] + b["cols"]) if how == "side" else (a["rows"] + b["rows"], a["cols"])
+        if a["rows"] == a["cols"] or b["rows"] == b["cols"] or rows != cols or rows < JOIN_KEY_SIDE:
+            return None
+    return how
+
+
+def _lined_up(a: dict, b: dict) -> str | None:
+    pitch = (a["pitch"] + b["pitch"]) / 2
+    if abs(a["pitch"] - b["pitch"]) > JOIN_PITCH * pitch:
+        return None
+    (ax0, ay0, ax1, ay1), (bx0, by0, bx1, by1) = a["box"], b["box"]
+    if a["rows"] == b["rows"] and abs(ay0 - by0) <= JOIN_EDGE * pitch and abs(ay1 - by1) <= JOIN_EDGE * pitch:
+        gap = (bx0 - ax1) if ax0 <= bx0 else (ax0 - bx1)
+        if -JOIN_OVERLAP * pitch <= gap <= JOIN_GAP * pitch:
+            return "side"
+    if a["cols"] == b["cols"] and abs(ax0 - bx0) <= JOIN_EDGE * pitch and abs(ax1 - bx1) <= JOIN_EDGE * pitch:
+        gap = (by0 - ay1) if ay0 <= by0 else (ay0 - by1)
+        if -JOIN_OVERLAP * pitch <= gap <= JOIN_GAP * pitch:
+            return "stacked"
+    return None
+
+
+def join_split(grids: list[dict]) -> list[dict]:
+    """The page's grids with each grid the finder split in two joined into one (see _joinable): the first
+    (left or top) half's id, the union of the boxes, a quad from the outer corners, the cells side by side or one
+    above the other. The joined grid records the other half's id and why (`joined`)."""
+    grids = list(grids)
+    while True:
+        pair = next(((i, j, how) for i, a in enumerate(grids) for j, b in enumerate(grids) if i < j
+                     for how in [_joinable(a, b)] if how), None)
+        if pair is None:
+            return grids
+        i, j, how = pair
+        a, b = grids[i], grids[j]
+        first, second = (a, b) if (a["box"][0] <= b["box"][0] if how == "side" else a["box"][1] <= b["box"][1]) else (b, a)
+        f, s2 = first["box"], second["box"]
+        q1, q2 = first.get("quad"), second.get("quad")
+        quad = ([q1[0], q2[1], q2[2], q1[3]] if how == "side" else [q1[0], q1[1], q2[2], q2[3]]) if q1 and q2 else None
+        cells = ([r1 + r2 for r1, r2 in zip(first["cells"], second["cells"])] if how == "side"
+                 else first["cells"] + second["cells"])
+        gap = (s2[0] - f[2]) if how == "side" else (s2[1] - f[3])
+        joined = {**first, "box": [min(f[0], s2[0]), min(f[1], s2[1]), max(f[2], s2[2]), max(f[3], s2[3])], "quad": quad,
+                  "rows": len(cells), "cols": len(cells[0]) if cells else 0, "cells": cells,
+                  "pitch": round((first["pitch"] + second["pitch"]) / 2, 1), "from": f"{first['from']}, joined",
+                  "joined": {"with": second["id"], "how": how,
+                             "why": f"two {'filled' if first['filled'] else 'blank'} grids {'side by side' if how == 'side' else 'one above the other'}, "
+                                    f"{first['rows']}x{first['cols']} and {second['rows']}x{second['cols']}, the same square size, "
+                                    f"{gap / ((first['pitch'] + second['pitch']) / 2):.2f} squares apart: one printed grid the finder split"}}
+        grids = [g for k, g in enumerate(grids) if k not in (i, j)] + [joined]
+        grids.sort(key=lambda g: g["id"])
+
+
 def grid_id(s: int, leaf: int, k: int) -> str:
     return f"s{s}-L{leaf:03d}-g{k + 1}"
 
@@ -215,9 +286,9 @@ def build(rules: dict, issue: str, scans_dir: Path) -> dict:
             outside = [l for l in p["lines"] if not any(b[0] <= (l[1] + l[3]) / 2 <= b[2] and b[1] <= (l[2] + l[4]) / 2 <= b[3]
                                                         for b in boxes)]
             bl = blocks(outside)
-            grids = [{"id": grid_id(s, p["leaf"], g["k"]), "box": g["box"], "quad": g["quad"], "rows": g["rows"],
-                      "cols": g["cols"], "filled": g["filled"], "cells": g["cells"], "pitch": g["pitch"],
-                      "from": g["from"]} for g in p["grids"]]
+            grids = join_split([{"id": grid_id(s, p["leaf"], g["k"]), "box": g["box"], "quad": g["quad"], "rows": g["rows"],
+                                 "cols": g["cols"], "filled": g["filled"], "cells": g["cells"], "pitch": g["pitch"],
+                                 "from": g["from"]} for g in p["grids"]])
             pages.append({"id": page_id(s, p["leaf"]), "scan": sc["scan"], "s": s, "leaf": p["leaf"],
                           "folio": fol.get(p["leaf"]), "size": p["size"], "records": p["records"],
                           "grids": grids, "lines": len(p["lines"]),
@@ -255,6 +326,7 @@ def build(rules: dict, issue: str, scans_dir: Path) -> dict:
             "made": F.now(), "tool": F.TOOL, "scans": out_scans, "pages": pages, "duplicates": dups,
             "counts": {"pages": len(pages), "grids": sum(len(p["grids"]) for p in pages),
                        "filled": sum(1 for p in pages for g in p["grids"] if g["filled"]),
+                       "joined": sum(1 for p in pages for g in p["grids"] if g.get("joined")),
                        "pointers": sum(len(p["pointers"]) for p in pages), "duplicates": len(dups)}}
 
 

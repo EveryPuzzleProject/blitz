@@ -51,6 +51,45 @@ def issues_of(a, rules, run: Path) -> list[str]:
     return list(dict.fromkeys(out))
 
 
+SAME_APART_FROM = ("made", "version", "tool")
+
+
+def same_content(old: dict | None, new: dict) -> bool:
+    """True when a rebuilt record differs from the old one only in when and by what version it was made."""
+    strip = lambda r: {k: v for k, v in r.items() if k not in SAME_APART_FROM}
+    return old is not None and strip(old) == strip(new)
+
+
+def shipped_issues(repo: Path) -> set[str]:
+    """The issues with a shipped puzzle (a puzzle folder in state shipped, or a shipped.tsv row not withdrawn, which also
+    covers puzzles shipped before puzzle folders): their harvest records are left alone unless named (see guarded)."""
+    out = set()
+    tsv = repo / "shipped.tsv"
+    if tsv.exists():
+        rows = tsv.read_text(encoding="utf-8").splitlines()
+        head = rows[0].split("\t") if rows else []
+        if "date" in head and "status" in head:
+            di, si = head.index("date"), head.index("status")
+            out |= {r[di] for r in (l.split("\t") for l in rows[1:]) if len(r) > max(di, si) and r[si] != "withdrawn" and r[di]}
+    for f in (repo / "puzzles").glob("*/puzzle.json") if (repo / "puzzles").exists() else []:
+        d = json.loads(f.read_text(encoding="utf-8"))
+        if d.get("state") == "shipped" and d.get("issue"):
+            out.add(d["issue"])
+    return out
+
+
+def guarded(a, repo: Path) -> set[str]:
+    """Issues pages and pair must not rewrite: those with a shipped puzzle, unless --issues/--issues-file names them or
+    --force is given. A run with no --issues covers every issue, and a code change (a new VERSION) would otherwise
+    rewrite the records of published issues (GAMES 1985: pair re-paired 1982-84)."""
+    if a.force:
+        return set()
+    named = set(a.issues or [])
+    if a.issues_file:
+        named |= {l.split("\t")[0].strip() for l in Path(a.issues_file).read_text(encoding="utf-8").splitlines()}
+    return shipped_issues(repo) - named
+
+
 def main(a) -> None:
     if a.step == "confirm-part":   # a decision relayed from a person (the results page records its own)
         from . import views as V
@@ -80,6 +119,7 @@ def main(a) -> None:
                 args += ["--folder", str(folder)]
             subprocess.run(args, check=True)
     elif a.step == "pages":
+        keep, held = guarded(a, repo), []
         for i in issues:
             rec = P.build(rules, i, run / "pages")
             old = F.load(repo / "issues" / i, "pages.json")
@@ -87,8 +127,18 @@ def main(a) -> None:
                     and old.get("version") == rec["version"]:
                 print(f"{i}: pages.json stands (same page scans)")
                 continue
+            if same_content(old, rec):   # a new VERSION that changes nothing here: the old file stands
+                print(f"{i}: pages.json stands (same content under {rec['version']})")
+                continue
+            if i in keep:
+                held.append(i)
+                print(f"{i}: NOT rewritten: it has shipped puzzles and its pages would change under {rec['version']} "
+                      f"({old['counts'] if old else None} -> {rec['counts']}); name it with --issues, or --force", file=sys.stderr)
+                continue
             F.save(repo / "issues" / i, "pages.json", rec)
             print(f"{i}: {rec['counts']}")
+        if held:
+            print(f"{len(held)} issue(s) with shipped puzzles would change and were left: {' '.join(held)}", file=sys.stderr)
     elif a.step == "map-task":
         for i in issues:
             out = run / "map" / i
@@ -113,7 +163,7 @@ def main(a) -> None:
             print(f"{i}: {c['counts']}")
     elif a.step == "pair":
         out = PR.pair(rules, repo, issues, toolset.pinned(a.xword_ocr), Path(a.cache), folder, use_pins=not a.no_pins,
-                       device=getattr(a, "device", "auto"))
+                       device=getattr(a, "device", "auto"), keep=guarded(a, repo))
         tot = {}
         for i, r in out.items():
             for k, v in r["counts"].items():

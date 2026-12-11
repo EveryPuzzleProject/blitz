@@ -142,8 +142,9 @@ def run_fits(jobs: list[dict], rules: dict, xword_ocr: Path, cache: Path, folder
 
 
 def pair(rules: dict, repo: Path, issues: list[str], xword_ocr: Path, cache: Path, folder: Path | None = None,
-         use_pins: bool = True, dry: bool = False, device: str = "auto") -> dict:
-    """Pair every puzzle of the issues (see the module doc). Returns {issue: pairing}."""
+         use_pins: bool = True, dry: bool = False, device: str = "auto", keep: set[str] = frozenset()) -> dict:
+    """Pair every puzzle of the issues (see the module doc). Returns {issue: pairing}. An issue in keep (one with
+    shipped puzzles that the caller did not name) is fitted if it must be but never written: it is reported instead."""
     repo = Path(repo)
     order = issue_order(rules)
     counts, pagess = {}, {}
@@ -332,6 +333,11 @@ def pair(rules: dict, repo: Path, issues: list[str], xword_ocr: Path, cache: Pat
         old = olds[i]
         if old is not None and old.get("version") == VERSION and old.get("inputs") == inputs[i]:
             out[i]["kept"] = "paired again beside a changed issue, from the same inputs: not written again"
+            continue
+        if i in keep:
+            out[i]["kept"] = "NOT written: the issue has shipped puzzles and was not named (--issues, or --force)"
+            print(f"{i}: pairing would change but the issue has shipped puzzles: not written (name it with --issues, "
+                  "or --force)", file=sys.stderr)
             continue
         if not dry:
             F.save(repo / "issues" / i, "pairing.json", out[i])
