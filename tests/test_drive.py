@@ -381,3 +381,22 @@ def test_readings_made_from_other_pages_are_read_again_in_their_place(tmp_path, 
     F.save(d, "puzzle.json", p)
     s = drive(repo, cache, tmp_path, fake, stages=("read", "settle"))
     assert s["model_tasks"] == {} and F.load(d, "puzzle.json")["state"] == "settled" and F.voting(d) == [3, 4]
+
+
+def test_an_issue_counted_again_is_paired_again_even_with_shipped_puzzles(tmp_path):
+    """A shipped issue re-mapped and re-counted (its page selection changed) is paired again before it is read, so a
+    re-located puzzle keeps its answer key; one not counted again is left as paired."""
+    repo, cache = repo_with_puzzle(tmp_path)
+    p = F.load(repo / "puzzles" / "p1", "puzzle.json")
+    p["state"] = "shipped"
+    F.save(repo / "puzzles" / "p1", "puzzle.json", p)
+    F.save(repo / "issues" / "2000-01-01", "pairing.json", {"puzzles": []})
+    seen = []
+    o = D.Options(repo=repo, issues=["2000-01-01"], batch="test-2000", run_root=tmp_path / "runs", stages=("pair",), cache=cache)
+    dr = D.Drive(o, runner=FakeClaude(), blitz=lambda a: seen.append(a) or 0, sleep=lambda s: None)
+    dr.run()
+    assert seen == []   # shipped, paired, not counted again: left as it is
+    dr = D.Drive(o, runner=FakeClaude(), blitz=lambda a: seen.append(a) or 0, sleep=lambda s: None)
+    dr.counted.add("2000-01-01")
+    dr.pair()
+    assert seen and seen[0][:2] == ["harvest", "pair"] and seen[0][seen[0].index("--issues") + 1] == "2000-01-01"

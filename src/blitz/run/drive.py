@@ -442,7 +442,11 @@ class Drive:
             self.say(f"count {i}: {c['counts']}")
 
     def pair(self) -> None:
-        need = [i for i in self.open_issues() if i in self.counted or not (self.repo / "issues" / i / "pairing.json").exists()]
+        # an issue counted again on this drive is paired again, shipped or not: count re-locates its puzzles from the map,
+        # and their solution pages come only from pair (pair writes only folders not yet read, so a shipped puzzle stays
+        # as it is). Left unpaired, a re-counted puzzle is read again with no key (games 1986-01, blitz#165 review).
+        need = [i for i in self.o.issues if i in self.counted
+                or (i in self.open_issues() and not (self.repo / "issues" / i / "pairing.json").exists())]
         if not need:
             self.say("pair: every issue paired, none counted again: nothing to do")
             return
