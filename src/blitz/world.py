@@ -276,7 +276,12 @@ def field_form(transcription: str, puzzle: dict, repo: Path) -> tuple[str, list[
     added.append({"header": "Date", "value": w.get("date_inferred") or puzzle["issue"], "from": "status.tsv sunday_inferred (the World's date, inferred from the number: newyorkworld README, The dating rule)"})
     added.append({"header": "Number", "value": str(w.get("number", "")), "from": "printings.tsv world_no (the World's series number)"})
     if w.get("shape"):
-        added.append({"header": "Description", "value": w["shape"], "from": "printings.tsv shape (hand-indexed from the page)"})
+        desc = w["shape"][:1].upper() + w["shape"][1:]
+        frm = "printings.tsv shape (hand-indexed from the page)"
+        if any("_" in row for row in x["grid"]):
+            desc += "; the squares shown as _ are not part of the puzzle (the outside of the figure, and the open panel in it)"
+            frm += ", and the grid's _ squares"
+        added.append({"header": "Description", "value": desc + ".", "from": frm})
     if grid:
         added.append({"header": "Source", "value": cite(papers, grid), "from": f"puzzle.json pages: the grid page ({grid['file']})"})
     if sol:
@@ -365,14 +370,15 @@ def page_ocr(repo: Path, batch: str, scans: Path, run_root: Path, cache: Path, x
     # `pages` keeps an ocr record made with other settings (xword-ocr stages._current: a settings change is redone only
     # on purpose); the tiles are that purpose, so the batch's own pages whose record differs are read again, once
     tiles = ocr_tiles(repo)
-    want = {"engine": "rapidocr", "upscale_below": 2400, **({"tiles": tiles} if tiles > 1 else {})}
     units = sorted({(pg["scan"], int(pg["leaf"])) for pid in pids
                     for pg in json.loads((repo / "puzzles" / pid / "puzzle.json").read_text(encoding="utf-8"))["pages"]})
     stale = []
     for scan, leaf in units:
         f = repo / "pipeline" / "scan" / f"{scan}.json"
         rec = (json.loads(f.read_text(encoding="utf-8")).get(f"scan:{scan}/{leaf:04d}") or {}).get("ocr") if f.exists() else None
-        if not rec or rec.get("settings") != want:
+        # out of date on the tiles alone (the record writes no tiles key for 1): the pinned code's other settings
+        # are its own, and a newer pin that changed them must not read every page again on every run
+        if not rec or int((rec.get("settings") or {}).get("tiles", 1)) != tiles:
             stale.append([scan, leaf])
     if stale:
         code = ("import json,sys;from pathlib import Path;from xword_ocr.sources import folder;from xword_ocr import stages\n"

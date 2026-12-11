@@ -25,7 +25,8 @@ from pathlib import Path
 from .. import toolset
 from . import folder as F
 
-VERSION = "trace/3"  # (a ^Printed label: traced with its clue, given its box; a puzzle without one is asked as before) 3: Difficulty asked within the Title, with the Title's box when it has none. The tool's own
+VERSION = "trace/3"  # 3: Difficulty asked within the Title, with the Title's box when it has none. Not bumped for ^Printed labels
+# (traced with their clue and given its box): a request without them is unchanged, so no earlier trace is stale. The tool's own
 # version string is in trace.json's `version`; this one is `request`
 
 
