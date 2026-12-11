@@ -226,6 +226,8 @@ def test_a_leaf_whose_fetch_failed_is_scanned_again(tmp_path):
         seen.append(args)
         if args[:2] == ["harvest", "scan"]:
             F.save(pages, "scanA.json", {"failed": [] if "--force" in args else [{"leaf": 53, "error": "timed out"}]})
+        if args[:2] == ["harvest", "pages"]:
+            F.save(repo / "issues" / "2000-01-01", "pages.json", {"pages": []})
         return 0
 
     o = D.Options(repo=repo, issues=["2000-01-01"], batch="test-2000", run_root=tmp_path / "runs", stages=("harvest",), cache=cache)
@@ -333,3 +335,68 @@ def test_an_issue_with_no_scans_stops_the_drive_before_any_model_runs(tmp_path):
     s = D.Drive(o, runner=fake, blitz=lambda a: seen.append(a) or 0, sleep=lambda s: None).run()
     assert seen == [] and fake.calls == [] and s["stages"] == []
     assert "no scans in sources.tsv for 2000-01-01" in s["exceptions"][0]
+
+
+def test_a_map_shown_other_pages_than_a_task_shows_now_is_mapped_again(tmp_path):
+    repo, cache = repo_with_puzzle(tmp_path)
+    idir = repo / "issues" / "2000-01-01"
+    F.save(idir, "pages.json", {"pages": []})
+    sha = F.text_sha(idir / "pages.json")
+    F.save(idir, "map.json", {"inputs": {"pages.json": sha}, "shown": {"s0-L047": {}, "s0-L048": {}}})
+    F.save(idir, "count.json", {"puzzles": []})
+    task = tmp_path / "runs" / "harvest" / "test" / "map" / "2000-01-01"
+    F.save(task, "task.json", {"pages_json": sha, "shown": {"s0-L047": {}, "s0-L048": {}}})
+    calls = []
+    runner = lambda t, p, to: calls.append(t) or report(error="stopped here")
+    drive(repo, cache, tmp_path, runner, stages=("map",))
+    assert calls == []   # shown the same pages: it stands
+    F.save(task, "task.json", {"pages_json": sha, "shown": {"s0-L046": {}, "s0-L047": {}, "s0-L048": {}}})
+    s = drive(repo, cache, tmp_path, runner, stages=("map",))
+    assert calls and "map 2000-01-01: the task failed" in s["exceptions"][0]
+
+
+def test_readings_made_from_other_pages_are_read_again_in_their_place(tmp_path, monkeypatch):
+    """A puzzle located again with another page (its map now shows the page its clues run onto) is read again: two
+    new readings take the old ones' places, and it is decided on them."""
+    fake_trace(monkeypatch)
+    repo, cache = repo_with_puzzle(tmp_path)
+    fake = FakeClaude()
+    drive(repo, cache, tmp_path, fake)
+    d = repo / "puzzles" / "p1"
+    Image.new("RGB", (300, 300), "white").save(cache / "s" / "leaf0002.jpg")
+    p = F.load(d, "puzzle.json")
+    p["pages"].append({"source": "ia:s", "scan": "s", "leaf": 2, "role": "clues", "area": None, "how": "test"})
+    p["state"] = "located"
+    F.save(d, "puzzle.json", p)
+    s = drive(repo, cache, tmp_path, fake, stages=("read", "settle"))
+    assert s["model_tasks"]["read"]["run"] == 2 and s["exceptions"] == []
+    assert [F.load(d, f"readings/{n}.json").get("supersedes") for n in (3, 4)] == [1, 2]
+    assert F.voting(d) == [3, 4] and "leaf0002" in F.load(d, "readings/3.json")["pages"]
+    assert F.load(d, "puzzle.json")["state"] == "settled"
+    s = drive(repo, cache, tmp_path, fake, stages=("read", "settle"))
+    assert s["model_tasks"] == {}   # read again once
+    # located again from the same pages: no reading, decided again on the two that vote
+    p = F.load(d, "puzzle.json")
+    p["state"] = "located"
+    F.save(d, "puzzle.json", p)
+    s = drive(repo, cache, tmp_path, fake, stages=("read", "settle"))
+    assert s["model_tasks"] == {} and F.load(d, "puzzle.json")["state"] == "settled" and F.voting(d) == [3, 4]
+
+
+def test_an_issue_counted_again_is_paired_again_even_with_shipped_puzzles(tmp_path):
+    """A shipped issue re-mapped and re-counted (its page selection changed) is paired again before it is read, so a
+    re-located puzzle keeps its answer key; one not counted again is left as paired."""
+    repo, cache = repo_with_puzzle(tmp_path)
+    p = F.load(repo / "puzzles" / "p1", "puzzle.json")
+    p["state"] = "shipped"
+    F.save(repo / "puzzles" / "p1", "puzzle.json", p)
+    F.save(repo / "issues" / "2000-01-01", "pairing.json", {"puzzles": []})
+    seen = []
+    o = D.Options(repo=repo, issues=["2000-01-01"], batch="test-2000", run_root=tmp_path / "runs", stages=("pair",), cache=cache)
+    dr = D.Drive(o, runner=FakeClaude(), blitz=lambda a: seen.append(a) or 0, sleep=lambda s: None)
+    dr.run()
+    assert seen == []   # shipped, paired, not counted again: left as it is
+    dr = D.Drive(o, runner=FakeClaude(), blitz=lambda a: seen.append(a) or 0, sleep=lambda s: None)
+    dr.counted.add("2000-01-01")
+    dr.pair()
+    assert seen and seen[0][:2] == ["harvest", "pair"] and seen[0][seen[0].index("--issues") + 1] == "2000-01-01"

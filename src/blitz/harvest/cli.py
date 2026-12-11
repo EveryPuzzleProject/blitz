@@ -143,7 +143,9 @@ def main(a) -> None:
         for i in issues:
             out = run / "map" / i
             old = F.load(out, "task.json")
-            if old and old.get("pages_json") == F.text_sha(repo / "issues" / i / "pages.json") and old.get("rules") == M.rules_version():
+            pg = F.load(repo / "issues" / i, "pages.json") or {"pages": []}
+            if old and old.get("pages_json") == F.text_sha(repo / "issues" / i / "pages.json") and old.get("rules") == M.rules_version() \
+                    and set(old.get("shown") or {}) == {p["id"] for p in M.task_pages(pg)}:
                 print(f"{i}: task stands ({out})")
                 continue
             meta = M.task(rules, i, repo, Path(a.cache), out)

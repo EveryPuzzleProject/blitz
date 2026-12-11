@@ -44,6 +44,20 @@ def candidates(p: dict) -> list[dict]:
              "mismatches": c.get("mismatches")} for c in (p.get("located_by") or {}).get("solution_candidates") or []]
 
 
+def given(p: dict) -> set[str]:
+    """The page images a reader of this puzzle is given now (prepare's names): leaf0048, s2-leaf0040, ..."""
+    every = p["pages"] + candidates(p)
+    return {page_name(pg, every) for pg in every}
+
+
+def stale(puzzle: Path) -> list[int]:
+    """The voting readings made from other pages than a reader is given now: the count located the puzzle again
+    (a map shown more pages, say), so they are read again, each in its place (collect --supersedes)."""
+    p = F.load(puzzle, "puzzle.json") or {}
+    now = given(p)
+    return [n for n in F.voting(puzzle) if set((F.load(puzzle, f"readings/{n}.json") or {}).get("pages") or {}) != now]
+
+
 def task_text(p: dict, names: dict[str, str]) -> str:
     lines = ["Files in this folder:"]
     pages: dict[str, list[dict]] = {}

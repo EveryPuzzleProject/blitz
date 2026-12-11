@@ -492,3 +492,41 @@ def test_duplicates_never_take_the_only_copy_of_a_puzzle_for_its_key():
                          _page(1, 30, 6, [_grid("b-a", 1)]), _page(1, 32, 8, [_grid("b-dense", 9)]),
                          _page(1, 36, 12, [_grid("b-b", 2)])])
     assert sorted(map(tuple, dups)) == [("b-a", "m-a"), ("b-b", "m-b"), ("b-dense", "m-dense")]
+
+
+def test_map_task_follows_a_clue_list_over_several_pages():
+    """GAMES 1986-01's 25x25 (its grid filled in by a previous owner, so the finder calls it filled): the grid page
+    says "Continued", the page before holds the Easy clues and the one before that the Hard Across clues. The task
+    gets all three, and stops at a page with no clue list."""
+    def pg_(leaf, grids=(), blocks=(), pointers=()):
+        return {"id": P.page_id(0, leaf), "s": 0, "leaf": leaf, "folio": None, "grids": list(grids),
+                "blocks": list(blocks), "pointers": list(pointers)}
+    clues = {"id": "b1", "heading": "ACROSS", "clue_lines": 60}
+    pg = {"pages": [pg_(44), pg_(45, blocks=[{"id": "b1", "heading": None, "clue_lines": 2}]),
+                    pg_(46, blocks=[clues]), pg_(47, blocks=[clues]),
+                    pg_(48, grids=[{"id": "s0-L048-g1", "filled": True}],
+                        pointers=[{"kind": "continued", "quote": "(Continued)", "leaves": []}]),
+                    pg_(49)]}
+    got = {p["id"]: p["why"] for p in M.task_pages(pg)}
+    assert set(got) == {"s0-L046", "s0-L047", "s0-L048", "s0-L049"}
+    assert got["s0-L046"][0].startswith("past s0-L047")
+
+
+def test_a_map_task_made_again_sets_the_last_agents_answer_aside(tmp_path):
+    from PIL import Image
+    repo = tmp_path / "games"
+    F_ = __import__("blitz.run.folder", fromlist=["save"])
+    cache = tmp_path / "cache"
+    (cache / "s").mkdir(parents=True)
+    Image.new("RGB", (100, 140), "white").save(cache / "s" / "leaf0001.jpg")
+    page = {"id": "s0-L001", "scan": "s", "s": 0, "leaf": 1, "folio": 1, "size": [100, 140], "lines": 0,
+            "grids": [{"id": "s0-L001-g1", "box": [10, 10, 90, 90], "rows": 3, "cols": 3, "filled": False,
+                       "cells": ["...", ".#.", "..."]}], "blocks": [], "pointers": []}
+    F_.save(repo / "issues" / "2000-01-01", "pages.json", {"pages": [page], "scans": []})
+    out = tmp_path / "task"
+    M.task({"publication": "test"}, "2000-01-01", repo, cache, out)
+    (out / "map.json").write_text("{}", encoding="utf-8")
+    (out / ".claude-run.json").write_text("{}", encoding="utf-8")
+    M.task({"publication": "test"}, "2000-01-01", repo, cache, out)
+    assert not (out / "map.json").exists() and not (out / ".claude-run.json").exists()
+    assert len(list((out / "previous").glob("*/map.json"))) == 1
