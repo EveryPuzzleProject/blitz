@@ -193,5 +193,10 @@ On this slice: readers 75% ($16.57), map agents 24% ($5.34), adjudication under 
    any stop; it resumes.
 3. Read its summary (`runs/drive/<batch>-<time>.json`, the last lines of `runs/drive/<batch>.log`) and its exceptions.
 4. The batch's results page has the counts and the cost. The cost file has the driver's own row.
+5. After the merge, site-upload the year from main, covering **every in-scope folder of the batch**
+   (`batches/<name>.tsv`), not only the shipped ones, so the waiting puzzles' call pages work. That means
+   `blitz puzzle site-files <the batch's puzzle folders> --out <dir> --harvest <repo>`, then `blitz puzzle
+   site-upload <dir>`. Check that `puzzles/index.json` only grows and keeps every earlier entry. 1983-86 are up
+   this way (2026-12-11: 1985 and 1986, 182 to 242 entries).
 
 The publish and the audit draw stay the owner's and the PM's, as before.
