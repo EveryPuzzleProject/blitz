@@ -252,6 +252,20 @@ then `import-reviews`. See "Importing a large reviewed set" in xword-ocr 0.x's
 `docs/review-runbook.md` (branch `0.x`) (that's how Judge's 298 went in on 2026-10-09). The
 PR flow above is the one volunteers use, and the one to keep exercised.
 
+## Running issues through the run: `blitz drive` (design/run-driver.md)
+
+One command runs a year or an issue range: harvest, the map agents, count and pairing, two blind readers per
+puzzle, compare/trace/checks/decide, adjudication, and (when named) ship and results. The model tasks run as
+headless `claude -p` processes on the subscription, 20 at a time, and their usage and dollars go into their records.
+It resumes from disk, so after any stop run the same command again. Add the issues' scans to sources.tsv first.
+
+```bash
+blitz drive ../games --issues 1986-01-01 1986-02-01 --batch games-1986 --xword-ocr ../xword-ocr-v1.0.1 --device cuda \
+  --stages harvest map pair batch read settle adjudicate ship results
+```
+
+Read the summary it prints (also `runs/drive/<batch>-<time>.json`) and act on its exceptions. Nothing waits on a chat.
+
 ## The puzzle-folder run: ship, results, the site (rethink slice 5)
 
 Puzzles read by the new run (`puzzles/<pid>/` in the publication repo; design/rethink.md) ship from their folder,

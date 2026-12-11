@@ -111,7 +111,7 @@ def prepare(puzzle: Path, task: Path, cache: Path) -> dict:
     return {"sent": sent, "person": person}
 
 
-def collect(puzzle: Path, task: Path, model: str, tokens: int | None, seconds: float | None) -> dict:
+def collect(puzzle: Path, task: Path, model: str, tokens: int | None, seconds: float | None, cost: dict | None = None) -> dict:
     cmp_ = F.load(puzzle, "compare.json")
     info = json.loads((task / ".task.json").read_text(encoding="utf-8"))
     a, b = info["readings"]
@@ -142,7 +142,7 @@ def collect(puzzle: Path, task: Path, model: str, tokens: int | None, seconds: f
     with (puzzle / "calls.jsonl").open("a", encoding="utf-8", newline="\n") as f:
         for c in calls:
             f.write(json.dumps(c, ensure_ascii=False) + "\n")
-    cmp_["adjudication"] = {"model": model, "tokens": tokens, "seconds": seconds, "rules": info["rules"], **counts}
+    cmp_["adjudication"] = {"model": model, "tokens": tokens, "seconds": seconds, "rules": info["rules"], **counts, **(cost or {})}
     F.save(puzzle, "compare.json", cmp_)
     F.log(puzzle, "adjudicate", f"{counts['settled']} settled from sight, {counts['waits']} wait for a person"
           + (f", {counts['unanswered']} unanswered" if counts["unanswered"] else ""))

@@ -72,7 +72,10 @@ unless `--force`, which keeps its log and adds what it replaced.
   reading, or whose confidence or how is another word, and decide waits on one.
 - `<n>.json`: `reading`, `role` (`reader`: one of the two that vote; `extra`: compared and reported, no vote),
   `model`, `rules`, `pages` (sha256 of each full page image the reader was given), `tokens`, `seconds`, `made`,
-  `tool`, `xd` and `doubts` (sha256 over LF), `notes` (the reader's notes.md), `supersedes` (a re-read).
+  `tool`, `xd` and `doubts` (sha256 over LF), `notes` (the reader's notes.md), `supersedes` (a re-read); `usage`,
+  `dollars`, `dollars_from` when measured (below).
+
+A model task's cost: `tokens` and, when its runner measured them (`blitz drive`, from `claude -p`'s own report), `usage` (tokens by kind: `input`, `output`, `cache_read`, `cache_write`; `tokens` is then their sum), `dollars` (list prices, every attempt counted) and `dollars_from`. Records made from the Agent tool's usage notice (GAMES 1983-85) have no `usage`: their `tokens` is the agent's last context size, not its whole use, so the results page's blend understates them (design/run-driver.md). An attempt that timed out or crashed gave no report: it is kept in the task's `.claude-run.json` with `usage: null` and `unmeasured` (why), and the record carries `unmeasured_attempts` (its dollars are then a floor). The results page says, per batch, how many model tasks have measured dollars, and marks a batch's dollars as a floor (≥) when any task is unmeasured.
 
 ## compare.json
 
@@ -85,7 +88,8 @@ unless `--force`, which keeps its log and adds what it replaced.
 - `settled`: null, `{"by": "adjudicator", "value", "reading"}` or `{"waits": why}`.
 
 `extra`, when an extra reading exists: its agreement with each voting reading, and how it read the pair's
-agreed values and their differences. `adjudication`: the adjudicator's model, tokens, seconds and counts.
+agreed values and their differences. `adjudication`: the adjudicator's model, tokens, seconds and counts, and its
+`usage` and `dollars` when measured (readings/<n>.json above).
 
 ## trace.json
 

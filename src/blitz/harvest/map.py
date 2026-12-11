@@ -302,8 +302,9 @@ class Refused(ValueError):
 
 
 def collect(rules: dict, issue: str, repo: Path, task_dir: Path, scans_dir: Path, model: str,
-            tokens: int | None, seconds: float | None) -> dict:
-    """Check the agent's map.json and record it as issues/<issue>/map.json (see the module doc)."""
+            tokens: int | None, seconds: float | None, cost: dict | None = None) -> dict:
+    """Check the agent's map.json and record it as issues/<issue>/map.json (see the module doc). `cost`: the task's
+    measured usage by kind and dollars, when its runner measured them (blitz drive)."""
     task_dir = Path(task_dir)
     meta = F.load(task_dir, "task.json")
     got = F.load(task_dir, "map.json")
@@ -377,7 +378,7 @@ def collect(rules: dict, issue: str, repo: Path, task_dir: Path, scans_dir: Path
             d["what"] = d.get("what") or "other"
     failed = sum(1 for e in out_entries + gridless for c in e["checks"] if c["ok"] is False)
     rec = {"format": FORMAT, "issue": issue, "publication": rules["publication"], "made": F.now(), "tool": F.TOOL,
-           "rules": meta["rules"], "model": model, "tokens": tokens, "seconds": seconds,
+           "rules": meta["rules"], "model": model, "tokens": tokens, "seconds": seconds, **(cost or {}),
            "inputs": {"pages.json": meta["pages_json"]}, "shown": meta["shown"],
            "grids": out_entries, "gridless": gridless, "doubts": doubts, "notes": got.get("notes", ""),
            "counts": {"grids": len(out_entries), "gridless": len(gridless), "doubts": len(doubts),

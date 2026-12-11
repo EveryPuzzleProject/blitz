@@ -79,7 +79,8 @@ What holds for the publication as a rule (`src/blitz/harvest/rules.py`):
 ## map.json (issue-map/1): tier two, by a model, every link checked by code
 
 The agent's map (rules `src/blitz/harvest/MAP.md`, versioned; the task shows the pages a grid, a pointer or an
-empty grid's neighbours make relevant), kept as written, with: `model`, `tokens`, `seconds`, `rules`, `inputs`
+empty grid's neighbours make relevant), kept as written, with: `model`, `tokens`, `seconds` (and `usage`, `dollars`,
+`dollars_from` when measured: formats/puzzle-folder.md, readings), `rules`, `inputs`
 (pages.json's hash), `shown` (each page image's scale and source hash). `grids`: one entry per grid listed (the
 other scan's duplicates are not listed); collect **refuses** a map that leaves a listed grid out, lists one twice,
 or names a grid that is not listed (the model may not add a grid). Each entry: `grid`, `page`, `kind` (`crossword`,
