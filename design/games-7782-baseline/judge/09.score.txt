@@ -1,0 +1,22 @@
+GRID  candidate 21x21  key 21x21
+  cells that differ: 0
+
+CLUES  key 142  candidate 142  in both 142
+  exact 142   whitespace/punctuation/case/quotes only 0   differs in words 0
+  missing from candidate (0): 
+  extra in candidate (0): 
+
+HEADERS that differ: 4
+  author [minor]
+    candidate: A. J. Santora
+    key:       A.J. Santora
+  byline [minor]
+    candidate: by A. J. Santora
+    key:       by A.J. Santora
+  date [missing]
+    candidate: None
+    key:       1982-09-01
+  difficulty [extra]
+    candidate: ★★★
+    key:       None
+  (provenance headers not compared: assembly, solution, solution-source, source, text-review; --all-headers to include)

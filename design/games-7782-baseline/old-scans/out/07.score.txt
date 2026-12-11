@@ -1,0 +1,16 @@
+GRID  candidate 20x20  key 20x20  key letter squares 136
+  letters that differ: 0   left unknown by candidate: 0   shape (letter vs no square): 0   '#' vs '_' only: 0
+
+CLUES  key 66 (66 with text)  candidate 66  in both 66
+  exact 66   whitespace/punctuation/case/quotes only 0   differs in words 0
+  missing from candidate (0): 
+  extra in candidate (0): 
+
+HEADERS that differ: 2
+  byline [extra]
+    candidate: Miss Elizabeth M. Butzinger of West One Hundred and Thirty-fifth street, New York City
+    key:       None
+  title [words]
+    candidate: FUN'S CROSS-WORD PUZZLES No. 20
+    key:       FUN's Cross-Word Puzzle
+  (not compared: copyright, date, description, number, solution-source, source; --all-headers to include)

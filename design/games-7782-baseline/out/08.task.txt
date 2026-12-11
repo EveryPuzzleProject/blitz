@@ -1,0 +1,10 @@
+Files in this folder:
+  p057.jpg       page 57, 1514x2000 px
+  p057_full.jpg  page 57, the same page at full scan resolution, 4856x6416 px
+  p090.jpg       page 90, 1514x2000 px - the page with the answers to this issue's puzzles (this puzzle's printed answer key is among them)
+  p090_full.jpg  page 90, the same page at full scan resolution, 4856x6416 px
+
+Printed page number(s) of the puzzle: 57
+Printed page of the answer key: 90
+
+Which puzzle is meant: The 21x21 crossword that fills page 57. (The strip at the very top of the page, continued from page 40, belongs to a different feature.)

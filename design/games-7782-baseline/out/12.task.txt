@@ -1,0 +1,10 @@
+Files in this folder:
+  p004.jpg       page 4, 1524x2000 px
+  p004_full.jpg  page 4, the same page at full scan resolution, 4888x6416 px
+  p066.jpg       page 66, 1524x2000 px - the page with the answers to this issue's puzzles (this puzzle's printed answer key is among them)
+  p066_full.jpg  page 66, the same page at full scan resolution, 4888x6416 px
+
+Printed page number(s) of the puzzle: 4
+Printed page of the answer key: 66
+
+Which puzzle is meant: The 15x15 crossword on page 4, inside the editor's message on the left two-thirds of the page. The right-hand column (the masthead) is not part of it.

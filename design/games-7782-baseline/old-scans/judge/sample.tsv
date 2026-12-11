@@ -1,0 +1,277 @@
+nn	kind	where	cand_label	value	answer
+01	clue	1-2	1-2	A historical period or reckoning.	ERA
+01	clue	5-6	5-6	An officer.	MARSHAL
+01	clue	7-23	7-23	A reward of merit.	MEDAL
+01	clue	14-22	14-22	To perceive.	SEE
+01	clue	23-24	23-24	A title of honor or nobility.	LORD
+01	clue	33-34	33-34	Painting, engraving, sculpture, etc.	ARTS
+01	clue	20-29	20-29	An ambush.	TRAP
+01	clue	6-28	6-28	Allegiance.	LOYALTY
+01	clue	13-14	13-14	Part of the face.	EYES
+01	clue	29-30	29-30	Entreaties.	PLEAS
+01	clue	35-36	35-36	To mesh together.	GEAR
+01	clue	15-16	15-16	Made every day.	BEDS
+01	clue	21-22	21-22	Otherwise.	ELSE
+01	clue	7-2	7-2	To bring together.	MASS
+01	clue	21-30	21-30	What a man does when hungry.	EATS
+01	cell	r8c2		B	
+01	cell	r7c3		D	
+01	cell	r8c4		I	
+01	cell	r5c10		O	
+01	cell	r10c4		N	
+01	cell	r5c8		E	
+01	cell	r4c7		S	
+01	cell	r5c6		S	
+01	cell	r7c12		E	
+01	cell	r12c6		L	
+01	cell	r9c6		D	
+01	cell	r5c5		S	
+01	cell	r8c12		E	
+01	cell	r10c5		A	
+01	cell	r4c10		L	
+02	clue	19-20	19-20	An eminence.	BERG
+02	clue	27-28	27-28	An aeronaut.	AVIATOR
+02	clue	4-13	4-13	The bottom of a shoe.	SOLE
+02	clue	3-12	3-12	To shave.	PARE
+02	clue	25-32	25-32	Slowly boiled food.	STEW
+02	clue	5-27	5-27	Part of the German Empire.	BAVARIA
+02	clue	10-26	10-26	A habitual drunkard.	TOPER
+02	clue	15-16	15-16	Another name for father.	PAPA
+02	clue	31-32	31-32	Not old.	NEW
+02	clue	7-8	7-8	To separate.	PART
+02	clue	1-2	1-2	United in Matrimony.	WED
+02	clue	11-12	11-12	A cavern.	CAVE
+02	clue	21-22	21-22	What the wind did.	BLEW
+02	clue	6-28	6-28	Resembling a nebula.	NEBULAR
+02	clue	20-29	20-29	To bestrow.	GIVE
+02	cell	r5c6		T	
+02	cell	r2c7		E	
+02	cell	r10c9		O	
+02	cell	r6c9		E	
+02	cell	r6c4		V	
+02	cell	r6c12		N	
+02	cell	r4c7		L	
+02	cell	r9c3		R	
+02	cell	r5c9		L	
+02	cell	r8c12		W	
+02	cell	r7c13		N	
+02	cell	r5c8		P	
+02	cell	r7c11		P	
+02	cell	r12c7		E	
+02	cell	r9c10		A	
+03	clue	D23	D23	A sirup made in Syria.	DIBS
+03	clue	A16	A16	The speaker of the house.	MA
+03	clue	A34	A34	A title.	SIR
+03	clue	D37	D37	If this doesn't look good, see a specialist.	EYE
+03	clue	A53	A53	On the level this kind of car is good.	USED
+03	clue	A70	A70	Belonging to oneself.	OWN
+03	clue	A68	A68	A ticket to Dreamland.	ETHER
+03	clue	A14	A14	Society for Demented Indians (init.).	SDI
+03	cell	r4c1		E	
+03	cell	r14c1		E	
+03	cell	r1c9		M	
+03	cell	r9c14		G	
+03	cell	r10c9		R	
+03	cell	r12c10		R	
+03	cell	r7c12		E	
+03	cell	r11c7		U	
+04	clue	50-51	50-51	A golfing term.	FORE
+04	clue	6-7	6-7	A conjunction.	OR
+04	clue	28-29	28-29	A proper name.	COREY
+04	clue	85-87	85-87	The first numeral.	ONE
+04	clue	2-3	2-3	Plural personal pronoun.	WE
+04	clue	75-88	75-88	An awful affliction.	DEAF
+04	clue	8-19	8-19	What a policeman does.	ARREST
+04	clue	16-17	16-17	Possessive masculine pronoun.	HIS
+04	clue	12-13	12-13	Space of time.	ERA
+04	clue	20-21	20-21	An object of praise.	HERO
+04	clue	46-49	46-49	What water often becomes.	STEAM
+04	clue	63-66	63-66	A man who handles money.	BANKER
+04	clue	81-82	81-82	A title of respect in addressing a sovereign.	SIRE
+04	clue	33-47	33-47	Determined.	BENT
+04	clue	67-82	67-82	Something to beware of.	FIRE
+04	cell	r7c12		E	
+04	cell	r16c15		U	
+04	cell	r19c5		E	
+04	cell	r21c9		Q	
+04	cell	r4c14		O	
+04	cell	r15c7		R	
+04	cell	r28c16		F	
+04	cell	r17c16		D	
+04	cell	r9c12		I	
+04	cell	r23c9		A	
+04	cell	r12c9		E	
+04	cell	r20c11		R	
+04	cell	r15c9		Y	
+04	cell	r10c11		A	
+04	cell	r24c9		R	
+05	clue	D61	D61	Where a swing goes after it goes to.	FRO
+05	clue	A73	A73	These are things that people get caught in.	LIES
+05	clue	D57	D57	Untrained pigs.	BOARS
+05	clue	D2	D2	Each (abbr.).	EA
+05	clue	D18	D18	A shoe leather fish.	SOLE
+05	clue	A54	A54	This comes from nurseries, Ford garages and cabarets.	DIN
+05	clue	D59	D59	What sardines come from.	CAN
+05	clue	A39	A39	Correct.	OK
+05	cell	r8c14		K	
+05	cell	r15c15		T	
+05	cell	r7c13		P	
+05	cell	r13c15		O	
+05	cell	r4c2		W	
+05	cell	r12c7		N	
+05	cell	r8c11		A	
+05	cell	r1c14		D	
+06	clue	A94	A94	This is past now.	AGO
+06	clue	A17	A17	What the unemployed would like to do now and then.	EARN
+06	clue	D10	D10	Crack up.	CRASH
+06	clue	D84	D84	What rubbish.	MUSS
+06	clue	A21	A21	This'll make you step lively.	PEP
+06	clue	A71	A71	Them's harsh words, friend!	OATHS
+06	clue	A73	A73	Tanked up.	OILED
+06	clue	A54	A54	To knock off a little hay.	NAP
+06	cell	r11c10		P	
+06	cell	r10c2		Y	
+06	cell	r8c17		R	
+06	cell	r2c3		E	
+06	cell	r5c3		O	
+06	cell	r3c15		I	
+06	cell	r15c8		I	
+06	cell	r15c1		T	
+07	clue	45-46	45-46	Detained.	KEPT
+07	clue	15-16	15-16	It revolves arount the earth.	MOON
+07	clue	57-58	57-58	Beloved by all Irishmen.	ERIN
+07	clue	7-8	7-8	An ensign.	FLAG
+07	clue	59-60	59-60	To be acquainted with.	KNOW
+07	clue	62-76	62-76	Toward.	TO
+07	clue	49-50	49-50	A crytogamous plant.	MOSS
+07	clue	13-14	13-14	That which is here present.	THIS
+07	clue	41-42	41-42	Sold by butchers.	MEAT
+07	clue	58-63	58-63	A knob.	NODE
+07	clue	2-7	2-7	Anything considered as having a distinct personality.	SELF
+07	clue	21-28	21-28	A garment.	COAT
+07	clue	33-34	33-34	To have existence.	BE
+07	clue	69-3	69-3	A verb.	IS
+07	clue	37-44	37-44	What FUN is.	READ
+07	cell	r16c5		G	
+07	cell	r19c19		T	
+07	cell	r13c11		L	
+07	cell	r14c9		T	
+07	cell	r15c14		A	
+07	cell	r14c10		E	
+07	cell	r15c6		M	
+07	cell	r2c5		W	
+07	cell	r20c2		A	
+07	cell	r12c11		M	
+07	cell	r6c7		L	
+07	cell	r17c6		P	
+07	cell	r6c13		O	
+07	cell	r14c8		E	
+07	cell	r17c15		R	
+08	clue	A33	A33	This is a lot of tomato sauce!	CATSUP
+08	clue	A46	A46	To present the gate.	SPURN
+08	clue	D44	D44	A very strong rope.	CIGAR
+08	clue	D62	D62	A poetical "before."	ERE
+08	clue	D66	D66	A continent where gentlemen prefer brunettes (abbr.).	SA
+08	clue	A24	A24	Department of Public Cheeses (init.).	DPC
+08	clue	A53	A53	Another point of the compass.	ENE
+08	clue	D54	D54	A Christmas present to the King of Zumbala.	GIFT
+08	cell	r9c2		F	
+08	cell	r13c10		O	
+08	cell	r3c11		S	
+08	cell	r12c3		E	
+08	cell	r10c10		N	
+08	cell	r12c9		E	
+08	cell	r13c14		R	
+08	cell	r2c5		E	
+09	clue	4-5	4-5	What the cook does when she puts the spoon in the batter.	STIRS
+09	clue	8-9	8-9	A support.	PROP
+09	clue	4-14	4-14	To exhibit.	SHOW
+09	clue	53-66	53-66	A favorite.	PET
+09	clue	51-53	51-53	To retain.	KEEP
+09	clue	13-14	13-14	A farming implement.	PLOW
+09	clue	1-10	1-10	Highest in rank or authority.	CHIEF
+09	clue	8-24	8-24	Amusement.	PLAY
+09	clue	17-39	17-39	Positive.	SURE
+09	clue	32-49	32-49	An animal.	APE
+09	clue	59-61	59-61	One who teases.	TEASER
+09	clue	36-37	36-37	Hard metal devices for impressing.	DIES
+09	clue	20-34	20-34	A beverage.	TEA
+09	clue	6-18	6-18	The harvest.	CROP
+09	clue	6-7	6-7	Encouraged.	CHEERED
+09	cell	r2c12		E	
+09	cell	r4c12		R	
+09	cell	r13c13		D	
+09	cell	r12c16		E	
+09	cell	r10c18		E	
+09	cell	r4c13		E	
+09	cell	r9c9		R	
+09	cell	r5c12		A	
+09	cell	r11c6		S	
+09	cell	r4c10		E	
+09	cell	r12c13		E	
+09	cell	r10c3		I	
+09	cell	r6c10		F	
+09	cell	r9c5		R	
+09	cell	r6c6		P	
+10	clue	25-28	25-28	Thorough scholars.	ERUDITES
+10	clue	13-14	13-14	Loose earth.	DIRT
+10	clue	8-28	8-28	Found in plant cells.	RAPHIS
+10	clue	3-10	3-10	Used by a cobbler.	LAST
+10	clue	21-22	21-22	Events from which time is reckoned.	ERAS
+10	clue	11-12	11-12	A horse mackerel.	SCAD
+10	clue	4-11	4-11	X X X X X X X.	TENS
+10	clue	R-30	R-30	Accepts with approval.	RECEIVES
+10	clue	2-7	2-7	Before.	ANTE
+10	clue	E-29	E-29	In an easterly direction.	EASTWARD
+10	clue	17-18	17-18	To put away.	STOW
+10	clue	1-6	1-6	Excelling all others.	BEST
+10	clue	15-16	15-16	A poem.	EPIC
+10	clue	23-24	23-24	Derived from grapes.	UVIC
+10	clue	9-21	9-21	A small particle.	MITE
+10	cell	r9c10		S	
+10	cell	r9c5		U	
+10	cell	r8c11		C	
+10	cell	r9c9		E	
+10	cell	r5c2		M	
+10	cell	r5c11		D	
+10	cell	r10c9		S	
+10	cell	r5c3		U	
+10	cell	r3c5		A	
+10	cell	r9c7		I	
+10	cell	r2c7		N	
+10	cell	r5c9		C	
+10	cell	r8c4		A	
+10	cell	r3c4		E	
+10	cell	r8c10		I	
+11	clue	A30	A30	Pull.	DRAW
+11	clue	A10	A10	Cooler.	COOP
+11	clue	A14	A14	That oldtime religion.	IDOL
+11	clue	D12	D12	A leery look.	OGLE
+11	clue	A21	A21	Irish cold remedy.	PEAT
+11	clue	D36	D36	The brightest of the social lights.	ELITE
+11	clue	A71	A71	A helper outer.	ALLY
+11	clue	A69	A69	Sailor's delight.	PORT
+11	cell	r3c2		E	
+11	cell	r9c14		T	
+11	cell	r15c15		S	
+11	cell	r8c3		R	
+11	cell	r5c5		O	
+11	cell	r11c6		O	
+11	cell	r13c7		T	
+11	cell	r8c14		I	
+12	clue	A62	A62	There's a rubber center in this one.	PARA
+12	clue	D50	D50	Lover of beauty.	BEAST
+12	clue	D38	D38	No party is complete without one.	MAN
+12	clue	A18	A18	A pretty gal decorator.	PAINT
+12	clue	D27	D27	Shock absorber.	PAD
+12	clue	D61	D61	Follower of the sea.	ERNE
+12	clue	A47	A47	Juicy particle.	ION
+12	clue	D34	D34	What a prizefighter is who doesn't get up at the count of ten.	INERT
+12	cell	r15c8		E	
+12	cell	r2c12		E	
+12	cell	r5c6		P	
+12	cell	r1c1		P	
+12	cell	r10c5		I	
+12	cell	r13c8		O	
+12	cell	r4c11		M	
+12	cell	r14c14		E	

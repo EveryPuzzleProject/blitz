@@ -1,0 +1,13 @@
+GRID  candidate 13x13  key 13x13  key letter squares 72
+  letters that differ: 0   left unknown by candidate: 0   shape (letter vs no square): 0   '#' vs '_' only: 0
+
+CLUES  key 32 (32 with text)  candidate 32  in both 31
+  exact 31   whitespace/punctuation/case/quotes only 0   differs in words 0
+  missing from candidate (1): 35-36
+  extra in candidate (1): 25-36
+
+HEADERS that differ: 1
+  title [words]
+    candidate: Fun's Cross-Word Puzzles
+    key:       FUN's Cross-Word Puzzle
+  (not compared: copyright, date, description, number, solution-source, source; --all-headers to include)
