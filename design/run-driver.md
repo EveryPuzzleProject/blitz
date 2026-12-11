@@ -41,7 +41,7 @@ Each model task's usage is measured from its subagent's own transcript: Claude C
 `<CLAUDE_CONFIG_DIR or ~/.claude>/projects/<project>/<session>/subagents/agent-<id>.jsonl`. The drive finds the
 transcripts whose first prompt names the task folder, written since the drive first listed it (`.drive-task.json` in
 the folder), and sums every model call's usage by kind (input, output, cache read, cache write; each call once),
-priced at list prices (1-hour cache writes at their own rate). A task listed again after an unfinished subagent counts
+priced at list prices (1-hour cache writes at their own rate). Opus 5.5, Fable 5.2 and Sonnet 5.5 have prices; a call to any other model leaves the task's tokens recorded but its dollars not, with an exception, so the page marks a floor. Every model a task used is recorded (`models`). A task listed again after an unfinished subagent counts
 both. Usage, dollars and seconds go into the record its collect step writes: `readings/<n>.json`, `map.json`, and
 compare.json's `adjudication`, beside `tokens`, with `dollars_from` naming the transcripts. The Agent tool's usage
 notice is not used: it gives the agent's last context size, not its whole use (below).

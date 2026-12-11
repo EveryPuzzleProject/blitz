@@ -385,3 +385,47 @@ def test_an_issue_counted_again_is_paired_again_even_with_shipped_puzzles(tmp_pa
     dr.counted.add("2000-01-01")
     dr.pair()
     assert seen and seen[0][:2] == ["harvest", "pair"] and seen[0][seen[0].index("--issues") + 1] == "2000-01-01"
+
+
+def test_a_model_with_no_price_is_unmeasured_and_synthetic_lines_are_skipped(tmp_path):
+    f = tmp_path / "p" / "s" / "subagents" / "agent-1.jsonl"
+    transcript(f, "Your task folder is X.", calls=(("a", CALL1),))
+    lines = f.read_text(encoding="utf-8").splitlines()
+    extra = [{"type": "assistant", "timestamp": "2026-12-11T10:00:30Z",
+              "message": {"id": "b", "model": "claude-fable-5-2", "usage": CALL2}},
+             {"type": "assistant", "timestamp": "2026-12-11T10:00:31Z",
+              "message": {"id": "c", "model": "<synthetic>", "usage": {"input_tokens": 999, "output_tokens": 0}}}]
+    f.write_text("\n".join(lines + [json.dumps(x) for x in extra]) + "\n", encoding="utf-8")
+    r = D.measure([f])
+    assert r.measured and r.models == ["claude-opus-5-5", "claude-fable-5-2"] and r.usage["input"] == 6   # no 999
+    assert round(r.dollars, 6) == round((5 * 4 + 30 * 20 + 1000 * 0.2 + 200 * 5 + 1 * 8 + 10 * 40 + 500 * 0.2) / 1e6, 6)
+    lines = f.read_text(encoding="utf-8").splitlines()
+    f.write_text("\n".join(lines + [json.dumps({"type": "assistant", "message": {"id": "d", "model": "claude-haiku-9",
+                                                                                  "usage": CALL2}})]) + "\n", encoding="utf-8")
+    r = D.measure([f])
+    assert not r.measured and r.unpriced == ["claude-haiku-9"] and r.tokens is not None
+    c = r.cost()
+    assert "dollars" not in c and "not priced" in c["dollars_from"] and "claude-haiku-9" in c["models"]
+
+
+def test_an_adjudication_prepared_again_never_collects_the_old_answers(tmp_path, monkeypatch):
+    fake_trace(monkeypatch)
+    repo, cache = repo_with_puzzle(tmp_path)
+    agents = agents_for(tmp_path)
+    drive(repo, cache, tmp_path, agents)
+    d = repo / "puzzles" / "p1"
+    task = tmp_path / "runs" / "adjudicate" / "test-2000" / "p1"
+    assert (task / "answers.tsv").exists()
+    # the puzzle is adjudicated again (its value open again): the old answers are set aside, the task is listed anew
+    c = F.load(d, "compare.json")
+    c.pop("adjudication")
+    for x in c["differ"]:
+        x.pop("settled", None)
+        x.pop("route", None)
+    F.save(d, "compare.json", c)
+    p = F.load(d, "puzzle.json")
+    p["state"] = "waiting"
+    F.save(d, "puzzle.json", p)
+    s = drive(repo, cache, tmp_path, None, stages=("adjudicate",))[-1]
+    assert [t["kind"] for t in s["ready"]] == ["adjudicate"] and not (task / "answers.tsv").exists()
+    assert len(list((task / "previous").glob("*/answers.tsv"))) == 1 and len(agents.calls) == 3

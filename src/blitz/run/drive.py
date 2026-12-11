@@ -70,8 +70,11 @@ OUTPUTS = {"map": ("map.json",), "read": ("out.xd",), "adjudicate": ("answers.ts
 # is listed again, so a partial out.xd never passes for the next agent's
 WRITES = {"map": ("map.json", "done.txt"), "read": ("out.xd", "doubts.tsv", "notes.md"), "adjudicate": ("answers.tsv",)}
 PUBLICATION_NAMES = {"games": "GAMES magazine"}
-# list prices, $ per million tokens (cache writes: 5-minute and 1-hour)
-PRICES = {"claude-opus-5-5": {"input": 4.0, "output": 20.0, "cache_read": 0.2, "cache_write_5m": 5.0, "cache_write_1h": 8.0}}
+# list prices, $ per million tokens (cache writes: 5-minute and 1-hour). A model not here is not priced: its task is
+# recorded unmeasured (tokens, no dollars), with an exception, so the results page marks a floor
+PRICES = {"claude-opus-5-5": {"input": 4.0, "output": 20.0, "cache_read": 0.2, "cache_write_5m": 5.0, "cache_write_1h": 8.0},
+          "claude-fable-5-2": {"input": 8.0, "output": 40.0, "cache_read": 0.2, "cache_write_5m": 10.0, "cache_write_1h": 16.0},
+          "claude-sonnet-5-5": {"input": 2.0, "output": 10.0, "cache_read": 0.1, "cache_write_5m": 2.5, "cache_write_1h": 4.0}}
 
 
 # ---- one model task: measured from its subagent's transcript -------------------------------------------------------
@@ -86,23 +89,29 @@ class Result:
     seconds: float = 0.0
     model: str = MODEL
     transcripts: list[str] = field(default_factory=list)
+    models: list[str] = field(default_factory=list)     # every model its calls used
+    unpriced: list[str] = field(default_factory=list)   # those not in PRICES: no dollars, so not measured
     error: str = ""
 
     @property
     def measured(self) -> bool:
-        return bool(self.transcripts)
+        return bool(self.transcripts) and not self.unpriced
 
     @property
     def tokens(self) -> int | None:
-        return sum(int(v) for v in self.usage.values()) if self.measured else None
+        return sum(int(v) for v in self.usage.values()) if self.transcripts else None
 
     def cost(self) -> dict:
-        """The record's cost fields: usage by kind and dollars from the transcripts; nothing when none was found."""
-        if not self.measured:
+        """The record's cost fields: usage by kind and dollars from the transcripts; nothing when none was found, and no
+        dollars when a model it used has no price here."""
+        if not self.transcripts:
             return {}
-        return {"usage": dict(self.usage), "dollars": round(self.dollars, 4),
-                "dollars_from": f"the subagent transcript{'s' if len(self.transcripts) > 1 else ''} "
-                                f"({', '.join(self.transcripts)}): every model call's usage, at {self.model} list prices"}
+        src = f"the subagent transcript{'s' if len(self.transcripts) > 1 else ''} ({', '.join(self.transcripts)})"
+        if self.unpriced:
+            return {"usage": dict(self.usage), "models": list(self.models),
+                    "dollars_from": f"not priced: {', '.join(self.unpriced)} has no list price in blitz drive; usage from {src}"}
+        return {"usage": dict(self.usage), "dollars": round(self.dollars, 4), "models": list(self.models),
+                "dollars_from": f"{src}: every model call's usage, at list prices"}
 
 
 def transcripts_root() -> Path:
@@ -155,8 +164,12 @@ def measure(files: list[Path]) -> Result:
             if d.get("type") == "assistant" and m.get("usage"):
                 calls[m.get("id") or len(calls)] = (m.get("model") or MODEL, m["usage"])
         for model, u in calls.values():
+            if model == "<synthetic>":   # a line Claude Code wrote itself, not a model call
+                continue
             r.model = model
-            p = PRICES.get(model, PRICES[MODEL])
+            if model not in r.models:
+                r.models.append(model)
+            p = PRICES.get(model)
             cw = int(u.get("cache_creation_input_tokens") or 0)
             split = u.get("cache_creation") or {}
             hour = int(split.get("ephemeral_1h_input_tokens") or 0)
@@ -164,6 +177,10 @@ def measure(files: list[Path]) -> Result:
                    "cache_read": int(u.get("cache_read_input_tokens") or 0), "cache_write": cw}
             for k, v in got.items():
                 r.usage[k] += v
+            if p is None:
+                if model not in r.unpriced:
+                    r.unpriced.append(model)
+                continue
             r.dollars += (got["input"] * p["input"] + got["output"] * p["output"] + got["cache_read"] * p["cache_read"]
                           + (cw - hour) * p["cache_write_5m"] + hour * p["cache_write_1h"]) / 1e6
         if len(stamps) > 1:
@@ -196,6 +213,7 @@ class Drive:
     stops after the stage that listed them."""
 
     def __init__(self, o: Options, blitz: Callable[[list[str]], int] | None = None, sleep=time.sleep):
+        o.run_root = Path(o.run_root).resolve()   # task folders are named in prompts and matched in transcripts: absolute
         self.o = o
         self.repo = Path(o.repo)
         self.transcripts = Path(o.transcripts) if o.transcripts else transcripts_root()
@@ -256,12 +274,16 @@ class Drive:
                 found = find_transcripts(task, self.transcripts, float(rec.get("listed_ts") or 0))
                 r = measure(found) if found else Result(ok=True)
                 self.tasks.append({"kind": kind, "id": ident, "task": str(task), "usage": r.usage, "tokens": r.tokens or 0,
-                                   "dollars": round(r.dollars, 4), "seconds": r.seconds, "measured": r.measured})
+                                   "dollars": round(r.dollars, 4) if r.measured else 0.0, "seconds": r.seconds,
+                                   "measured": r.measured})
                 self.say(f"{kind} {ident}: done" + (f" (${r.dollars:.2f}, {r.tokens:,} tokens, {r.seconds:.0f}s)" if r.measured
-                                                    else " (no subagent transcript found: unmeasured)"))
-                if not r.measured:
+                                                    else " (unmeasured)"))
+                if not found:
                     self.exceptions.append(f"{kind} {ident}: no subagent transcript under {self.transcripts} names {task}: "
                                            "its cost is not recorded")
+                elif r.unpriced:
+                    self.exceptions.append(f"{kind} {ident}: its subagent used {', '.join(r.unpriced)}, which has no list "
+                                           "price in blitz drive: its tokens are recorded, its dollars are not")
                 try:
                     then(ident, task, r)
                 except Exception as e:
@@ -693,7 +715,7 @@ def add_parser(sub, fn) -> None:
 def main(a) -> int:
     root = Path(a.run_root) if a.run_root else (Path(os.environ["EPP_RUNS"]) if os.environ.get("EPP_RUNS")
                                                 else Path.home() / "Projects" / "blitz-work" / "runs")
-    o = Options(repo=Path(a.repo), issues=list(dict.fromkeys(a.issues)), batch=a.batch, run_root=root,
+    o = Options(repo=Path(a.repo).resolve(), issues=list(dict.fromkeys(a.issues)), batch=a.batch, run_root=root.resolve(),
                 stages=tuple(a.stages or DEFAULT_STAGES), xword_ocr=a.xword_ocr, cache=Path(a.cache), device=a.device,
                 transcripts=Path(a.transcripts) if a.transcripts else None, dry_run=a.dry_run)
     s = Drive(o).run()
