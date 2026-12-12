@@ -33,6 +33,16 @@ IA = "https://archive.org/details/{scan}/page/n{leaf}/mode/2up"
 PROOF = "https://blitz.xwordapp.com/review/puzzle/?p="
 
 
+def _world_form():
+    from ..world import field_form
+    return field_form
+
+
+# a publication's own shipped form, named by its rules/run.json `xd_form`: (transcription, puzzle.json, repo) -> (xd text,
+# the headers it added with where each came from). A publication without xd_form ships the readers' form (xd_text)
+FORMS = {"world": _world_form}
+
+
 class Refused(RuntimeError):
     """The folder is not ready to ship (or the repo holds something that would be overwritten)."""
 
@@ -254,8 +264,14 @@ def ship(puzzle: Path, repo: Path, batch: str = "", pub: str = "", today: str = 
     if not batch:
         return {"status": "refused", "pid": p["id"], "xdid": xdid, "why": "no batch: name one (--batch) for a first ship"}
     pub = pub or p.get("publication") or re.match(r"[a-z]+", p["id"])[0]
-    headers = added_headers(p)
-    text = xd_text((puzzle / "transcription.xd").read_text(encoding="utf-8"), headers)
+    form = (F.run_rules(puzzle).get("xd_form") or "")
+    if form:   # a publication's own shipped form (rules/run.json xd_form): its code, by name (FORMS)
+        if form not in FORMS:
+            return {"status": "refused", "pid": p["id"], "xdid": xdid, "why": f"rules/run.json xd_form {form!r} is not one of {sorted(FORMS)}"}
+        text, headers = FORMS[form]()(without_provenance((puzzle / "transcription.xd").read_text(encoding="utf-8").replace("\r\n", "\n")), p, repo)
+    else:
+        headers = added_headers(p)
+        text = xd_text((puzzle / "transcription.xd").read_text(encoding="utf-8"), headers)
     target = repo / "xd" / f"{xdid}.xd"
     before = target.read_text(encoding="utf-8").replace("\r\n", "\n") if target.exists() else None
     at = F.now()

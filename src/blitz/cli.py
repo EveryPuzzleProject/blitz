@@ -829,6 +829,12 @@ def cmd_drive(a) -> None:
     sys.exit(D.main(a))
 
 
+def cmd_world(a) -> None:
+    from . import world as W
+
+    sys.exit(W.main(a))
+
+
 def main(argv=None) -> None:
     _utf8_output()
     p = argparse.ArgumentParser(prog="blitz", description=__doc__.split("\n\n")[0],
@@ -1071,6 +1077,8 @@ def main(argv=None) -> None:
     R.add_parser(sub, cmd_puzzle)
     from .run import drive as D
     D.add_parser(sub, cmd_drive)
+    from . import world as W
+    W.add_parser(sub, cmd_world)
     q = sub.add_parser("harvest", help="the harvest (design/rethink.md 2b; formats/issue-folder.md): scan, pages, map-task, "
                                        "map-collect, count, pair, results")
     q.add_argument("step", choices=["scan", "pages", "map-task", "map-collect", "count", "pair", "results", "confirm-part"])

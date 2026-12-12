@@ -25,7 +25,8 @@ from pathlib import Path
 from .. import toolset
 from . import folder as F
 
-VERSION = "trace/3"  # 3: Difficulty asked within the Title, with the Title's box when it has none. The tool's own
+VERSION = "trace/3"  # 3: Difficulty asked within the Title, with the Title's box when it has none. Not bumped for ^Printed labels
+# (traced with their clue and given its box): a request without them is unchanged, so no earlier trace is stale. The tool's own
 # version string is in trace.json's `version`; this one is `request`
 
 
@@ -38,10 +39,13 @@ def request(puzzle: Path) -> tuple[dict, list[str], dict]:
     for n in ns:
         for k in xs[n]["order"]:
             c = xs[n]["clues"][k]
+            if c["set"] == LABEL:
+                continue   # a printed label is not a line of its own: it is traced as the start of its clue's line
             if k not in texts:
                 order.append(k)
                 texts[k], groups[k] = [], f"{c['dir']}^{c['set']}"
-            t = f"{c['num']} {c['text']}"
+            label = (xs[n]["clues"].get(F.clue_key(c["dir"], c["num"], LABEL)) or {}).get("text") if not c["set"] else None
+            t = f"{label or c['num']} {c['text']}"
             if t not in texts[k]:
                 texts[k].append(t)
     items = [{"id": f"clue:{k}", "group": groups[k], "texts": texts[k]} for k in order]
@@ -58,6 +62,22 @@ def request(puzzle: Path) -> tuple[dict, list[str], dict]:
     grid = next((xs[n]["grid"] for n in ns if xs[n]["grid"]), [])
     sq = [{k: pg[k] for k in ("role", "scan", "leaf", "area") if k in pg} for pg in p["pages"] if pg["role"] in ("grid", "solution")]
     return {"format": "trace-request/1", "items": items, "pages": pages, "squares": {"grid": grid, "pages": sq}}, order, ns
+
+
+LABEL = "Printed"   # a clue's label as printed, where the paper numbered otherwise (design/xd-fields.md: the World's "1-2")
+
+
+def labels(values: dict, puzzle: Path, ns: list[int]) -> None:
+    """Give each `^Printed` label (design/xd-fields.md) its clue's box, in place: the label is printed at the start of
+    the clue's line, and the clue was traced with it (request()). A puzzle with no such labels is left as it is."""
+    for n in ns:
+        x = F.parse_xd((puzzle / "readings" / f"{n}.xd").read_text(encoding="utf-8"))
+        for k, c in x["clues"].items():
+            vid, of = f"clue:{k}", f"clue:{F.clue_key(c['dir'], c['num'])}"
+            if c["set"] != LABEL or vid in values or of not in values:
+                continue
+            values[vid] = {**{a: b for a, b in values[of].items() if a != "from"}, "within": of,
+                           "from": f"the line of {of.split(':', 1)[1]}: the printed label is at its start"}
 
 
 MARKS = re.compile(r"[*★☆✩✪✫✬✭✮✯]")
@@ -132,6 +152,7 @@ def run(puzzle: Path, records: Path, store: Path, legacy: Path, xword_ocr: Path 
     res = (tool or run_tool)(req, records, store, legacy, xword_ocr)
     values, squares = res["values"], res["squares"]
     difficulty(values)
+    labels(values, puzzle, ns)
     clue_ids = [f"clue:{k}" for k in order]
     count = lambda ids: {t: sum(1 for i in ids if values[i]["tightness"] == t) for t in ("tight", "loose", "page")}
     out = {"format": "trace/1", "tool": F.TOOL, "toolset": res["tool"], "version": res["version"], "request": VERSION,
