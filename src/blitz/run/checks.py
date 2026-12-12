@@ -144,9 +144,8 @@ def run_checks(x: dict) -> list[dict]:
             else f"answer not the slot's: {', '.join(bad[:12])}" + (f"; no answer: {', '.join(missing[:12])}" if missing else ""))
     else:
         add("answers-fit", None, "skipped: no printed solution")
-    texts = Counter((c["set"], c["text"].strip()) for c in clues.values() if len(c["text"].strip()) > 12 and "[unreadable]" not in c["text"])
-    twice = [t for (s, t), n in texts.items() if n > 1]
-    add("no-text-twice", not twice, "no clue text twice in a set" if not twice else f"text twice: “{twice[0][:60]}”")
+    twice = list(_twice(clues))
+    add("no-text-twice", not twice, "no clue text twice in a set" if not twice else f"text twice: “{twice[0][1][:60]}”")
     labels = {(c["dir"], c["set"]): set() for c in clues.values()}
     for c in clues.values():
         labels[(c["dir"], c["set"])].add(c["num"])
@@ -159,6 +158,17 @@ def run_checks(x: dict) -> list[dict]:
     need = [h for h in ("Title", "Author") if not hd.get(h)]
     add("headers-present", not need, "Title and Author present" if not need else f"no {' and no '.join(need)}")
     return out
+
+
+def _twice(clues: dict) -> dict:
+    """Each clue text (over 12 characters, readable) that stands in more than one slot of a set:
+    {(set, text): the slots holding it, as sorted (dir, num)}."""
+    at: dict = {}
+    for c in clues.values():
+        t = c["text"].strip()
+        if len(t) > 12 and "[unreadable]" not in t:
+            at.setdefault((c["set"], t), []).append((c["dir"], c["num"]))
+    return {k: sorted(v) for k, v in at.items() if len(v) > 1}
 
 
 def _set_key(name: str) -> str:
@@ -195,6 +205,19 @@ def run(puzzle: Path) -> dict:
     # merge() gives every answer its slot's letters, so answers-fit on the merge cannot fail: it is taken on
     # each reading instead, where a reader's answers that are not its own grid's letters show a slip
     res = [c for c in run_checks(m) if c["code"] != "answers-fit"]
+    # A text twice is a slip to catch (a line read into two slots), but two blind readers who each put the
+    # same text in the same slots read it so on the page: early puzzles print "A preposition." for IN and AT.
+    # The merge's repeat passes when every reading repeats it in the same slots; a repeat one reader lacks waits.
+    rep = _twice(m["clues"])
+    if rep:
+        per = [_twice(F.parse_xd((puzzle / "readings" / f"{n}.xd").read_text(encoding="utf-8"))["clues"]) for n in m["readings"]]
+        lone = [k for k, slots in rep.items() if any(r.get(k) != slots for r in per)]
+        for c in res:
+            if c["code"] == "no-text-twice":
+                c["ok"] = not lone
+                c["says"] = (f"text twice: “{lone[0][1][:60]}”" if lone else
+                             f"text twice in every reading, in the same slots (printed so): "
+                             + "; ".join(f"“{t[:40]}” at {', '.join(d + str(n) for d, n in sl)}" for (s, t), sl in list(rep.items())[:4]))
     skipped = not any(ch.isalpha() for ch in "".join(m["grid"]))
     res.append({"code": "answers-fit", "ok": None if skipped else not fit,
                 "says": "skipped: no printed solution" if skipped else

@@ -160,6 +160,25 @@ def test_checks_find_numbering_and_answer_faults(tmp_path):
     assert "labels-match" in failed
 
 
+def test_a_text_both_readers_repeat_passes(tmp_path):
+    # early puzzles print the same short definition for two answers; two blind readers both read it so
+    rep = CLUES.replace("Feline", "A word of four parts.").replace("Taxi", "A word of four parts.")
+    d = make(tmp_path, HEAD + GRID + rep, HEAD + GRID + rep)
+    compare.run(d)
+    ch = {c["code"]: c for c in checks.run(d)["checks"]}
+    assert ch["no-text-twice"]["ok"] is True and "A1, D1" in ch["no-text-twice"]["says"]
+
+
+def test_a_text_repeated_in_other_slots_by_one_reader_waits(tmp_path):
+    # reader 1 has the text at A1 and D1, reader 2 at A1 and D2: the merge's repeat is not every reading's
+    one = CLUES.replace("Feline", "A word of four parts.").replace("Taxi", "A word of four parts.")
+    two = CLUES.replace("Feline", "A word of four parts.").replace("Digit on a foot", "A word of four parts.")
+    d = make(tmp_path, HEAD + GRID + one, HEAD + GRID + two)
+    compare.run(d)
+    ch = {c["code"]: c for c in checks.run(d)["checks"]}
+    assert ch["no-text-twice"]["ok"] is False and "A word of four parts." in ch["no-text-twice"]["says"]
+
+
 def test_shape_doubt_holds(tmp_path):
     d = make(tmp_path, HEAD + GRID + CLUES, HEAD + GRID + CLUES, "shape\t\tlikely\tsight\t\tcircled squares spell a word\n")
     compare.run(d)
