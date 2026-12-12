@@ -32,6 +32,15 @@ uv run blitz drive ~/Projects/games --issues 1986-01-01 1986-02-01 --batch games
   its current pages.json is not mapped again. A puzzle with two readings is not read again. A decided puzzle is not
   decided again. A task whose outputs are on disk is collected, not listed again; one whose subagent wrote nothing is
   listed again, what it left set aside into `attempts/<n>/` first.
+- **A subagent still at work is left alone.** A reader writes out.xd before its self-check, so outputs on disk do not
+  mean done. A task whose subagent transcript has not ended is reported as `running`: neither collected nor listed again.
+  A transcript has ended when its `.meta.json` says finished, or its last line ends the turn.
+- **A subagent that stopped is abandoned after 30 minutes** (`ABANDONED_AFTER`). One stopped, crashed or out of usage
+  never ends its transcript. Once that transcript has not grown for 30 minutes and no other subagent on the task has
+  finished, the task is listed again with an exception. What it left is set aside, and its usage counts when the task
+  is collected.
+- **A task listed again takes this listing's model**, and so does its `.drive-task.json`, so a changed
+  `--reader-model` is checked against the model it asks for now.
 - **Exceptions** are in the summary (`runs/drive/<batch>-<time>.json` and the log): a refused collect, a stage that
   stopped, a task with no transcript found.
 
@@ -41,7 +50,7 @@ Each model task's usage is measured from its subagent's own transcript: Claude C
 `<CLAUDE_CONFIG_DIR or ~/.claude>/projects/<project>/<session>/subagents/agent-<id>.jsonl`. The drive finds the
 transcripts whose first prompt names the task folder, written since the drive first listed it (`.drive-task.json` in
 the folder), and sums every model call's usage by kind (input, output, cache read, cache write; each call once),
-priced at list prices (1-hour cache writes at their own rate). Opus 5.5, Fable 5.2 and Sonnet 5.5 have prices; a call to any other model leaves the task's tokens recorded but its dollars not, with an exception, so the page marks a floor. Every model a task used is recorded (`models`). One known gap: an adjudication that never finished and is then prepared afresh (the puzzle adjudicated again) has its listing set aside with it, so that unfinished subagent's transcript is not counted: the dollars under-count by that one attempt. A task listed again after an unfinished subagent counts
+priced at list prices (1-hour cache writes at their own rate). Opus 5.5, Fable 5.2, Sonnet 5.5 and Haiku 5.5 have prices (Haiku's long-prompt rates above 100K tokens: input, cache reads and cache writes together); a call to any other model leaves the task's tokens recorded but its dollars not, with an exception, so the page marks a floor. Every model a task used is recorded (`models`). One known gap: an adjudication that never finished and is then prepared afresh (the puzzle adjudicated again) has its listing set aside with it, so that unfinished subagent's transcript is not counted: the dollars under-count by that one attempt. A task listed again after an unfinished subagent counts
 both. Usage, dollars and seconds go into the record its collect step writes: `readings/<n>.json`, `map.json`, and
 compare.json's `adjudication`, beside `tokens`, with `dollars_from` naming the transcripts. The Agent tool's usage
 notice is not used: it gives the agent's last context size, not its whole use (below).

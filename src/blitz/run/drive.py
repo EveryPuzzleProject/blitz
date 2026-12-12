@@ -48,6 +48,7 @@ from . import folder as F
 MODEL = "claude-opus-5-5"
 STAGES = ("harvest", "map", "pair", "batch", "read", "settle", "adjudicate", "ship", "results")
 DEFAULT_STAGES = tuple(s for s in STAGES if s != "ship")
+ABANDONED_AFTER = 30 * 60   # seconds: a subagent transcript that has not ended and not grown for this long was stopped
 TASK_FILE = ".drive-task.json"   # in a task folder: when the drive listed it, its kind and its prompt
 AT_ONCE = 4                       # subagents the session runs at a time (the owner's limit, 2026-12-11)
 
@@ -74,7 +75,12 @@ PUBLICATION_NAMES = {"games": "GAMES magazine"}
 # recorded unmeasured (tokens, no dollars), with an exception, so the results page marks a floor
 PRICES = {"claude-opus-5-5": {"input": 4.0, "output": 20.0, "cache_read": 0.2, "cache_write_5m": 5.0, "cache_write_1h": 8.0},
           "claude-fable-5-2": {"input": 8.0, "output": 40.0, "cache_read": 0.2, "cache_write_5m": 10.0, "cache_write_1h": 16.0},
-          "claude-sonnet-5-5": {"input": 2.0, "output": 10.0, "cache_read": 0.1, "cache_write_5m": 2.5, "cache_write_1h": 4.0}}
+          "claude-sonnet-5-5": {"input": 2.0, "output": 10.0, "cache_read": 0.1, "cache_write_5m": 2.5, "cache_write_1h": 4.0},
+          # Haiku 5.5's prices hold for prompts up to 100K tokens; a call whose prompt is longer (input, cache reads and
+          # cache writes together) is priced at its `long` rates ($0.50 / $2.50, the cache kinds alike)
+          "claude-haiku-5-5": {"input": 0.1, "output": 0.5, "cache_read": 0.01, "cache_write_5m": 0.125, "cache_write_1h": 0.2,
+                               "long": {"over": 100_000, "input": 0.5, "output": 2.5, "cache_read": 0.05,
+                                        "cache_write_5m": 0.625, "cache_write_1h": 1.0}}}
 
 
 # ---- one model task: measured from its subagent's transcript -------------------------------------------------------
@@ -147,6 +153,35 @@ def find_transcripts(task: Path, root: Path, since: float) -> list[Path]:
     return sorted(out)
 
 
+def ended(f: Path) -> bool:
+    """Has this subagent finished? Claude Code marks it in the transcript's meta file (`finished`); failing that, its
+    last line ends its turn (a final answer, or the hand-back tool's result). A reader writes out.xd before its
+    self-check, so outputs on disk alone do not mean the task is done."""
+    meta = f.with_name(f.name[:-len(".jsonl")] + ".meta.json")
+    try:
+        if json.loads(meta.read_text(encoding="utf-8")).get("finished"):
+            return True
+    except (OSError, json.JSONDecodeError):
+        pass
+    try:
+        lines = [l for l in f.read_text(encoding="utf-8").splitlines() if l.strip()]
+        last = json.loads(lines[-1]) if lines else {}
+    except (OSError, json.JSONDecodeError):
+        return False
+    m = last.get("message") or {}
+    return bool(last.get("toolEndsTurn")) or (last.get("type") == "assistant" and m.get("stop_reason") == "end_turn")
+
+
+def abandoned(f: Path, now: float | None = None) -> bool:
+    """A subagent that stopped without finishing (stopped, crashed, out of usage): its transcript has not ended and
+    has not grown for ABANDONED_AFTER seconds. Its task is listed again; its usage counts when the task is collected."""
+    try:
+        idle = (now or time.time()) - f.stat().st_mtime
+    except OSError:
+        return False
+    return idle > ABANDONED_AFTER and not ended(f)
+
+
 def measure(files: list[Path]) -> Result:
     """Usage by kind, dollars and seconds from subagent transcripts: each model call once (a call's content blocks are
     written as several lines with the same message id and usage)."""
@@ -181,6 +216,8 @@ def measure(files: list[Path]) -> Result:
                 if model not in r.unpriced:
                     r.unpriced.append(model)
                 continue
+            if p.get("long") and got["input"] + got["cache_read"] + cw > p["long"]["over"]:
+                p = p["long"]
             r.dollars += (got["input"] * p["input"] + got["output"] * p["output"] + got["cache_read"] * p["cache_read"]
                           + (cw - hour) * p["cache_write_5m"] + hour * p["cache_write_1h"]) / 1e6
         if len(stamps) > 1:
@@ -205,7 +242,14 @@ class Options:
     cache: Path = Path.home() / "Projects" / "xword-ocr" / ".cache" / "ia"
     device: str = "auto"
     transcripts: Path | None = None   # where the subagents' transcripts are (default: transcripts_root())
+    # the readers' models: (reading 1's, reading 2's). None: MODEL for both, as before. A mixed pair (one Opus reader,
+    # one cheaper) keeps two independent readings (design/reader-cost-test.md)
+    reader_models: tuple[str, str] | None = None
     dry_run: bool = False
+
+    def reader(self, n: int) -> str:
+        """The model of the reader in place n (1 or 2) of the voting pair."""
+        return (self.reader_models or (MODEL, MODEL))[0 if n == 1 else 1]
 
 
 class Drive:
@@ -231,6 +275,7 @@ class Drive:
         self.lock = threading.Lock()
         self.tasks: list[dict] = []        # every model task this drive collected: kind, id, usage, dollars, seconds
         self.ready: list[dict] = []        # model tasks listed for the session's subagents: kind, id, task, prompt
+        self.running: list[dict] = []      # listed tasks whose subagent is still working: neither collected nor listed again
         self.ready_path = Path(o.run_root) / "drive" / f"{o.batch}-ready.json"
         self.exceptions: list[str] = []    # what needs a person or a session: a failed task, a refused collect, a stage error
         self.counted: set[str] = set()
@@ -261,17 +306,33 @@ class Drive:
                 self.say("  " + line.rstrip())
         return p.wait()
 
-    def _model_tasks(self, kind: str, jobs: list[tuple[str, Path]], then: Callable[[str, Path, Result], None]) -> None:
+    def _model_tasks(self, kind: str, jobs: list[tuple[str, Path]], then: Callable[[str, Path, Result], None],
+                     model_of: Callable[[str], str] | None = None) -> None:
         """A finished task (its outputs on disk) is measured from its subagent's transcript and collected (`then`); an
-        unfinished one is listed for the session (self.ready), what an earlier attempt left set aside first."""
+        unfinished one is listed for the session (self.ready) with the model its subagent runs on (`model_of(ident)`,
+        else MODEL), what an earlier attempt left set aside first. A task whose subagent ran on another model than
+        its listing named is collected (its record names the model it ran on) and said as an exception."""
         if not jobs:
             return
         names = {"publication": PUBLICATION_NAMES.get(self.pub, self.pub)}
         for ident, task in jobs:
             prompt = PROMPTS[kind].format(task=str(task), **names)
-            if all((task / o).exists() for o in OUTPUTS[kind]):
-                rec = json.loads((task / TASK_FILE).read_text(encoding="utf-8")) if (task / TASK_FILE).exists() else {}
-                found = find_transcripts(task, self.transcripts, float(rec.get("listed_ts") or 0))
+            model = model_of(ident) if model_of else MODEL
+            rec = json.loads((task / TASK_FILE).read_text(encoding="utf-8")) if (task / TASK_FILE).exists() else {}
+            found = find_transcripts(task, self.transcripts, float(rec.get("listed_ts") or 0)) if rec else []
+            done = [f for f in found if ended(f)]
+            dead = [f for f in found if f not in done and abandoned(f)]
+            if len(done) + len(dead) < len(found):
+                # its subagent is still at work: its outputs may change and its transcript grow, so it is neither
+                # collected (a partial out.xd, an undercounted cost) nor listed again (a second subagent on one task)
+                self.running.append({"kind": kind, "id": ident, "task": str(task)})
+                self.say(f"{kind} {ident}: its subagent is still working")
+                continue
+            if dead and not done:
+                # every subagent on it stopped without finishing: what it left is not an answer, so it is listed again
+                self.exceptions.append(f"{kind} {ident}: its subagent stopped without finishing ({', '.join(f.name for f in dead)}, "
+                                       f"idle over {ABANDONED_AFTER // 60} min): listed again; its usage counts when the task is collected")
+            if (done or not found) and all((task / o).exists() for o in OUTPUTS[kind]):
                 r = measure(found) if found else Result(ok=True)
                 self.tasks.append({"kind": kind, "id": ident, "task": str(task), "usage": r.usage, "tokens": r.tokens or 0,
                                    "dollars": round(r.dollars, 4) if r.measured else 0.0, "seconds": r.seconds,
@@ -284,13 +345,17 @@ class Drive:
                 elif r.unpriced:
                     self.exceptions.append(f"{kind} {ident}: its subagent used {', '.join(r.unpriced)}, which has no list "
                                            "price in blitz drive: its tokens are recorded, its dollars are not")
+                listed = rec.get("model") or MODEL
+                if found and listed not in r.models:
+                    self.exceptions.append(f"{kind} {ident}: listed for {listed}, but its subagent ran on "
+                                           f"{', '.join(r.models) or 'no model'}: its record names the model it ran on")
                 try:
                     then(ident, task, r)
                 except Exception as e:
                     self.exceptions.append(f"{kind} {ident}: collect refused: {type(e).__name__}: {e}")
                     self.say(f"{kind} {ident}: collect refused: {e}")
                 continue
-            self.ready.append({"kind": kind, "id": ident, "task": str(task), "prompt": prompt})
+            self.ready.append({"kind": kind, "id": ident, "task": str(task), "prompt": prompt, "model": model})
             if self.o.dry_run:
                 continue
             aside = [o for o in WRITES[kind] if (task / o).exists()]
@@ -299,9 +364,10 @@ class Drive:
                 keep.mkdir(parents=True, exist_ok=True)
                 for o in aside:
                     os.replace(task / o, keep / o)
-            if not (task / TASK_FILE).exists():   # the first listing: transcripts from then on are this task's
-                (task / TASK_FILE).write_text(json.dumps({"kind": kind, "listed": F.now(), "listed_ts": time.time(),
-                                                          "prompt": prompt}, indent=1), encoding="utf-8")
+            if not rec:   # the first listing: transcripts from then on are this task's
+                rec = {"kind": kind, "listed": F.now(), "listed_ts": time.time()}
+            rec.update(prompt=prompt, model=model)   # what this listing asks for (a later --reader-model may change it)
+            (task / TASK_FILE).write_text(json.dumps(rec, indent=1), encoding="utf-8")
         n = sum(1 for t in self.ready if t["kind"] == kind)
         if n:
             self.say(f"{kind}: {n} task(s) ready for the session's subagents")
@@ -474,6 +540,7 @@ class Drive:
         rows = self._task_rows()
         given = {(r[0], int(r[1])): r[2] for r in rows}
         replaces: dict[tuple[str, int], int] = {}
+        place: dict[str, int] = {}   # ident -> 1 or 2: the place in the voting pair, so the model, a reading is for
         jobs = []
         for pid, d in self.puzzles().items():
             p = F.load(d, "puzzle.json")
@@ -494,6 +561,8 @@ class Drive:
             for n, old in want:
                 if old is not None:
                     replaces[(pid, n)] = old
+                # a re-read takes the place, and so the model, of the reading it replaces
+                place[f"{pid} reading {n}"] = (F.voting(d).index(old) + 1 if old in F.voting(d) else 1) if old is not None else n
                 tok = given.get((pid, n))
                 if tok is None:   # a blind task folder: its name says nothing of the puzzle
                     tok = secrets.token_hex(4)
@@ -511,7 +580,7 @@ class Drive:
             RD.collect(dirs[pid], task, n, r.model, r.tokens, r.seconds if r.measured else None, cost=r.cost(),
                        supersedes=replaces.get((pid, n)))
 
-        self._model_tasks("read", jobs, collect)
+        self._model_tasks("read", jobs, collect, model_of=lambda ident: self.o.reader(place.get(ident, 1)))
 
     def _settle_one(self, d: Path, trace_too: bool = True) -> dict:
         from . import checks, compare, decide, trace
@@ -606,7 +675,7 @@ class Drive:
                 self.exceptions.append(f"{s}: {e}")
                 self.say(f"STOPPED at {s}: {e}")
                 break
-            if self.ready:   # the next stages need these tasks' outputs
+            if self.ready or self.running:   # the next stages need these tasks' outputs
                 break
         self.write_ready()
         return self.summary(done)
@@ -619,8 +688,9 @@ class Drive:
             self.ready_path.unlink(missing_ok=True)
             return
         self.ready_path.write_text(json.dumps({"batch": self.o.batch, "made": F.now(), "at_once": AT_ONCE,
-                                               "how": "start each task as an Agent subagent (general-purpose, Opus 5.5) "
-                                                      "with its prompt, at most at_once at a time; then run blitz drive again",
+                                               "how": "start each task as an Agent subagent (general-purpose) with its "
+                                                      "prompt, on its model, at most at_once at a time; then run blitz "
+                                                      "drive again",
                                                "tasks": self.ready}, indent=1), encoding="utf-8")
 
     def copies(self) -> list[str]:
@@ -652,6 +722,7 @@ class Drive:
                "model_dollars": round(sum(k["dollars"] for k in by_kind.values()), 2), "driver_dollars": 0.0,
                "unmeasured": sum(k["unmeasured"] for k in by_kind.values()),
                "ready": [{k: t[k] for k in ("kind", "id", "task")} for t in self.ready],
+               "running": self.running,
                **({"ready_file": str(self.ready_path)} if self.ready and not self.o.dry_run else {}),
                "wall_seconds": wall, "exceptions": self.exceptions, "made": F.now(), "tool": F.TOOL}
         if not self.o.dry_run:
@@ -666,8 +737,10 @@ class Drive:
         for e in self.exceptions:
             self.say("  exception: " + e)
         if self.ready:
+            models = sorted({t["model"] for t in self.ready})
             self.say(f"READY: {len(self.ready)} model task(s) in {self.ready_path}. Start each as an Agent subagent "
-                     f"(general-purpose, Opus 5.5) with its prompt, at most {AT_ONCE} at a time; then run this drive again.")
+                     f"(general-purpose) with its prompt, on its model ({', '.join(models)}), at most {AT_ONCE} at a time; "
+                     "then run this drive again.")
         return out
 
     def cost_row(self, s: dict) -> None:
@@ -708,8 +781,22 @@ def add_parser(sub, fn) -> None:
     q.add_argument("--cache", default=str(Path.home() / "Projects" / "xword-ocr" / ".cache" / "ia"), help="the page-image cache")
     q.add_argument("--device", default="auto", choices=["auto", "cpu", "cuda"], help="pair: where the key fit runs")
     q.add_argument("--transcripts", help="where the subagents' transcripts are (default <CLAUDE_CONFIG_DIR or ~/.claude>/projects)")
+    q.add_argument("--reader-model", nargs="+", metavar="MODEL", help=f"the readers' model: one for both readings, or two "
+                   f"(reading 1's, then reading 2's) for a mixed pair (default {MODEL}; design/reader-cost-test.md)")
     q.add_argument("--dry-run", action="store_true", help="say what would run; list and write nothing")
     q.set_defaults(fn=fn)
+
+
+def reader_models(given: list[str] | None) -> tuple[str, str] | None:
+    """--reader-model's values as (reading 1's, reading 2's): one model is both; none is MODEL's."""
+    if not given:
+        return None
+    if len(given) > 2:
+        raise SystemExit("--reader-model takes one model, or two (reading 1's and reading 2's)")
+    unknown = [m for m in given if m not in PRICES]
+    if unknown:
+        raise SystemExit(f"--reader-model: {', '.join(unknown)} has no list price in blitz drive (known: {', '.join(PRICES)})")
+    return (given[0], given[-1])
 
 
 def main(a) -> int:
@@ -717,6 +804,7 @@ def main(a) -> int:
                                                 else Path.home() / "Projects" / "blitz-work" / "runs")
     o = Options(repo=Path(a.repo).resolve(), issues=list(dict.fromkeys(a.issues)), batch=a.batch, run_root=root.resolve(),
                 stages=tuple(a.stages or DEFAULT_STAGES), xword_ocr=a.xword_ocr, cache=Path(a.cache), device=a.device,
-                transcripts=Path(a.transcripts) if a.transcripts else None, dry_run=a.dry_run)
+                transcripts=Path(a.transcripts) if a.transcripts else None, dry_run=a.dry_run,
+                reader_models=reader_models(a.reader_model))
     s = Drive(o).run()
     return 1 if s["exceptions"] else 0

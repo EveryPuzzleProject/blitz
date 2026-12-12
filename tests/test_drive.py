@@ -23,12 +23,16 @@ USAGE = {"input": 6, "output": 40, "cache_read": 1500, "cache_write": 200}
 DOLLARS = round((6 * 4 + 40 * 20 + 1500 * 0.2 + 200 * 5) / 1e6, 4)
 
 
-def transcript(path: Path, prompt: str, calls=(("m1", CALL1), ("m1", CALL1), ("m2", CALL2))) -> None:
+def transcript(path: Path, prompt: str, calls=(("m1", CALL1), ("m1", CALL1), ("m2", CALL2)), model="claude-opus-5-5",
+               ended: bool = True) -> None:
+    """A subagent transcript; `ended`: its last call ends its turn (the subagent has finished)."""
     path.parent.mkdir(parents=True, exist_ok=True)
     lines = [{"type": "user", "timestamp": "2026-12-11T10:00:00Z", "message": {"role": "user", "content": prompt}}]
     for k, (mid, u) in enumerate(calls):
+        last = ended and k == len(calls) - 1
         lines.append({"type": "assistant", "timestamp": f"2026-12-11T10:00:{6 * (k + 1):02d}Z",
-                      "message": {"id": mid, "model": "claude-opus-5-5", "usage": u, "content": [{"type": "text", "text": "x"}]}})
+                      "message": {"id": mid, "model": model, "usage": u, "content": [{"type": "text", "text": "x"}],
+                                  "stop_reason": "end_turn" if last else "tool_use"}})
     path.write_text("\n".join(json.dumps(x) for x in lines) + "\n", encoding="utf-8")
 
 
@@ -55,14 +59,17 @@ class FakeAgents:
     adjudicator's answers.tsv), with a transcript under `root`; counts the tasks it ran."""
 
     def __init__(self, root: Path, write: bool = True):
-        self.root, self.write, self.calls = root, write, []
+        self.root, self.write, self.calls, self.models = root, write, [], []
+        self.run_on: dict[str, str] = {}   # a listed model -> the model the subagent really ran on (a slip), for a test
 
     def __call__(self, ready: list[dict]) -> None:
         for t in ready:
             task, prompt = Path(t["task"]), t["prompt"]
             assert f"Your task folder is {task}." in prompt
             self.calls.append((task.name, prompt))
-            transcript(self.root / "proj" / "sess" / "subagents" / f"agent-{len(self.calls)}.jsonl", prompt)
+            self.models.append((task.name, t["model"]))
+            transcript(self.root / "proj" / "sess" / "subagents" / f"agent-{len(self.calls)}.jsonl", prompt,
+                       model=self.run_on.get(t["model"], t["model"]))
             if not self.write:
                 continue
             if (task / "READ.md").exists():
@@ -91,16 +98,16 @@ def fake_trace(monkeypatch):
     monkeypatch.setattr(trace, "run", run)
 
 
-def options(repo, tmp, stages, cache):
+def options(repo, tmp, stages, cache, **kw):
     return D.Options(repo=repo, issues=["2000-01-01"], batch="test-2000", run_root=tmp / "runs", stages=stages, cache=cache,
-                     transcripts=tmp / "claude-projects")
+                     transcripts=tmp / "claude-projects", **kw)
 
 
-def drive(repo, cache, tmp, agents=None, stages=("read", "settle", "adjudicate")) -> list[dict]:
+def drive(repo, cache, tmp, agents=None, stages=("read", "settle", "adjudicate"), **kw) -> list[dict]:
     """Drive, let the session's subagents run what it listed, drive again, until nothing is listed: every summary."""
     out = []
     for _ in range(6):
-        out.append(D.Drive(options(repo, tmp, stages, cache), sleep=lambda s: None).run())
+        out.append(D.Drive(options(repo, tmp, stages, cache, **kw), sleep=lambda s: None).run())
         if not out[-1]["ready"] or agents is None:
             return out
         agents(json.loads(Path(out[-1]["ready_file"]).read_text(encoding="utf-8"))["tasks"])
@@ -429,3 +436,128 @@ def test_an_adjudication_prepared_again_never_collects_the_old_answers(tmp_path,
     s = drive(repo, cache, tmp_path, None, stages=("adjudicate",))[-1]
     assert [t["kind"] for t in s["ready"]] == ["adjudicate"] and not (task / "answers.tsv").exists()
     assert len(list((task / "previous").glob("*/answers.tsv"))) == 1 and len(agents.calls) == 3
+
+
+def test_reader_models_are_listed_per_reading_and_recorded_from_the_transcript(tmp_path, monkeypatch):
+    """--reader-model A B lists reading 1 for A and reading 2 for B (a mixed pair); left out, every task is listed for
+    MODEL, as before. Each reading's record names the model its transcript shows; a subagent that ran on another model
+    than its listing is collected and said as an exception. A re-read runs on the model of the reading it replaces."""
+    fake_trace(monkeypatch)
+    assert D.Options(repo=tmp_path, issues=[], batch="b", run_root=tmp_path).reader(2) == D.MODEL
+    assert D.reader_models(None) is None and D.reader_models(["claude-haiku-5-5"]) == ("claude-haiku-5-5",) * 2
+    repo, cache = repo_with_puzzle(tmp_path)
+    agents = agents_for(tmp_path)
+    mixed = ("claude-opus-5-5", "claude-haiku-5-5")
+    ss = drive(repo, cache, tmp_path, agents, stages=("read", "settle"), reader_models=mixed)
+    d = repo / "puzzles" / "p1"
+    rows = {r.split("\t")[2]: int(r.split("\t")[1]) for r in
+            (tmp_path / "runs" / "read" / "test-2000-tasks.tsv").read_text(encoding="utf-8").splitlines()}
+    assert sorted((rows[name], m) for name, m in agents.models) == [(1, "claude-opus-5-5"), (2, "claude-haiku-5-5")]
+    assert [F.load(d, f"readings/{n}.json")["model"] for n in (1, 2)] == list(mixed)
+    assert all(s["exceptions"] == [] for s in ss)
+    # Haiku is priced (under 100K tokens a call: its short rates)
+    assert F.load(d, "readings/2.json")["dollars"] == round((6 * 0.1 + 40 * 0.5 + 1500 * 0.01 + 200 * 0.125) / 1e6, 4)
+    # only reading 2 made from other pages: its re-read (reading 3) takes its place, and so Haiku
+    from blitz.run import read as RD
+    monkeypatch.setattr(RD, "stale", lambda d: [2])
+    p = F.load(d, "puzzle.json")
+    p["state"] = "located"
+    F.save(d, "puzzle.json", p)
+    agents.run_on = {"claude-haiku-5-5": "claude-sonnet-5-5"}   # the session slips: runs it on Sonnet
+    ss = drive(repo, cache, tmp_path, agents, stages=("read", "settle"), reader_models=mixed)
+    assert agents.models[-1][1] == "claude-haiku-5-5" and F.voting(d) == [1, 3]
+    assert F.load(d, "readings/3.json")["model"] == "claude-sonnet-5-5"
+    assert any("listed for claude-haiku-5-5, but its subagent ran on claude-sonnet-5-5" in e for e in ss[-1]["exceptions"])
+
+
+def test_haiku_calls_over_100k_prompt_tokens_are_priced_at_its_long_rates(tmp_path):
+    f = tmp_path / "p" / "s" / "subagents" / "agent-1.jsonl"
+    big = {"input_tokens": 10, "output_tokens": 100, "cache_read_input_tokens": 120_000, "cache_creation_input_tokens": 0}
+    transcript(f, "Your task folder is X.", calls=(("a", CALL1), ("b", big)), model="claude-haiku-5-5")
+    r = D.measure([f])
+    assert round(r.dollars, 8) == round((5 * 0.1 + 30 * 0.5 + 1000 * 0.01 + 200 * 0.125
+                                         + 10 * 0.5 + 100 * 2.5 + 120_000 * 0.05) / 1e6, 8)
+
+
+def test_a_task_whose_subagent_is_still_working_is_neither_collected_nor_listed_again(tmp_path, monkeypatch):
+    """A reader writes out.xd before its self-check: a drive run while its subagent still works must not collect it (a
+    partial reading, an undercounted cost) nor, before it has written anything, list it again (two subagents on one
+    task). It is collected once the transcript ends: Claude Code's meta file says finished, or its last call ends its
+    turn."""
+    fake_trace(monkeypatch)
+    repo, cache = repo_with_puzzle(tmp_path)
+    ss = drive(repo, cache, tmp_path, None, stages=("read", "settle"))
+    tasks = json.loads(Path(ss[0]["ready_file"]).read_text(encoding="utf-8"))["tasks"]
+    root = tmp_path / "claude-projects" / "proj" / "sess" / "subagents"
+    # reading 1's subagent has written out.xd and is still at work; reading 2's has written nothing yet
+    for k, t in enumerate(tasks, 1):
+        transcript(root / f"agent-{k}.jsonl", t["prompt"], ended=False)
+    t1 = Path(tasks[0]["task"])
+    (t1 / "out.xd").write_text(HEAD + GRID + CLUES, encoding="utf-8")
+    (t1 / "doubts.tsv").write_text("\t".join(F.DOUBT_COLUMNS) + "\n", encoding="utf-8")
+    s = drive(repo, cache, tmp_path, None, stages=("read", "settle"))[-1]
+    d = repo / "puzzles" / "p1"
+    assert s["ready"] == [] and [r["id"] for r in s["running"]] == ["p1 reading 1", "p1 reading 2"]
+    assert F.readings(d) == [] and (t1 / "out.xd").exists() and s["stages"] == ["read"]   # nothing collected or set aside
+    # reading 1's subagent finishes (Claude Code's meta file); reading 2's last call ends its turn, its files written
+    (root / "agent-1.meta.json").write_text(json.dumps({"finished": True}), encoding="utf-8")
+    transcript(root / "agent-2.jsonl", tasks[1]["prompt"])
+    t2 = Path(tasks[1]["task"])
+    (t2 / "out.xd").write_text(HEAD + GRID + CLUES, encoding="utf-8")
+    (t2 / "doubts.tsv").write_text("\t".join(F.DOUBT_COLUMNS) + "\n", encoding="utf-8")
+    s = drive(repo, cache, tmp_path, None, stages=("read", "settle"))[-1]
+    assert s["running"] == [] and s["model_tasks"]["read"]["run"] == 2 and F.readings(d) == [1, 2]
+    assert D.ended(root / "agent-1.jsonl") and D.ended(root / "agent-2.jsonl")
+
+
+def test_a_subagent_that_stopped_without_finishing_is_abandoned_and_its_task_listed_again(tmp_path, monkeypatch):
+    """A subagent that never ends (stopped, crashed, out of usage) would keep its task running forever. Once its
+    transcript has not grown for ABANDONED_AFTER, the task is listed again with an exception, what it left set aside,
+    and on the model this listing names (the task file follows). A second subagent's finished transcript beside the
+    dead one lets the task be collected, both counted."""
+    import os
+    fake_trace(monkeypatch)
+    repo, cache = repo_with_puzzle(tmp_path)
+    ss = drive(repo, cache, tmp_path, None, stages=("read", "settle"))
+    tasks = json.loads(Path(ss[0]["ready_file"]).read_text(encoding="utf-8"))["tasks"]
+    root = tmp_path / "claude-projects" / "proj" / "sess" / "subagents"
+    t1, t2 = (Path(t["task"]) for t in tasks)
+    # reading 1's subagent wrote out.xd, then stopped before its self-check ended its turn; reading 2's finished
+    transcript(root / "agent-1.jsonl", tasks[0]["prompt"], ended=False)
+    (t1 / "out.xd").write_text(HEAD + GRID + CLUES, encoding="utf-8")
+    (t1 / "doubts.tsv").write_text("\t".join(F.DOUBT_COLUMNS) + "\n", encoding="utf-8")
+    transcript(root / "agent-2.jsonl", tasks[1]["prompt"])
+    for o, text in (("out.xd", HEAD + GRID + CLUES), ("doubts.tsv", "\t".join(F.DOUBT_COLUMNS) + "\n"), ("notes.md", "3x3\n")):
+        (t2 / o).write_text(text, encoding="utf-8")
+    # within ABANDONED_AFTER it is still working
+    s = drive(repo, cache, tmp_path, None, stages=("read", "settle"))[-1]
+    assert [r["id"] for r in s["running"]] == ["p1 reading 1"] and s["ready"] == []
+    old = time.time() - D.ABANDONED_AFTER - 60   # listed, and last written to, over ABANDONED_AFTER ago
+    rec = json.loads((t1 / D.TASK_FILE).read_text(encoding="utf-8"))
+    (t1 / D.TASK_FILE).write_text(json.dumps({**rec, "listed_ts": old - 60}), encoding="utf-8")
+    os.utime(root / "agent-1.jsonl", (old, old))
+    assert D.abandoned(root / "agent-1.jsonl") and not D.abandoned(root / "agent-2.jsonl")
+    sonnet = ("claude-sonnet-5-5", "claude-opus-5-5")   # the run's readers changed meanwhile
+    s = drive(repo, cache, tmp_path, None, stages=("read", "settle"), reader_models=sonnet)[-1]
+    listed = json.loads(Path(s["ready_file"]).read_text(encoding="utf-8"))["tasks"]
+    assert s["running"] == [] and [(t["id"], t["model"]) for t in listed] == [("p1 reading 1", "claude-sonnet-5-5")]
+    assert any("p1 reading 1: its subagent stopped without finishing (agent-1.jsonl" in e for e in s["exceptions"])
+    assert not (t1 / "out.xd").exists() and (t1 / "attempts" / "0" / "out.xd").exists()   # set aside, not collected
+    assert json.loads((t1 / D.TASK_FILE).read_text(encoding="utf-8"))["model"] == "claude-sonnet-5-5"
+    d = repo / "puzzles" / "p1"
+    assert F.readings(d) == [2]
+    # a second subagent, beside the dead one, finishes on the model listed: collected, both transcripts counted
+    transcript(root / "agent-3.jsonl", listed[0]["prompt"], model="claude-sonnet-5-5")
+    for o, text in (("out.xd", HEAD + GRID + CLUES), ("doubts.tsv", "\t".join(F.DOUBT_COLUMNS) + "\n"), ("notes.md", "3x3\n")):
+        (t1 / o).write_text(text, encoding="utf-8")
+    s = drive(repo, cache, tmp_path, None, stages=("read", "settle"), reader_models=sonnet)[-1]
+    assert s["running"] == [] and s["ready"] == [] and F.readings(d) == [1, 2]
+    r1 = F.load(d, "readings/1.json")
+    assert r1["usage"] == {k: 2 * v for k, v in USAGE.items()} and set(r1["models"]) == {"claude-opus-5-5", "claude-sonnet-5-5"}
+    assert not any("listed for" in e for e in s["exceptions"])
+
+
+def test_reader_model_names_must_have_a_price():
+    import pytest
+    with pytest.raises(SystemExit, match="claude-sonet-5-5 has no list price"):
+        D.reader_models(["claude-opus-5-5", "claude-sonet-5-5"])
