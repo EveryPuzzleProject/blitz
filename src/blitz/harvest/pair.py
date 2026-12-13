@@ -27,7 +27,7 @@ from ..run import folder as F
 from . import rules as R
 
 FORMAT = "issue-pairing/1"
-VERSION = "pair/1"
+VERSION = "pair/2"  # 2: no fit for a grid with no black square (a blank pattern fits any empty patch); unsolved pins
 DEFAULT_PITCH = (10, 60)
 
 
@@ -253,7 +253,9 @@ def pair(rules: dict, repo: Path, issues: list[str], xword_ocr: Path, cache: Pat
                 if pattern_fit == "window" or any(a["page"] == p["id"] for a in counts[wi]["answer_grids"]) or \
                         any(ptr["kind"] == "answer-heading" for ptr in p["pointers"]):
                     fit_pages.add((wi, p["id"]))
-        w["fit_pages"] = sorted(fit_pages)
+        # a pattern with no black square fits any empty patch of a page (a grid whose black squares the cells
+        # missed: hatched, the Afro-American 1925-02-07): nothing to fit
+        w["fit_pages"] = sorted(fit_pages) if any(any(r) for r in blacks(g["cells"])) else []
         for wi, pid_ in w["fit_pages"]:
             p = next((x for x in pagess[wi]["pages"] if x["id"] == pid_), None)
             if p is None:
@@ -288,7 +290,7 @@ def pair(rules: dict, repo: Path, issues: list[str], xword_ocr: Path, cache: Pat
         pb = blacks(g["cells"])
         lim = near_limit(g["rows"], g["cols"])
         cands = []
-        for wi in w["win"]:
+        for wi in (w["win"] if any(any(r) for r in pb) else []):
             for a in counts[wi]["answer_grids"]:
                 ap = next(p for p in pagess[wi]["pages"] if p["id"] == a["page"])
                 ag = next(x for x in ap["grids"] if x["id"] == a["id"])
@@ -365,11 +367,13 @@ def pair(rules: dict, repo: Path, issues: list[str], xword_ocr: Path, cache: Pat
             r.pop("paired", None)
     for i in issues:
         out[i]["counts"] = {d: sum(1 for r in out[i]["puzzles"] if r.get("decision") == d)
-                            for d in ("paired", "pinned", "choose", "none")}
+                            for d in ("paired", "pinned", "unsolved", "choose", "none")}
         out[i]["inputs"] = inputs[i]
         old = olds[i]
         if old is not None and old.get("version") == VERSION and old.get("inputs") == inputs[i]:
             out[i]["kept"] = "paired again beside a changed issue, from the same inputs: not written again"
+            if not dry and i not in keep:
+                apply(repo, old)  # a folder count wrote again has lost its solution page; apply writes nothing otherwise
             continue
         if i in keep:
             out[i]["kept"] = "NOT written: the issue has shipped puzzles and was not named (--issues, or --force)"
@@ -406,6 +410,8 @@ def apply(repo: Path, pairing: dict) -> None:
         lb = p.setdefault("located_by", {})
         lb.pop("solution_candidates", None)
         held = [h for h in lb.get("held", []) if not h.startswith("pages (solution)")]
+        # only a hold pairing set is pairing's to lift: a puzzle settle held (shape, ...) stays held
+        mine = len(held) < len(lb.get("held", []))
         state = was = p["state"]
         dec = r.get("decision")
         if dec in ("paired", "pinned"):
@@ -421,12 +427,12 @@ def apply(repo: Path, pairing: dict) -> None:
                                                   + (", same printed title" if s.get("title_match") else "")
                                                   + f"; {len(r.get('candidates', []))} candidate(s) in the window")})
             says = f"solution paired: {s['scan']} leaf {s['leaf']}"
-            if state == "held" and not held:
+            if state == "held" and not held and mine:
                 state = "located"
         elif dec == "unsolved":
             lb["unsolved"] = r["pinned_unsolved"]
             says = "solution: none; " + r["pinned_unsolved"]
-            if state == "held" and not held:
+            if state == "held" and not held and mine:
                 state = "located"
         elif dec == "choose":
             lb["solution_candidates"] = [{k: c[k] for k in ("issue", "scan", "leaf", "box", "by", "mismatches", "relation",

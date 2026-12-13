@@ -616,3 +616,30 @@ def test_drawn_grids_are_added_to_their_page_and_named(tmp_path):
     got = D.for_page(rows, made, "afro-american-1925-01-10", 0)
     assert len(got) == 1 and got[0]["from"].startswith("drawn by a person (rules/grids.tsv, owner")
     assert D.for_page(rows, made, "afro-american-1925-01-10", 1) == []
+
+
+def test_a_confirmed_link_is_recorded_and_reversible(tmp_path):
+    from blitz.harvest import views as V
+    idir = tmp_path / "issues" / "1925-01-10"
+    idir.mkdir(parents=True)
+    (idir / "count.json").write_text(json.dumps({"puzzles": [{"grid": "s0-L000-g1", "pid": "afro1925-01-10"}]}), encoding="utf-8")
+    with pytest.raises(ValueError):
+        V.confirm_link(tmp_path, {"issue": "1925-01-10", "grid": "s0-L000-g1", "by": ""})
+    with pytest.raises(ValueError):
+        V.confirm_link(tmp_path, {"issue": "1925-01-10", "grid": "s0-L000-g9", "by": "owner"})
+    V.confirm_link(tmp_path, {"issue": "1925-01-10", "grid": "s0-L000-g1", "by": "owner", "note": "home-made numbering"})
+    d = V.confirmed_links(tmp_path, "1925-01-10")["s0-L000-g1"]
+    assert d["agree"] and d["pid"] == "afro1925-01-10" and d["by"] == "owner"
+    V.confirm_link(tmp_path, {"issue": "1925-01-10", "grid": "s0-L000-g1", "by": "owner", "agree": False})
+    assert V.confirmed_links(tmp_path, "1925-01-10")["s0-L000-g1"]["agree"] is False
+
+
+def test_pairing_lifts_only_its_own_hold(tmp_path):
+    d = tmp_path / "puzzles" / "afro1925-02-21"
+    d.mkdir(parents=True)
+    p = {"state": "held", "pages": [{"scan": "a", "leaf": 0, "role": "grid", "area": [0, 0, 1, 1]}],
+         "located_by": {}, "decision": {"decision": "hold", "held": ["shape: nonstandard numbering"]}, "log": []}
+    (d / "puzzle.json").write_text(json.dumps(p), encoding="utf-8")
+    PR.apply(tmp_path, {"issue": "1925-02-21", "puzzles": [
+        {"pid": "afro1925-02-21", "decision": "unsolved", "pinned_unsolved": "a person said to read it unsolved (owner)"}]})
+    assert json.loads((d / "puzzle.json").read_text(encoding="utf-8"))["state"] == "held"

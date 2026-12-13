@@ -1081,7 +1081,7 @@ def main(argv=None) -> None:
     W.add_parser(sub, cmd_world)
     q = sub.add_parser("harvest", help="the harvest (design/rethink.md 2b; formats/issue-folder.md): scan, pages, map-task, "
                                        "map-collect, count, pair, results")
-    q.add_argument("step", choices=["scan", "pages", "map-task", "map-collect", "count", "pair", "results", "confirm-part"])
+    q.add_argument("step", choices=["scan", "pages", "map-task", "map-collect", "count", "pair", "results", "confirm-part", "confirm-link"])
     q.add_argument("repo", help="the publication repo (its rules/harvest.json)")
     q.add_argument("--issues", nargs="*", default=[], help="issue dates (default: --issues-file, else every issue with a page scan)")
     q.add_argument("--issues-file", help="a TSV whose first column is the issue date")

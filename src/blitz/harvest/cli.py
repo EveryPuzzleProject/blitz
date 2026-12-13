@@ -105,6 +105,15 @@ def guarded(a, repo: Path) -> set[str]:
 
 
 def main(a) -> None:
+    if a.step == "confirm-link":   # a decision relayed from a person
+        from . import views as V
+        if len(a.issues) != 1 or not (a.grid and a.by and a.source):
+            raise SystemExit("confirm-link needs one --issues date, --grid, --by and --source")
+        out = V.confirm_link(Path(a.repo), {"issue": a.issues[0], "grid": a.grid, "by": a.by, "source": a.source,
+                                            "agree": not a.undo, **({"note": a.note} if a.note else {})})
+        print(f"{a.issues[0]}: {a.grid} link {'not ' if a.undo else ''}confirmed: recorded ({out}); "
+              "the next `blitz harvest count` takes it in")
+        return
     if a.step == "confirm-part":   # a decision relayed from a person (the results page records its own)
         from . import views as V
         if len(a.issues) != 1 or not (a.grid and a.part_of and a.by and a.source):
