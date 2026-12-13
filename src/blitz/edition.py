@@ -199,8 +199,8 @@ def set_difficulty(text: str) -> dict | None:
 def feature_title(text: str) -> dict | None:
     """The Title an edition takes when the transcription has none: the printed feature heading (the xd's Feature), which
     is the puzzle's name on the page when it has no other (the owner, 2026-12-02; gxd's EDITORIAL.md says the same of a
-    series heading). A heading read together with its byline ("<heading> * by <Author>", the Author being the xd's own)
-    is cut before the byline, when it is plainly one (the Author has more than one word, or a star or separator stands
+    series heading). A heading read together with its byline ("<heading> * by <Author>", the Author being the xd's own,
+    and whatever was read on after it) is cut before the byline, when it is plainly one (the Author has more than one word, or a star or separator stands
     before "by"); stars and separators left at its end are dropped. An Author spelled another way than in the heading
     leaves the heading whole, byline and all: it is not guessed at. None when the xd has a Title, has no Feature, or
     nothing is left. Difficulty marks at the heading's end are returned apart (difficulty), for the edition's Difficulty
@@ -213,7 +213,9 @@ def feature_title(text: str) -> dict | None:
     name, author = feature, _header(text, "Author")
     name, after = difficulty(name.strip())
     if author:
-        m = re.search(r"\bby\s+" + re.escape(author) + r"\s*$", name, re.I)
+        # the byline wherever it stands: what follows it (the answers line read on, "Crossword by Mike Shenk Answers
+        # in Wednesday's Collegian classifieds") is no more the name than the byline is (tidy_headers cuts the same)
+        m = re.search(_by(author), name, re.I)
         # plainly a byline: a separator before "by" (a star, a dash), or an Author of more than one word. "Stand by Me"
         # with the Author "Me" is left whole
         if m and (len(author.split()) > 1 or name[:m.start()].rstrip()[-1:] in _TAIL.strip()):
