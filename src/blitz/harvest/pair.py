@@ -144,7 +144,9 @@ def not_saved(rules: dict, issue: str, order: list[str]) -> list[str]:
     """The issues the key window should reach that are not in the issue list (not saved): the dates 1..window issues on
     at the run's usual gap, where the issues are dates. The Richmond Planet's 1924-11-01: its key printed on 11-08, a
     page not saved, so the window's "next issue" is 11-15 and nothing there fits; the hold says the page is missing,
-    not that the blacks read badly."""
+    not that the blacks read badly. Only for a run with a steady gap (at least 90% of the gaps between issues the
+    same, or every gap a whole number of the commonest): a monthly or bimonthly run (GAMES) has no one gap, and stepping
+    by its commonest would name issues that never existed (1980-05-01 -> "1980-06-01 is not saved"), so it names none."""
     from collections import Counter
     from datetime import date, timedelta
     try:
@@ -155,7 +157,11 @@ def not_saved(rules: dict, issue: str, order: list[str]) -> list[str]:
     gaps = Counter((b - a).days for a, b in zip(ds, ds[1:]) if b > a)
     if not gaps:
         return []
-    gap = gaps.most_common(1)[0][0]
+    gap, k = gaps.most_common(1)[0]
+    # steady: at least 90% of the gaps the same, or every gap a whole number of it (a weekly run whose unsaved
+    # issues show as gaps of two or three weeks: the Planet). Months of 28 to 31 days are neither
+    if k < 0.9 * sum(gaps.values()) and any(g % gap for g in gaps):
+        return []
     n = int(R.key_rule(rules, issue).get("window", 1))
     return [d for d in ((day + timedelta(days=k * gap)).isoformat() for k in range(1, n + 1)) if d not in order]
 

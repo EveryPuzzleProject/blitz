@@ -982,3 +982,15 @@ def test_an_issue_counted_under_the_old_text_hash_is_not_counted_or_paired_again
     assert out["1980-03-01"]["kept"].startswith("made before from the same inputs")
     assert (idir / "count.json").read_text(encoding="utf-8") == count_text
     assert (idir / "pairing.json").read_text(encoding="utf-8") == pairing_text
+
+
+def test_a_monthly_run_names_no_unsaved_issue():
+    # GAMES, bimonthly then monthly: stepping by the commonest gap would name issues that never existed
+    from blitz.harvest import pair as PR
+    order = ["1979-11-01", "1980-01-01", "1980-03-01", "1980-05-01", "1980-07-01", "1980-08-01", "1980-09-01",
+             "1980-10-01", "1980-11-01", "1980-12-01", "1981-01-01"]
+    rules = {"keys": [{"where": ["next issue"], "window": 1}]}
+    assert all(PR.not_saved(rules, i, order) == [] for i in order)
+    # a weekly run with a few weeks not saved still names them
+    weekly = ["1925-01-03", "1925-01-10", "1925-01-24", "1925-01-31", "1925-02-14", "1925-02-21", "1925-02-28"]
+    assert PR.not_saved(rules, "1925-01-10", weekly) == ["1925-01-17"] and PR.not_saved(rules, "1925-02-14", weekly) == []
