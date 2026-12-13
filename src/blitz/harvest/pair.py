@@ -164,6 +164,13 @@ def word_list(rule: dict, issue: str, order: list[str], pagess: dict) -> dict | 
                    "issue(s) later, not a solved grid); no pattern can fit a list, so the readers check it is this puzzle's"}
 
 
+def pin_said(what: str, pin: dict) -> str:
+    """A pin's reason as recorded: who said it (the row's `by`: a person, or an agent for one, never assumed to be
+    a person) and the row's note."""
+    note = (pin.get("note") or "").strip()
+    return f"said {what} by {(pin.get('by') or '').strip() or 'someone not named'}" + (f": {note}" if note else "")
+
+
 def pins(rules: dict) -> dict[tuple[str, int], dict]:
     """{(puzzle issue, grid leaf): pin} from rules/pins.tsv (issue, leaf, key_issue, key_scan, key_leaf, key_box,
     by, note). key_issue `unsolved`: read the puzzle with no key for now (key_scan, key_leaf, key_box empty)."""
@@ -326,15 +333,15 @@ def pair(rules: dict, repo: Path, issues: list[str], xword_ocr: Path, cache: Pat
         pin = pinned.get((i, w["page"]["leaf"]))
         if pin and pin.get("key_issue") == "unsolved":
             rec["decision"] = "unsolved"
-            rec["pinned_unsolved"] = f"a person said to read it unsolved ({pin.get('by', '')}): {pin.get('note', '')}".strip()
+            rec["pinned_unsolved"] = pin_said("to read it unsolved", pin)
             continue
         if pin and pin["key_leaf"] < 0:
             rec["decision"] = "none"
-            rec["pinned_none"] = f"a person said no key was printed ({pin.get('by', '')}): {pin.get('note', '')}".strip()
+            rec["pinned_none"] = pin_said("that no key was printed", pin)
             continue
         if pin:
             rec["paired"] = {"issue": pin["key_issue"], "source": pin.get("key_source", "ia"), "scan": pin["key_scan"], "leaf": pin["key_leaf"], "box": pin["key_box"],
-                             "how": f"pinned by a person ({pin.get('by', '')}): {pin.get('note', '')}".strip(), "pinned": True}
+                             "how": pin_said("which key this is (a pin)", pin), "pinned": True}
             rec["decision"] = "pinned"
             continue
         pb = blacks(g["cells"])

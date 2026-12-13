@@ -783,3 +783,13 @@ def test_a_from_only_change_to_pages_json_leaves_maps_fresh(tmp_path):
     moved["pages"][0]["grids"][0]["box"] = [0, 0, 12, 10]
     f.write_text(J.dumps(moved), encoding="utf-8")
     assert not P.pages_fresh(content, f) and not P.pages_fresh(legacy, f)
+
+
+def test_a_pins_reason_names_who_said_it():
+    # rules/pins.tsv rows by an agent must not read as a person's (the Afro-American's 03-07, 03-21, 03-28)
+    from blitz.harvest import pair as PR
+    pin = {"by": "Claude for the owner", "note": "2026-12-13: read it unsolved; its key is added when found"}
+    assert PR.pin_said("to read it unsolved", pin) == \
+        "said to read it unsolved by Claude for the owner: 2026-12-13: read it unsolved; its key is added when found"
+    assert PR.pin_said("that no key was printed", {"by": "owner", "note": ""}) == "said that no key was printed by owner"
+    assert "person" not in PR.pin_said("to read it unsolved", {"by": "", "note": ""})
