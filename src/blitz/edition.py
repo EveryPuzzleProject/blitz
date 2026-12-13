@@ -342,8 +342,11 @@ def make(text: str, marks: list[dict] = (), declines=(), labels=NOTE_LABELS, pri
         # transcription as a field. It does not hold the edition (a held edition's file is removed, so one reviewer's mark
         # would take a published puzzle back): the edition stays the transcription, and the mark is listed, not applied
         no = {(k, p, m) for k, p, m in declines}
-        rows = [{"key": k, "printed": pr, "meant": m, "by": c.get("by", ""), "done": "not applied",
-                 "note": "not in the xd yet: a field-form xd takes a correction as a field in its transcription (^Correction, <Header>-Correction)",
+        key_note = "in the xd: a ^Note on each clue through the square says what the key prints (blitz world field_form)"
+        rows = [{"key": k, "printed": pr, "meant": m, "by": c.get("by", ""),
+                 **({"done": "noted", "note": key_note} if c.get("kind") == "a key letter read from sense" and "^Note: the answer key's letter" in text
+                    else {"done": "not applied",
+                          "note": "not in the xd yet: a field-form xd takes a correction as a field in its transcription (^Correction, <Header>-Correction)"}),
                  **({"kind": c["kind"]} if c.get("kind") else {})}
                 for c in sorted(marks or [], key=_mark) for k, pr, m in [_mark(c)] if (k, pr, m) not in no]
         declined = [{k: c.get(k, "") for k in ("key", "printed", "meant", "by")} for c in marks or [] if _mark(c) in no]

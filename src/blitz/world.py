@@ -414,6 +414,21 @@ def field_form(transcription: str, puzzle: dict, repo: Path) -> tuple[str, list[
     if printed:
         out += ["", "", "## Printed"] + printed
     out += ["", "", "## Grid"] + x["grid"] + ["", "", "## Clues"]
+    # a key letter a reader set from sense over a printed shape that reads as another (decide key_letters_from_sense):
+    # the grid has the letter that fits; each clue through the square says what the key prints (review of newyorkworld #42)
+    noted = {}
+    if x["grid"] and len({len(r) for r in x["grid"]}) == 1:
+        from .check import slots
+        for kl in (puzzle.get("decision") or {}).get("key_letters_from_sense") or []:
+            m = re.fullmatch(r"cell:r(\d+)c(\d+)", kl.get("value", ""))
+            if not m:
+                continue
+            r, c = int(m[1]), int(m[2])
+            for (d, n), (ans, r0, c0) in slots(x["grid"]).items():
+                if (d == "A" and r == r0 and c0 <= c < c0 + len(ans)) or (d == "D" and c == c0 and r0 <= r < r0 + len(ans)):
+                    noted.setdefault((d, n), []).append(
+                        f"the answer key's letter at row {r}, column {c} reads like {kl['printed']}; {kl['meant']} fits its words "
+                        f"and is in the grid (read from sense by a reader; no person has confirmed it)")
     last = None
     for k in x["order"]:
         c = x["clues"][k]
@@ -424,6 +439,7 @@ def field_form(transcription: str, puzzle: dict, repo: Path) -> tuple[str, list[
             out.append(f"{c['dir']}{c['num']} ^{c['set']}: {c['text']}")
         else:
             out.append(f"{c['dir']}{c['num']}. {c['text']}" + (f" ~ {c['answer']}" if c.get("answer") else ""))
+            out += [f"{c['dir']}{c['num']} ^Note: {t}" for t in noted.get((c["dir"], int(c["num"])), [])]
     return "\n".join(out) + "\n", added
 
 

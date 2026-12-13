@@ -114,6 +114,20 @@ def test_the_field_form_cites_a_key_only_with_letters_and_names_unreadable_clues
     assert next(h for h in headers if h["header"] == "Incomplete")["value"].startswith("part of A3 can't be read")
 
 
+def test_the_field_form_notes_a_key_letter_read_from_sense_on_each_clue_through_it(tmp_path):
+    (tmp_path / "papers.tsv").write_text("id\tname\n", encoding="utf-8")
+    p = {"issue": "1914-08-30", "pages": [], "world": {"number": 35},
+         "decision": {"key_letters_from_sense": [{"value": "cell:r2c2", "printed": "F", "meant": "A", "by": "reading 1", "why": "blot"}]}}
+    text, _ = W.field_form(HEAD + GRID + CLUES, p, tmp_path)
+    notes = [ln for ln in text.splitlines() if "^Note:" in ln]
+    assert [ln.split(" ")[0] for ln in notes] == ["A2", "D1"] and "reads like F; A fits" in notes[0]
+    assert "\nCAT\n" in text   # the grid keeps the letter that fits
+    from blitz import edition
+    ed = edition.make(text, [{"key": "cell:r2c2", "printed": "F", "meant": "A", "by": "r", "kind": "a key letter read from sense"}],
+                      [], (), [], [], {})
+    assert ed["corrections"][0]["done"] == "noted"
+
+
 def test_an_unknown_xd_form_is_refused(tmp_path, monkeypatch):
     d = make(tmp_path, HEAD + GRID + CLUES, {"xd_form": "nope", "headers_not_printed": [{"header": "Author"}]})
     settle(d, tmp_path)
