@@ -249,6 +249,15 @@ NUMBERS_FOUND = 0.4  # of the grid's clue numbers, the share read in the areas n
 NUMBERS_VALID = 0.9  # of the numbers read there, the share that are start squares of this grid
 
 
+
+def pct(x: float, bar: float) -> str:
+    """A share against its bar, never rounded onto the bar's side it is not on: 89.6% against 90% prints 89.6%,
+    not 90% (the Journal and Guide's 1925-02-07 failed numbers-fit and read as a pass)."""
+    whole = f"{x:.0%}"
+    if (round(x * 100) >= bar * 100) != (x >= bar) or round(x * 100) == round(bar * 100):
+        return f"{x:.1%}"
+    return whole
+
 def check_links(entry: dict, grid: dict | None, pages: dict[str, dict], lines_of) -> list[dict]:
     """Each link of a map entry, checked against tier one's records."""
     out = []
@@ -285,8 +294,8 @@ def check_links(entry: dict, grid: dict | None, pages: dict[str, dict], lines_of
         ok = share >= NUMBERS_FOUND and valid >= NUMBERS_VALID
         out.append({"check": "numbers-fit", "ok": ok, "share_found": round(share, 3), "share_valid": round(valid, 3),
                     "says": f"{len(got)} of the grid's {len(allnums)} clue numbers start OCR lines in the areas named"
-                            f" ({share:.0%}, at least {NUMBERS_FOUND:.0%}); {len(got)} of the {len(seen_nums)} numbers read"
-                            f" are start squares of the grid ({valid:.0%}, at least {NUMBERS_VALID:.0%})"
+                            f" ({pct(share, NUMBERS_FOUND)}, at least {NUMBERS_FOUND:.0%}); {len(got)} of the {len(seen_nums)} numbers read"
+                            f" are start squares of the grid ({pct(valid, NUMBERS_VALID)}, at least {NUMBERS_VALID:.0%})"
                             + (f"; {sets} clue sets" if sets > 1 else "")})
     sol = entry.get("solution") or {}
     if sol.get("quote"):

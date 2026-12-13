@@ -15,7 +15,10 @@
   exception: when only calls.jsonl changed since checks, decide re-runs checks first (a call's remake).
 - a publication's run rules (rules/run.json) apply to the decided values: `not_features` names the publication's
   section heads (GAMES' "Pencilwise"), which a reader may take for a feature; a Feature that is one is left out, with a
-  note naming the rule. The rules file is one of decide's inputs, so a rule added later invalidates the decision.
+  note naming the rule. `standing_headings` names a heading printed over every puzzle (a Feature, not a title; until
+  the owner decides it, every puzzle it covers waits on that one question); `title_numbers` turns a series heading
+  and number into Number; `headers_not_printed` answers a header the paper did not print. Any rule may carry `from`
+  and `until` dates. The rules file is one of decide's inputs, so a rule added later invalidates the decision.
 - otherwise the puzzle passes: state `settled`, decision `ship` (the ship step is slice 5). Its grade is
   `incomplete` when a clue is `[unreadable]`, `unsolved` with no printed solution, else `clean`.
 
@@ -81,7 +84,8 @@ def run(puzzle: Path) -> dict:
     called, wrong = m["called"], m["wrong"]
     # the publication's run rules: a Feature that is one of its section heads is left out. A wrong mark on that
     # Feature (an audit's, say) is answered by the rule, so it waits on nothing
-    ruled = section_feature(m["headers"], F.run_rules(puzzle))
+    issue, rules = p.get("issue", ""), F.run_rules(puzzle)
+    ruled = section_feature(m["headers"], rules, issue)
     if ruled:
         m["headers"] = {h: v for h, v in m["headers"].items() if h != "Feature"}
         wrong = {v: c for v, c in wrong.items() if v != "header:Feature"}
@@ -104,6 +108,14 @@ def run(puzzle: Path) -> dict:
         held.append("shape: " + "; ".join(shape))
     if not any(pg["role"] == "grid" for pg in p["pages"]):
         held.append("pages: no grid page located")
+    # a hold pairing set stands until pairing lifts it (a drawn key that disagrees, no key in the window): a reading
+    # never overrides it (the Courier's 1925-04-04, re-paired with its drawn key after it was read)
+    held += [h for h in (p.get("located_by") or {}).get("held", []) if h not in held]
+    heading = standing_heading(m, [xs[a], xs[b]], rules, issue)
+    if heading and not heading["decided"]:
+        wait_on("header:Title", f"publication rule proposed, not yet decided: “{heading['name']}” is the paper's standing "
+                f"heading, so a {heading['as']}, not this puzzle's title ({heading['why']}; rules/run.json standing_headings, "
+                f"{heading['source']}): it waits for the owner's yes", "rule")
     for vid in m["unsettled"]:
         wait_on(vid, f"the readings differ ({m['why'].get(vid, 'not adjudicated')})", "differ")
     for vid, c in wrong.items():
@@ -113,7 +125,8 @@ def run(puzzle: Path) -> dict:
             w = F.doubt_where(d.get("where", ""))
             if d.get("confidence", "").strip().lower() == "guess" and w not in called:
                 wait_on(w, f"reading {n} guessed “{d.get('wrote', '')}” ({d.get('why', '')})", "guess")
-    not_printed = headers_not_printed(m["headers"], F.run_rules(puzzle))
+    numbered = title_number(m["headers"], rules, issue)
+    not_printed = headers_not_printed(m["headers"], rules, issue)
     for c in chk["checks"]:
         if c["ok"] is False:
             if c["code"] == "headers-present" and not_printed:
@@ -160,8 +173,15 @@ def run(puzzle: Path) -> dict:
         notes.append("Left unreadable by a person: " + short(unread))
     for v in misprints:
         notes.append(f"Misprint, as printed: {v.split(':', 1)[-1]} (proposed correction: {called[v]['correction']})")
+    if numbered:
+        notes.append(f"Publication rule: {numbered['header']} “{numbered['said']}” is the series heading and its number: "
+                     f"Number: {numbered['number']}: {numbered['why']} (rules/run.json title_numbers; {numbered['source']})")
     for r in not_printed:
         notes.append(f"Publication rule: no {r['header']}: {r['why']} (rules/run.json headers_not_printed; {r['source']})")
+    if heading and heading["decided"]:
+        notes.append(f"Publication rule: “{heading['said']}” is the paper's standing heading, a {heading['as']}, not a title: "
+                     f"{heading['why']} (rules/run.json standing_headings; {heading['source']}; decided by "
+                     f"{heading['decided'].get('by', '?')} {heading['decided'].get('at', '')})")
     if ruled:
         notes.append(f"Publication rule: Feature “{ruled['said']}” left out: {ruled['why']} (rules/run.json not_features; {ruled['source']})")
     text = F.write_xd(m["headers"], m["grid"], m["clues"], m["order"], notes)
@@ -182,7 +202,10 @@ def run(puzzle: Path) -> dict:
            "misprints_waiting": held_back, "key_letters_from_sense": keyed,
            "marked_wrong": sorted(wrong), "unsettled": m["unsettled"], "doubts": doubt_rows, "waits_on": on,
            "numbers": numbers(m["grid"]),
-           **({"rule_applied": ([ruled] if ruled else []) + not_printed} if ruled or not_printed else {}),
+           **({"rule_applied": ([ruled] if ruled else []) + ([numbered] if numbered else [])
+                               + ([heading] if heading and heading["decided"] else []) + not_printed}
+              if ruled or numbered or not_printed or (heading and heading["decided"]) else {}),
+           **({"rule_proposed": heading} if heading and not heading["decided"] else {}),
            "transcription": F.text_sha(puzzle / "transcription.xd"),
            "inputs": F.inputs(puzzle, [f"readings/{n}.{e}" for n in (a, b) for e in ("xd", "doubts.tsv")]
                               + ["compare.json", "trace.json", "checks.json", "calls.jsonl", F.RUN_RULES])}
@@ -204,22 +227,77 @@ def _norm(s: str) -> str:
     return re.sub(r"\s+", " ", s or "").strip().casefold()
 
 
-def section_feature(headers: dict, rules: dict) -> dict | None:
+def in_force(r: dict, issue: str) -> bool:
+    """Whether a run rule applies to an issue: its optional `from` and `until` (ISO dates, both kept) bound it, so a
+    rule true of part of a run says so (the Richmond Planet printed real titles until 1924-11-15, then only its
+    standing heading). A puzzle with no issue date is under every rule."""
+    return not issue or (r.get("from") or "0000") <= issue <= (r.get("until") or "9999")
+
+
+def standing_heading(m: dict, readings: list[dict], rules: dict, issue: str = "") -> dict | None:
+    """The run rule `standing_headings` (rules/run.json, each {name, as, why, source, from, until, decided}): a heading
+    the paper printed over every puzzle, the same each week ("Try Your Luck With This Deep One", the Richmond Planet
+    1924-25), which a reader may take for the Title and the other for a Feature. When every Title and Feature both
+    readings and the decided headers give is that heading (case and spacing aside), the rule answers which header it
+    is: decided ({by, at}), it sets that header (`as`, Feature by default) to the heading, drops the Title, and the two
+    readings' difference over it settles; proposed (no `decided`), the puzzle waits on the one question, for the owner,
+    in place of the readers' difference. Changes `m` in place; the record of what it did, or None."""
+    for r in rules.get("standing_headings") or []:
+        if not in_force(r, issue) or not r.get("name"):
+            continue
+        vals = [x["headers"][h] for x in [*readings, m] for h in ("Title", "Feature") if (x["headers"].get(h) or "").strip()]
+        if not vals or any(_norm(v) != _norm(r["name"]) for v in vals):
+            continue
+        said = sorted({v.strip() for v in vals}, key=lambda v: (-vals.count(v), v))[0]
+        rec = {"rule": "standing_headings", "name": r["name"], "said": said, "as": r.get("as", "Feature"),
+               "why": r.get("why", ""), "source": r.get("source", ""), "decided": r.get("decided") or None}
+        gone = {"header:Title", "header:Feature"}
+        m["unsettled"] = [v for v in m["unsettled"] if v not in gone]
+        if rec["decided"]:
+            m["headers"] = {h: v for h, v in m["headers"].items() if h not in ("Title", "Feature")}
+            m["headers"][rec["as"]] = said
+        return rec
+    return None
+
+
+def section_feature(headers: dict, rules: dict, issue: str = "") -> dict | None:
     """The run rule a decided Feature falls under: a section head of the publication (rules/run.json `not_features`,
     each {name, why, source}), matched whole, case and spacing aside. None when the Feature is not one."""
     v = headers.get("Feature")
-    for r in rules.get("not_features") or [] if v else []:
+    for r in [r for r in rules.get("not_features") or [] if in_force(r, issue)] if v else []:
         if _norm(v) == _norm(r["name"]):
             return {"rule": "not_features", "said": v, "name": r["name"], "why": r.get("why", ""), "source": r.get("source", "")}
     return None
 
 
-def headers_not_printed(headers: dict, rules: dict) -> list[dict]:
+def title_number(headers: dict, rules: dict, issue: str = "") -> dict | None:
+    """The run rule `title_numbers` (rules/run.json, each {pattern, why, source}): a decided Title or Feature that is
+    only the series heading and its number ("CROSS WORD PUZZLE—NO. 1", the Pittsburgh Courier 1925) becomes
+    Number: n, and the heading is dropped. Changes `headers` in place; the record of what it did, or None."""
+    for r in [r for r in rules.get("title_numbers") or [] if in_force(r, issue)]:
+        try:
+            pat = re.compile(r.get("pattern") or "", flags=re.I)
+        except re.error:
+            continue
+        if pat.groups < 1 or not r.get("pattern"):
+            continue   # a rule that cannot say the number answers nothing: the puzzle decides as if it were not there
+        for h in ("Title", "Feature"):
+            v = headers.get(h)
+            mt = pat.fullmatch(v.strip()) if v else None
+            if mt and not headers.get("Number"):
+                del headers[h]
+                headers["Number"] = mt.group(1)
+                return {"rule": "title_numbers", "header": h, "said": v, "number": mt.group(1), "why": r.get("why", ""),
+                        "source": r.get("source", "")}
+    return None
+
+
+def headers_not_printed(headers: dict, rules: dict, issue: str = "") -> list[dict]:
     """The run rules (rules/run.json `headers_not_printed`, each {header, why, source}) that answer a missing required
     header: a publication that did not print it (the New York World named a contributor only for puzzles readers sent
     in). [] unless every required header missing (checks.py headers-present: Title, Author) is one of them."""
     need = [h for h in ("Title", "Author") if not headers.get(h)]
-    rs = {r["header"]: r for r in rules.get("headers_not_printed") or []}
+    rs = {r["header"]: r for r in rules.get("headers_not_printed") or [] if in_force(r, issue)}
     if not need or any(h not in rs for h in need):
         return []
     return [{"rule": "headers_not_printed", "header": h, "why": rs[h].get("why", ""), "source": rs[h].get("source", "")}

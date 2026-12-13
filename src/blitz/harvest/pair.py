@@ -140,6 +140,32 @@ def _issue_after(issue: str, n: int, order: list[str]) -> str | None:
     return want if want in order else None
 
 
+def not_saved(rules: dict, issue: str, order: list[str]) -> list[str]:
+    """The issues the key window should reach that are not in the issue list (not saved): the dates 1..window issues on
+    at the run's usual gap, where the issues are dates. The Richmond Planet's 1924-11-01: its key printed on 11-08, a
+    page not saved, so the window's "next issue" is 11-15 and nothing there fits; the hold says the page is missing,
+    not that the blacks read badly. Only for a run with a steady gap (at least 90% of the gaps between issues the
+    same, or every gap a whole number of the commonest): a monthly or bimonthly run (GAMES) has no one gap, and stepping
+    by its commonest would name issues that never existed (1980-05-01 -> "1980-06-01 is not saved"), so it names none."""
+    from collections import Counter
+    from datetime import date, timedelta
+    try:
+        ds = [date.fromisoformat(i) for i in order]
+        day = date.fromisoformat(issue)
+    except ValueError:
+        return []
+    gaps = Counter((b - a).days for a, b in zip(ds, ds[1:]) if b > a)
+    if not gaps:
+        return []
+    gap, k = gaps.most_common(1)[0]
+    # steady: at least 90% of the gaps the same, or every gap a whole number of it (a weekly run whose unsaved
+    # issues show as gaps of two or three weeks: the Planet). Months of 28 to 31 days are neither
+    if k < 0.9 * sum(gaps.values()) and any(g % gap for g in gaps):
+        return []
+    n = int(R.key_rule(rules, issue).get("window", 1))
+    return [d for d in ((day + timedelta(days=k * gap)).isoformat() for k in range(1, n + 1)) if d not in order]
+
+
 def word_list(rule: dict, issue: str, order: list[str], pagess: dict) -> dict | None:
     """An era whose answers ran as a list of words, not a solved grid (rules.json `keys`: `"form": "word list"`,
     `"at"`: how many issues later; the Afro-American's own puzzles of 1924-25, answered two weeks later in a puzzle
@@ -163,6 +189,16 @@ def word_list(rule: dict, issue: str, order: list[str], pagess: dict) -> dict | 
             "pointer": False, "title_match": False, "form": "word list",
             "how": f"the era rule (rules/harvest.json keys: answers printed as a list of words {rule.get('at', rule.get('window', 1))} "
                    "issue(s) later, not a solved grid); no pattern can fit a list, so the readers check it is this puzzle's"}
+
+
+def nearest_says(m: dict | None) -> str:
+    """Where the closest key of the right size was, for a puzzle held with none that fits: the person's next look
+    (the Journal and Guide's 1925-01-31: its key is printed on 02-07, drawn, but its mottled blacks read white)."""
+    if not m:
+        return ""
+    src = f", {m['from']}" if m.get("from") else ""
+    return (f" (nearest: {m['issue']} {m['scan']} leaf {m['leaf']} box {m['box']}{src}: {m['mismatches']} squares"
+            f" disagree, at most {m['limit']} for a fit)")
 
 
 def pin_said(what: str, pin: dict) -> str:
@@ -351,16 +387,20 @@ def pair(rules: dict, repo: Path, issues: list[str], xword_ocr: Path, cache: Pat
             continue
         pb = blacks(g["cells"])
         lim = near_limit(g["rows"], g["cols"])
-        cands = []
+        cands, misses = [], []
         for wi in w["win"]:
             for a in counts[wi]["answer_grids"]:
                 ap = next(p for p in pagess[wi]["pages"] if p["id"] == a["page"])
                 ag = next(x for x in ap["grids"] if x["id"] == a["id"])
                 f = answer_fit(pb, blacks(ag["cells"]))
+                if f is not None and f[0] > lim:   # the right size, too many squares off: kept to say where it was
+                    misses.append({"issue": wi, "scan": ap["scan"], "leaf": ap["leaf"], "box": ag["box"], "key": a["id"],
+                                   "mismatches": f[0], "limit": lim, "from": ag.get("from", "")})
                 if f is None or f[0] > lim:
                     continue
                 cands.append({"issue": wi, "page": ap["id"], "scan": ap["scan"], "source": _src(pagess[wi], ap), "leaf": ap["leaf"], "folio": ap["folio"],
-                              "box": ag["box"], "by": "grid finder", "key": a["id"], "copy_of": a.get("same_as") or a["id"], "window_at": [f[1], f[2]] if f[1] or f[2] else None,
+                              "box": ag["box"], "by": "drawn grid" if str(ag.get("from", "")).startswith("drawn by") else "grid finder",
+                              **({"drawn": ag["from"]} if str(ag.get("from", "")).startswith("drawn by") else {}), "key": a["id"], "copy_of": a.get("same_as") or a["id"], "window_at": [f[1], f[2]] if f[1] or f[2] else None,
                               "mismatches": f[0], "title": a.get("title", ""), "answers": a.get("answers") or {}})
         good = [(jid, wi, p) for jid, wi, p in fit_of.get(z["pid"], [])
                 if (f := fits.get(jid)) and f.get("found") and f["mismatches"] <= lim // 2 and f.get("lettered", 0) >= 0.5]
@@ -402,6 +442,10 @@ def pair(rules: dict, repo: Path, issues: list[str], xword_ocr: Path, cache: Pat
                 rec["paired"] = wl
                 continue
             rec["decision"] = "none"
+            if misses:
+                rec["nearest"] = min(misses, key=lambda m: m["mismatches"])
+            if gone := not_saved(rules, i, order):
+                rec["not_saved"] = gone
             continue
         top = [c for c in cands if c["rank"][:4] == cands[0]["rank"][:4]]
         # the same key in the issue's other scan (headed with the same title): one key, the main scan's copy
@@ -409,8 +453,9 @@ def pair(rules: dict, repo: Path, issues: list[str], xword_ocr: Path, cache: Pat
         top = [c for c in top if c["page"].startswith("s0-") or (c["issue"], _norm(c["title"])) not in main]
         if len(top) == 1 or (top[0]["mismatches"] == 0 and all(c["mismatches"] > 0 for c in top[1:])):
             rec["decision"] = "paired"
-            rec["paired"] = {k: top[0][k] for k in ("issue", "source", "scan", "leaf", "page", "box", "by", "key", "mismatches",
-                                                    "relation", "pointer", "title_match")}
+            rec["paired"] = {**({"drawn": top[0]["drawn"]} if top[0].get("drawn") else {}),
+                             **{k: top[0][k] for k in ("issue", "source", "scan", "leaf", "page", "box", "by", "key", "mismatches",
+                                                    "relation", "pointer", "title_match")}}
             claims.setdefault(f"{top[0]['issue']}/{top[0]['key']}", []).append(rec)
         else:
             rec["decision"] = "choose"
@@ -585,7 +630,14 @@ def apply(repo: Path, pairing: dict) -> None:
                                                   + (", same printed title" if s.get("title_match") else "")
                                                   + f"; {len(r.get('candidates', []))} candidate(s) in the window")})
             says = f"solution paired: {s['scan']} leaf {s['leaf']}"
-            if state == "held" and not held and mine:
+            if s.get("drawn") and s.get("mismatches"):
+                # a key drawn by hand whose black squares, read from the pixels, disagree with the puzzle's: the
+                # pairing may be right and the reading of the drawn grid wrong (the Courier's 1925-04-11 Village
+                # Church key: 3 blacks read), or not; a person checks it before the puzzle can ship
+                held.append(f"pages (solution): the key is a drawn grid ({s['drawn']}); {s['mismatches']} squares disagree"
+                            " with the puzzle's: a person checks the pairing")
+                state = "held" if state in ("located", "held") else state
+            elif state == "held" and not held and mine:
                 state = "located"
         elif dec == "unsolved":
             lb["unsolved"] = r["pinned_unsolved"]
@@ -597,9 +649,15 @@ def apply(repo: Path, pairing: dict) -> None:
                                                             "pointer", "title_match")} for c in r["candidates"][:r.get("level", 2)]]
             says = f"solution: {r.get('level')} level candidates; the readers choose (and record it)"
         else:
-            if state == "located":
+            # held again when pairing runs again: the reason is pairing's own, so it is written each time (it was
+            # dropped above with the other "pages (solution)" holds, and a puzzle already held kept no reason:
+            # the Journal and Guide's 1925-01-31, held with an empty reason on the results page)
+            if state in ("located", "held"):
                 state = "held"
-                held.append("pages (solution): " + (r.get("pinned_none") or "no printed key in the window fits the puzzle's black squares"))
+                held.append("pages (solution): " + (r.get("pinned_none") or (
+                    f"the issue its key would print in ({', '.join(r['not_saved'])}) is not saved, and no key in the "
+                    "issues searched fits" if r.get("not_saved") else "no printed key in the window fits the puzzle's black squares")
+                    + nearest_says(r.get("nearest"))))
             says = "solution: none found in the window"
         lb["held"] = held
         if not held:

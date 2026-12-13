@@ -795,6 +795,61 @@ def test_a_pins_reason_names_who_said_it():
     assert "person" not in PR.pin_said("to read it unsolved", {"by": "", "note": ""})
 
 
+def test_a_puzzle_held_for_no_key_keeps_its_reason_when_pairing_runs_again(tmp_path):
+    # the Journal and Guide, 1925-01-31: held by the first pair, then paired again: held with no reason left
+    d = tmp_path / "puzzles" / "jguide1925-01-31"
+    d.mkdir(parents=True)
+    p = {"state": "located", "pages": [{"scan": "a", "leaf": 0, "role": "grid", "area": [0, 0, 1, 1]}], "located_by": {}, "log": []}
+    (d / "puzzle.json").write_text(json.dumps(p), encoding="utf-8")
+    none = {"issue": "1925-01-31", "puzzles": [{"pid": "jguide1925-01-31", "decision": "none"}]}
+    for _ in range(2):
+        PR.apply(tmp_path, none)
+        got = json.loads((d / "puzzle.json").read_text(encoding="utf-8"))
+        assert got["state"] == "held" and got["located_by"]["held"] == [
+            "pages (solution): no printed key in the window fits the puzzle's black squares"]
+
+
+def test_a_held_puzzle_says_where_the_nearest_key_was():
+    from blitz.harvest import pair as PR
+    m = {"issue": "1925-02-07", "scan": "journal-and-guide-1925-02-07", "leaf": 0, "box": [1984, 1755, 2328, 2103],
+         "mismatches": 31, "limit": 6, "from": "drawn by Claude for the owner (rules/grids.tsv, 2026-12-13: mottled blacks)"}
+    says = PR.nearest_says(m)
+    assert "1925-02-07" in says and "drawn by Claude for the owner" in says and "31 squares disagree, at most 6" in says
+    assert PR.nearest_says(None) == ""
+
+
+def test_a_share_just_under_its_bar_does_not_print_as_the_bar():
+    from blitz.harvest import map as M
+    assert M.pct(43 / 48, 0.9) == "89.6%" and M.pct(0.95, 0.9) == "95%" and M.pct(0.9, 0.9) == "90.0%"
+
+
+def test_a_pairing_with_a_drawn_key_that_disagrees_is_held_for_a_person(tmp_path):
+    # the Courier, 1925-04-04: its key on 04-11 was drawn, only 3 blacks read from the pixels; 9 squares off
+    d = tmp_path / "puzzles" / "courier1925-04-04"
+    d.mkdir(parents=True)
+    p = {"state": "located", "pages": [{"scan": "a", "leaf": 0, "role": "grid", "area": [0, 0, 1, 1]}], "located_by": {}, "log": []}
+    (d / "puzzle.json").write_text(json.dumps(p), encoding="utf-8")
+    paired = {"issue": "1925-04-11", "source": "scan", "scan": "k", "leaf": 0, "page": "s0-L000", "box": [1, 2, 3, 4],
+              "by": "drawn grid", "drawn": "drawn by Claude for the owner (rules/grids.tsv, 2026-12-13: x)", "key": "s0-L000-g2",
+              "mismatches": 9, "relation": "next issue", "pointer": False, "title_match": True}
+    PR.apply(tmp_path, {"issue": "1925-04-04", "puzzles": [{"pid": "courier1925-04-04", "decision": "paired", "paired": paired}]})
+    got = json.loads((d / "puzzle.json").read_text(encoding="utf-8"))
+    assert got["state"] == "held" and "drawn by Claude for the owner" in got["located_by"]["held"][0]
+    assert "the drawn grid (s0-L000-g2)" in [pg for pg in got["pages"] if pg["role"] == "solution"][0]["area_from"]
+    # exact: no hold
+    PR.apply(tmp_path, {"issue": "1925-04-04", "puzzles": [{"pid": "courier1925-04-04", "decision": "paired", "paired": {**paired, "mismatches": 0}}]})
+    assert json.loads((d / "puzzle.json").read_text(encoding="utf-8"))["state"] == "located"
+
+
+def test_a_key_window_names_the_issues_not_saved():
+    from blitz.harvest import pair as PR
+    order = ["1924-10-18", "1924-10-25", "1924-11-01", "1924-11-15", "1924-11-22"]
+    rules = {"keys": [{"from": "1924-10-18", "where": ["next issue"], "window": 1}]}
+    assert PR.not_saved(rules, "1924-11-01", order) == ["1924-11-08"]
+    assert PR.not_saved(rules, "1924-10-18", order) == []
+    assert PR.not_saved(rules, "x", ["x", "y"]) == []
+
+
 def test_a_from_only_change_keeps_a_shipped_puzzles_pairing(tmp_path: Path, monkeypatch):
     """Afro-American 1925-01-24 (shipped) and 02-07 (waiting): pages.json changed only in a drawn grid's `from`
     (blitz #181's wording), count re-marked the worked-on folders and pair wrote their pairing.json empty. Now
@@ -882,6 +937,45 @@ def test_an_old_scan_takes_its_tiles_from_its_ocr_records(tmp_path):
     # the note, once written, wins
     HC.note_tiles(["a"], pages, 2)
     assert HC.scans_to_do(["a"], pages, 2, records=recs) == []
+
+
+def test_a_puzzle_printed_again_in_a_later_issue_is_a_confirmed_reprint(tmp_path: Path):
+    """The Richmond Planet's 1924-10-25 printed 10-18's puzzle again under its answer: count counted it as a puzzle of
+    its own (and pairing held it, no key fitting). A person's `repeat confirmed` with same_as <issue>/<grid> records the
+    black-square check with the decision and sends the folder out; another size is refused; an undo brings it back."""
+    from blitz.harvest import count as C
+    (tmp_path / "rules").mkdir()
+    (tmp_path / "rules" / "harvest.json").write_text(json.dumps(RULES), encoding="utf-8")
+    cells = ["..#..", ".....", "#...#", ".....", "..#.."]
+    for issue in ("1980-03-01", "1980-03-08"):
+        idir = tmp_path / "issues" / issue
+        idir.mkdir(parents=True)
+        pages = [{"id": "s0-L010", "s": 0, "scan": "x" + issue, "leaf": 10, "folio": 10, "records": {}, "blocks": [],
+                  "grids": [{"id": "s0-L010-g1", "box": [0, 0, 50, 50], "rows": 5, "cols": 5, "cells": cells,
+                             "filled": False, "from": "layout"}]}]
+        (idir / "pages.json").write_text(json.dumps({"version": "pages/1", "scans": [{"n": 0, "scan": "x"}], "pages": pages}),
+                                         encoding="utf-8")
+        (idir / "map.json").write_text(json.dumps({"grids": [{"grid": "s0-L010-g1", "page": "s0-L010", "kind": "crossword",
+                                                              "checks": []}], "doubts": []}), encoding="utf-8")
+        C.write(RULES, issue, tmp_path)
+    pid = "games1980-03-08-L010"
+    p = json.loads((tmp_path / "puzzles" / pid / "puzzle.json").read_text(encoding="utf-8"))
+    p["state"] = "held"   # pair held it: no key in its window fits
+    (tmp_path / "puzzles" / pid / "puzzle.json").write_text(json.dumps(p), encoding="utf-8")
+    row = {"issue": "1980-03-08", "grid": "s0-L010-g1", "by": "a", "source": "t"}
+    with pytest.raises(ValueError):   # a later issue is no source for a reprint
+        V.confirm_repeat(tmp_path, {**row, "issue": "1980-03-01", "same_as": "1980-03-08/s0-L010-g1"})
+    with pytest.raises(ValueError):   # a grid that is not a counted puzzle there
+        V.confirm_repeat(tmp_path, {**row, "same_as": "1980-03-01/s0-L099-g1"})
+    V.confirm_repeat(tmp_path, {**row, "same_as": "1980-03-01/s0-L010-g1"})
+    d = [d for d in V.decisions(tmp_path, "1980-03-08") if d["what"] == "repeat confirmed"][-1]
+    assert d["reprint"]["squares_differ"] == 0 and d["reprint"]["same_pid"] == "games1980-03-01-L010" and d["source"] == "t"
+    ct = C.write(RULES, "1980-03-08", tmp_path)
+    assert ct["puzzles"] == [] and ct["repeats_out"] == [pid]
+    p = json.loads((tmp_path / "puzzles" / pid / "puzzle.json").read_text(encoding="utf-8"))
+    assert p["state"] == "out" and p["out"].startswith("a reprint of 1980-03-01/s0-L010-g1: the same puzzle printed again")
+    V.confirm_repeat(tmp_path, {**row, "same_as": "1980-03-01/s0-L010-g1", "agree": False})
+    assert [z["pid"] for z in C.write(RULES, "1980-03-08", tmp_path)["puzzles"]] == [pid]
 
 
 def test_an_issue_counted_under_the_old_text_hash_is_not_counted_or_paired_again(tmp_path: Path, monkeypatch):
@@ -1025,3 +1119,15 @@ def test_a_relabel_leaves_trace_and_checks_fresh_on_a_shipped_folder(tmp_path: P
     p["pages"][0]["area"] = [1, 2, 3, 5]
     f.write_text(json.dumps(p), encoding="utf-8")
     assert RF.stale(d, "trace.json") and RF.stale(d, "checks.json")
+
+
+def test_a_monthly_run_names_no_unsaved_issue():
+    # GAMES, bimonthly then monthly: stepping by the commonest gap would name issues that never existed
+    from blitz.harvest import pair as PR
+    order = ["1979-11-01", "1980-01-01", "1980-03-01", "1980-05-01", "1980-07-01", "1980-08-01", "1980-09-01",
+             "1980-10-01", "1980-11-01", "1980-12-01", "1981-01-01"]
+    rules = {"keys": [{"where": ["next issue"], "window": 1}]}
+    assert all(PR.not_saved(rules, i, order) == [] for i in order)
+    # a weekly run with a few weeks not saved still names them
+    weekly = ["1925-01-03", "1925-01-10", "1925-01-24", "1925-01-31", "1925-02-14", "1925-02-21", "1925-02-28"]
+    assert PR.not_saved(rules, "1925-01-10", weekly) == ["1925-01-17"] and PR.not_saved(rules, "1925-02-14", weekly) == []
