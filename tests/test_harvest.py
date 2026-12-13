@@ -1133,3 +1133,47 @@ def test_a_monthly_run_names_no_unsaved_issue():
     # a weekly run with a few weeks not saved still names them
     weekly = ["1925-01-03", "1925-01-10", "1925-01-24", "1925-01-31", "1925-02-14", "1925-02-21", "1925-02-28"]
     assert PR.not_saved(rules, "1925-01-10", weekly) == ["1925-01-17"] and PR.not_saved(rules, "1925-02-14", weekly) == []
+
+
+def test_a_key_with_the_puzzles_title_read_at_another_size_is_named_not_paired(tmp_path: Path, monkeypatch):
+    """GAMES 1988-03's Quizword Puzzle: the grid reads 8x15, its key (printed twice) 8x14 and 8x13, the key finder having
+    lost columns. Pair drops them on size and held it as having no key, naming a stranger 29 squares off as nearest.
+    The size is still never loosened (no pairing), but the hold names the titled key nearest in size, with both sizes
+    and how its squares lie inside the puzzle's."""
+    from blitz.harvest import count as C
+    (tmp_path / "rules").mkdir()
+    (tmp_path / "rules" / "issues.tsv").write_text("date\n1980-03-01\n", encoding="utf-8")
+    rules = dict(RULES, _repo=str(tmp_path), issue_list="rules/issues.tsv")
+    (tmp_path / "rules" / "harvest.json").write_text(json.dumps(rules), encoding="utf-8")
+    puz = ["........#.#.#.#", "#.#.#.#........"] * 4
+    key = lambda c0, c1: [r[c0:c1].replace(".", "A") for r in puz]
+    stranger = ["#" * 16] + ["A" * 16] * 8
+    idir = tmp_path / "issues" / "1980-03-01"
+    idir.mkdir(parents=True)
+    grids = [{"id": "s0-L010-g1", "box": [0, 0, 150, 80], "rows": 8, "cols": 15, "cells": puz, "filled": False, "from": "layout"}]
+    ans = [{"id": k, "box": [0, 100 * n, 140, 100 * n + 80], "rows": len(c), "cols": len(c[0]), "cells": c, "filled": True,
+            "from": "answer-layout"} for n, (k, c) in enumerate([("s0-L050-g1", key(0, 14)), ("s0-L050-g2", key(2, 15)),
+                                                                   ("s0-L050-g3", stranger)])]
+    pages = [{"id": "s0-L010", "s": 0, "scan": "x", "leaf": 10, "folio": 10, "records": {}, "pointers": [], "blocks": [],
+              "grids": grids},
+             {"id": "s0-L050", "s": 0, "scan": "x", "leaf": 50, "folio": 50, "records": {}, "pointers": [], "blocks": [],
+              "grids": ans}]
+    (idir / "pages.json").write_text(json.dumps({"version": "pages/1", "scans": [{"n": 0, "scan": "x"}], "pages": pages}),
+                                     encoding="utf-8")
+    entries = [{"grid": "s0-L010-g1", "page": "s0-L010", "kind": "crossword", "title": "Quizword Puzzle", "checks": [],
+                "clues": [{"page": "s0-L010", "blocks": [], "set": ""}]},
+               {"grid": "s0-L050-g1", "page": "s0-L050", "kind": "answer grid", "title": "Quizword Puzzle", "checks": []},
+               {"grid": "s0-L050-g2", "page": "s0-L050", "kind": "answer grid", "title": "", "checks": [],
+                "answers": {"title": "Quizword Puzzle"}},
+               {"grid": "s0-L050-g3", "page": "s0-L050", "kind": "answer grid", "title": "Something Else", "checks": []}]
+    (idir / "map.json").write_text(json.dumps({"grids": entries, "doubts": []}), encoding="utf-8")
+    monkeypatch.setattr(PR, "run_fits", lambda jobs, *a: {})
+    pid = C.write(rules, "1980-03-01", tmp_path)["puzzles"][0]["pid"]
+    PR.pair(rules, tmp_path, ["1980-03-01"], Path("."), Path("."))
+    r = json.loads((idir / "pairing.json").read_text(encoding="utf-8"))["puzzles"][0]
+    assert r["decision"] == "none" and not r["candidates"]
+    assert (r["nearest"]["key"], r["nearest"]["key_size"], r["nearest"]["mismatches"]) == ("s0-L050-g1", "8x14", 0)
+    p = json.loads((tmp_path / "puzzles" / pid / "puzzle.json").read_text(encoding="utf-8"))
+    h = p["located_by"]["held"][0]
+    assert p["state"] == "held" and "headed “Quizword Puzzle”" in h and "read 8x14 against the puzzle's 8x15" in h
+    assert "0 disagree" in h and "pin it" in h
