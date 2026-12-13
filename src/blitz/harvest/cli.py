@@ -151,7 +151,8 @@ def main(a) -> None:
                     and old.get("version") == rec["version"] and old.get("clue_number_dash") == rec.get("clue_number_dash") \
                     and old.get("clue_number_column") == rec.get("clue_number_column") \
                     and old.get("clue_headings") == rec.get("clue_headings") \
-                    and old.get("drawn") == rec.get("drawn"):
+                    and old.get("drawn") == rec.get("drawn") \
+                    and [p.get("covered_by_drawn") for p in old["pages"]] == [p.get("covered_by_drawn") for p in rec["pages"]]:
                 print(f"{i}: pages.json stands (same page scans)")
                 continue
             if same_content(old, rec):   # a new VERSION that changes nothing here: the old file stands

@@ -273,6 +273,28 @@ def _lined_up(a: dict, b: dict) -> str | None:
     return None
 
 
+def covered_by_drawn(found: list[dict], drawn: list[dict], share: float = 0.5) -> tuple[list[dict], list[dict]]:
+    """(the finder's grids a drawn grid does not cover, a record of those it does). A person draws a grid where the
+    finder missed it or found it only in part (a row short, split in pieces); the drawn grid stands for the printed
+    grid, so a finder grid with at least `share` of its area inside a drawn grid's box is dropped, not kept beside it
+    as a second copy (the Richmond Planet, 1924-25: 30 grids found a row short or split, each drawn whole). The
+    record keeps what was dropped (box, size, which drawn grid) for the page's views."""
+    def inside(a, b):
+        w = max(0, min(a[2], b[2]) - max(a[0], b[0]))
+        h = max(0, min(a[3], b[3]) - max(a[1], b[1]))
+        area = max(1, (a[2] - a[0]) * (a[3] - a[1]))
+        return w * h / area
+    kept, covered = [], []
+    for g in found:
+        by = [j for j, d in enumerate(drawn) if inside(g["box"], d["box"]) >= share]
+        if by:
+            covered.append({"k": g["k"], "box": g["box"], "rows": g["rows"], "cols": g["cols"], "from": g.get("from"),
+                            "drawn": by[0], "share": round(inside(g["box"], drawn[by[0]]["box"]), 3)})
+        else:
+            kept.append(g)
+    return kept, covered
+
+
 def join_split(grids: list[dict]) -> list[dict]:
     """The page's grids with each grid the finder split in two joined into one (see _joinable): the first
     (left or top) half's id, the union of the boxes, a quad from the outer corners, the cells side by side or one
@@ -445,9 +467,11 @@ def build(rules: dict, issue: str, scans_dir: Path, drawn: dict | None = None) -
                           "versions": data.get("versions")})
         for p in data["pages"]:
             extra_g = (drawn or {}).get((sc["scan"], p["leaf"]), [])
+            covered = []
             if extra_g:
                 n = len(p["grids"])
-                p = {**p, "grids": p["grids"] + [{**g, "k": n + j} for j, g in enumerate(extra_g)]}
+                kept, covered = covered_by_drawn(p["grids"], extra_g)
+                p = {**p, "grids": kept + [{**g, "k": n + j} for j, g in enumerate(extra_g)]}
             # text blocks from the lines outside the grids (a grid's printed numbers are OCR lines too)
             boxes = [g["box"] for g in p["grids"]]
             outside = [l for l in p["lines"] if not any(b[0] <= (l[1] + l[3]) / 2 <= b[2] and b[1] <= (l[2] + l[4]) / 2 <= b[3]
@@ -463,7 +487,8 @@ def build(rules: dict, issue: str, scans_dir: Path, drawn: dict | None = None) -
                           "grids": grids, "lines": len(p["lines"]),
                           "blocks": [{k: b[k] for k in ("id", "box", "clue_lines", "heading", "numbers", "first")} | {"n": len(b["lines"])}
                                      for b in bl],
-                          "pointers": pointers(p, extra)})
+                          "pointers": pointers(p, extra),
+                          **({"covered_by_drawn": covered} if covered else {})})
     dups = duplicates(pages)
     # where each pointer's folios are, per scan
     by_folio: dict[tuple[int, int], list[int]] = {}

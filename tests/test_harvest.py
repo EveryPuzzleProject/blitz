@@ -618,6 +618,21 @@ def test_drawn_grids_are_added_to_their_page_and_named(tmp_path):
     assert D.for_page(rows, made, "afro-american-1925-01-10", 1) == []
 
 
+def test_a_drawn_grid_replaces_the_finder_grids_it_covers():
+    # the Richmond Planet, 1924-11-29: the finder found the puzzle a row short (11x13); the drawn grid is 12x13.
+    # The key beside it, which no drawn grid covers, stays.
+    from blitz.harvest import pages as P
+    short = {"k": 0, "box": [1575, 3545, 2352, 4095], "rows": 11, "cols": 13, "from": "answer-layout"}
+    key = {"k": 1, "box": [400, 3500, 1200, 4100], "rows": 12, "cols": 13, "from": "answer-layout"}
+    drawn = [{"box": [1575, 3500, 2352, 4095], "rows": 12, "cols": 13, "from": "drawn by a person"}]
+    kept, covered = P.covered_by_drawn([short, key], drawn)
+    assert kept == [key]
+    assert covered == [{"k": 0, "box": short["box"], "rows": 11, "cols": 13, "from": "answer-layout", "drawn": 0, "share": 1.0}]
+    # a finder grid only touching a drawn one stays
+    edge = {"k": 2, "box": [2300, 3500, 2700, 4095], "rows": 5, "cols": 5, "from": "answer-layout"}
+    assert P.covered_by_drawn([edge], drawn) == ([edge], [])
+
+
 def test_clue_number_column_is_a_rule():
     # the Richmond Planet, 1924-11-22: numbers set in a column apart, read by the OCR as lines of their own
     lines = [["HORIZONTAL", 2024, 4336, 2201, 4370, 0.9],
