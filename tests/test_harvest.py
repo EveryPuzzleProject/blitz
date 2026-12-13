@@ -843,3 +843,21 @@ def test_a_from_only_change_keeps_a_shipped_puzzles_pairing(tmp_path: Path, monk
     assert [r["pid"] for r in after["puzzles"]] == [pid] and "carried" in after["puzzles"][0]
     assert {k: v for k, v in after["puzzles"][0].items() if k != "carried"} == before["puzzles"][0]
     assert after["counts"] == before["counts"]
+
+
+def test_apply_leaves_a_carried_record_alone(tmp_path: Path):
+    """A carried record (a folder already worked on) is not applied again: a held, read puzzle keeps its pages, its
+    holds and its state, even when the old record would lift a pairing hold."""
+    d = tmp_path / "puzzles" / "p1"
+    d.mkdir(parents=True)
+    p = {"state": "held", "pages": [{"role": "puzzle", "scan": "x", "leaf": 1}],
+         "located_by": {"held": ["pages (solution): none found"]}, "log": []}
+    (d / "puzzle.json").write_text(json.dumps(p), encoding="utf-8")
+    rec = {"pid": "p1", "decision": "paired", "candidates": [],
+           "paired": {"scan": "x", "leaf": 2, "box": None, "by": "key finder", "key": "k", "mismatches": 0,
+                      "relation": "same issue", "pointer": False, "title_match": False}}
+    PR.apply(tmp_path, {"issue": "1980-03-01", "puzzles": [{**rec, "carried": "a folder already worked on"}]})
+    assert json.loads((d / "puzzle.json").read_text(encoding="utf-8")) == p
+    PR.apply(tmp_path, {"issue": "1980-03-01", "puzzles": [rec]})   # the same record, not carried: applied
+    q = json.loads((d / "puzzle.json").read_text(encoding="utf-8"))
+    assert q["state"] == "located" and any(g["role"] == "solution" for g in q["pages"])

@@ -476,8 +476,11 @@ def _overlap(a, b) -> float:
 
 def apply(repo: Path, pairing: dict) -> None:
     """The pairing into each puzzle's folder: its solution page, or `held: pages (solution)`, or the candidates
-    for the readers. A folder past `located` is not touched."""
+    for the readers. A folder past `located` is not touched, nor one whose record was carried forward (`carried`: a
+    folder already worked on, its pairing standing as it was; a held one keeps its pages and its holds)."""
     for r in pairing["puzzles"]:
+        if r.get("carried"):
+            continue
         d = Path(repo) / "puzzles" / r["pid"]
         p = F.load(d, "puzzle.json")
         if p is None or p.get("state") not in ("located", "counted", "held"):
