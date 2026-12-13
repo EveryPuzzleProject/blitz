@@ -13,7 +13,11 @@ from pathlib import Path
 
 FORMAT = "harvest-rules/1"
 WHERE = ("same issue", "next issue", "later issue", "earlier issue")
-KINDS = ("crossword", "cryptic", "variety", "diagramless", "answer grid", "advertisement", "other")
+KINDS = ("crossword", "cryptic", "variety", "diagramless", "arrowword", "answer grid", "advertisement", "other")
+# kinds a publication rule may give a feature (rules `features`), and the ones count holds for shape when in scope:
+# an arrow-word prints its clues inside the grid's squares, which no reader rule or trace holds yet
+SHAPE_HELD = {"arrowword": "shape: an arrow-word (its clues are printed inside the grid's squares, no clue lists): no reader "
+                           "rule or trace holds it yet; counted, a new stage decides its form"}
 
 
 class RulesError(ValueError):
@@ -51,6 +55,9 @@ def check(r: dict) -> list[str]:
             re.compile(p["pattern"])
         except (re.error, KeyError) as e:
             out.append(f"pointer {p}: {e}")
+    for ft in r.get("features", []):
+        if not (ft.get("title") or "").strip() or ft.get("kind") not in KINDS or ft.get("kind") == "answer grid":
+            out.append(f"features entry {ft}: a title and a puzzle kind")
     if r.get("pattern_fit", True) not in (True, False, "named", "window"):
         out.append(f"pattern_fit is {r.get('pattern_fit')!r}: true, false, \"named\" or \"window\"")
     return out
@@ -83,6 +90,18 @@ def key_rule(r: dict, issue: str) -> dict:
         if e.get("from", "0000") <= issue <= e.get("to", "9999"):
             return e
     return {"where": ["same issue", "later issue"], "window": 4, "note": "no rule for this date: the default"}
+
+
+def _norm(s: str) -> str:
+    return re.sub(r"[^a-z0-9]+", " ", (s or "").lower()).strip()
+
+
+def feature(r: dict, title: str) -> dict | None:
+    """The publication's rule for a recurring feature by its printed title (rules `features`: [{title, kind, why}]),
+    when one names this title: the feature's kind, whatever the map said of one issue's printing (GAMES's Pencil
+    Pointers: crossword in three 1988 issues, variety in three)."""
+    t = _norm(title)
+    return next((ft for ft in r.get("features", []) if t and _norm(ft["title"]) == t), None) if t else None
 
 
 def scope(r: dict, kind: str) -> tuple[bool, str]:

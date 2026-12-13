@@ -19,6 +19,7 @@ A folder a later step has already worked on (read or beyond) is left as it is; c
 """
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
 from ..run import folder as F
@@ -27,7 +28,7 @@ from . import rules as R
 
 FORMAT = "issue-count/1"
 VERSION = "count/2"
-PUZZLE_KINDS = ("crossword", "cryptic", "variety", "diagramless")
+PUZZLE_KINDS = ("crossword", "cryptic", "variety", "diagramless", "arrowword")
 
 
 def _union(boxes: list[list]) -> list[int]:
@@ -103,9 +104,12 @@ def build(rules: dict, issue: str, repo: Path) -> tuple[dict, list[dict]]:
             continue
         if repeat(e) or e["grid"] in parts:
             continue
+        ft = R.feature(rules, e.get("title", ""))
+        if ft and ft["kind"] != e["kind"] and e["kind"] in PUZZLE_KINDS:   # the publication's rule for the feature
+            e = {**e, "kind": ft["kind"], "map_kind": e["kind"]}
         kd = kinds.get(e["grid"])
-        if kd:
-            e = {**e, "kind": kd["kind"], "map_kind": e["kind"]}
+        if kd:   # a person's or agent's decision outranks the map and the feature rule
+            e = {**e, "kind": kd["kind"], "map_kind": e.get("map_kind") or e["kind"]}
         if e["kind"] not in PUZZLE_KINDS:
             not_puzzles.append({"id": g["id"], "page": p["id"], "kind": e["kind"], "notes": e.get("notes", ""),
                                 "box": g["box"], "rows": g["rows"], "cols": g["cols"]})
@@ -140,10 +144,15 @@ def build(rules: dict, issue: str, repo: Path) -> tuple[dict, list[dict]]:
         has_clues = bool(e.get("clues"))
         blank = bool(g) and not g["filled"] and not any(ch in "#_" for row in g["cells"] for ch in row)
         kd = kinds.get(e["grid"]) if g else None
+        ft = R.feature(rules, e.get("title", "")) if g and not kd else None
         kind_from = (f"kind {kd['kind']} (the map said {e.get('map_kind') or '?'}): decided by {kd['by']} {kd['at'][:10]} "
                      f"(issues/{issue}/decisions.jsonl)" + (f": {kd['note']}" if kd.get("note") else "")) if kd else ""
+        kind_from = kind_from or ((f"kind {ft['kind']} by the publication's rule for the feature “{ft['title']}” (rules/harvest.json "
+                     f"features)" + (f": {ft['why']}" if ft.get("why") else "") + (f"; the map said {e['map_kind']}" if e.get("map_kind") else "")) if ft else "")
         if z["kind"] == "diagramless" and not g:
             state, held = "held", ["shape: printed with no grid (diagramless); counted, xd form decided later"]
+        elif z["kind"] in R.SHAPE_HELD and inscope:
+            state, held = "held", [R.SHAPE_HELD[z["kind"]]]
         elif not inscope:
             state, held = "out", []
         elif not g or not has_clues or (clue_failed and e["grid"] not in links):
@@ -157,7 +166,7 @@ def build(rules: dict, issue: str, repo: Path) -> tuple[dict, list[dict]]:
             if z["kind"] == "crossword" and blank and any(c["check"] == "numbers-fit" for c in failed) else []
         doubts = ([kind_from] if kind_from else []) + blank_doubt + ([f"link confirmed by {lk['by']} {lk['at'][:10]} over the failed checks below (issues/{issue}/decisions.jsonl)"
                    + (f": {lk['note']}" if lk.get("note") else "")] if lk else []) + ([f"{unchecked}: the map says it repeats {e['same_as']}; counted on its own"] if e.get("same_as") else []) \
-            + [f"{c['check']}: {c['says']}" for c in failed] + ([] if has_clues or z["kind"] == "diagramless" or not inscope
+            + [f"{c['check']}: {c['says']}" for c in failed] + ([] if has_clues or z["kind"] in ("diagramless", *R.SHAPE_HELD) or not inscope
                                                                      else ["clues: the map names no clue blocks"])
         pz_pages = []
         if g:
@@ -172,10 +181,10 @@ def build(rules: dict, issue: str, repo: Path) -> tuple[dict, list[dict]]:
         rec = {"pid": pid, "kind": z["kind"], "in_scope": inscope, "scope_why": why, "title": e.get("title", ""),
                "grid": g["id"] if g else None, "page": p["id"], "twins": twins.get(g["id"], []) if g else [],
                "size": f"{g['rows']}x{g['cols']}" if g else None, "state": state, "held": held, "doubts": doubts,
-               **({"map_kind": e["map_kind"], "kind_from": kind_from} if kind_from else {}),
+               **({"kind_from": kind_from} if kind_from else {}), **({"map_kind": e["map_kind"]} if e.get("map_kind") else {}),
                "solution_pointer": e.get("solution") or {}, "notes": e.get("notes", ""),
                # the owner's count rule (2026-12-07): every letter-grid puzzle counts; map rules v3 say so of a variety
-               "letter_grid": z["kind"] in ("crossword", "cryptic", "diagramless") or (z["kind"] == "variety" and e.get("letters") is True),
+               "letter_grid": z["kind"] in ("crossword", "cryptic", "diagramless", "arrowword") or (z["kind"] == "variety" and e.get("letters") is True),
                **({"letters": e.get("letters")} if z["kind"] == "variety" else {})}
         records.append(rec)
         folders.append({"format": F.FORMAT, "id": pid, "publication": rules["publication"], "issue": issue,
@@ -195,7 +204,9 @@ def build(rules: dict, issue: str, repo: Path) -> tuple[dict, list[dict]]:
              "made": F.now(), "tool": F.TOOL,
              "inputs": {"pages.json": P.pages_hash(((F.load(idir, "count.json") or {}).get("inputs") or {}).get("pages.json"),
                                                     idir / "pages.json"), "map.json": F.text_sha(idir / "map.json"),
-                        **({"decisions.jsonl": F.text_sha(idir / V.DECISIONS)} if confirmed or parts or links or kinds else {})},
+                        **({"decisions.jsonl": F.text_sha(idir / V.DECISIONS)} if confirmed or parts or links or kinds else {}),
+                        **({"rules features": F.sha(json.dumps(rules["features"], sort_keys=True).encode())[:19]}
+                           if rules.get("features") else {})},
              "repeats_confirmed": [{"grid": g, "same_as": d["same_as"], "by": d["by"], "at": d["at"]} for g, d in sorted(confirmed.items())],
              "parts_confirmed": [{"grid": g, "part_of": d["part_of"], "whole_pid": d.get("whole_pid", ""), "by": d["by"], "at": d["at"],
                                   "source": d.get("source", "")} for g, d in sorted(parts.items())],

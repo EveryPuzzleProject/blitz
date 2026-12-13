@@ -339,8 +339,9 @@ def pair(rules: dict, repo: Path, issues: list[str], xword_ocr: Path, cache: Pat
         rule = R.key_rule(rules, i)
         win = window(rules, i, order)
         for z in counts[i]["puzzles"]:
-            # (a diagramless printed with no grid at all is not paired: no size to go by)
-            if not z["in_scope"] or not z["grid"] or z.get("kept", "").startswith("a folder already"):
+            # (a diagramless printed with no grid at all is not paired: no size to go by; a puzzle count held for its
+            # shape, an arrow-word, is not paired: no key fit reaches it yet)
+            if z.get("state") == "held" or not z["in_scope"] or not z["grid"] or z.get("kept", "").startswith("a folder already"):
                 continue
             pg = pagess[i]
             pz_page = next(p for p in pg["pages"] if p["id"] == z["page"])

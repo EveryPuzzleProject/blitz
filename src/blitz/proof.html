@@ -2700,15 +2700,19 @@ function headerSection(hs) {
       });
       continue;
     }
-    const k = keptOf(L), was = {converted: ' (from its earlier keep/discard)', rule: ' (by rule)', default: ' (a default)', assembly: " (assembly's)"}[L.by] || '';
+    const k = keptOf(L), was = {converted: ' (from its earlier keep/discard)', rule: ' (by rule)', 'publication rule': ' (by a publication rule)', default: ' (a default)', assembly: " (assembly's)"}[L.by] || '';
+    // a line a publication rule placed (xword-ocr pubrules note_line): split off another line, or labelled and kept, with the rule
+    const rule = esc(L.rule || 'a publication rule');  // its words say where it is written: "a publication rule (fixes.toml ...)"
+    const ruled = L.split_from ? `<div class="hint ruled">split from <a href="#B${L.split_from}">line B${L.split_from}</a> by ${rule}</div>`
+      : L.rule ? `<div class="hint ruled">labelled and kept by ${rule}</div>` : '';
     // the text step's record of what decided it (keep_by: xword-ocr textstep): a line nothing placed is discarded by default
     const byDefault = !k && cur.edits['keep:B' + L.n] === undefined && L.keep_by === 'label' && labelOf(L) === 'other';
     const len = final('line:B' + L.n).length;
     const long = k && len > LONG_LINE ? `<div><b class="m-flag m-long" title="a kept line this long is usually the page's other text: check it belongs to this puzzle">kept: ${len.toLocaleString()} characters</b></div>` : '';
     if (long) row.classList.add('longline');
     ab.innerHTML = `<div class="xdcol">${long}${byDefault ? '<div class="dflt">discarded by default: not part of this puzzle</div>' : ''}<div class="kd"><button class="k1 ${k ? 'on' : ''}">Keep</button> <button class="k0 ${k ? '' : 'on'}">Discard</button></div>
-      <div class="hint">${ocr.read_by ? `${L.header ? `the line the ${esc(L.header)} was read from; ` : ''}the reader says it's` : "the text step says it's"}${esc(was)} <select class="lbl">${Object.entries(LABELS).map(([v, d]) => `<option value="${v}" ${v === labelOf(L) ? 'selected' : ''}>${esc(d)}</option>`).join('')}</select></div>
-      ${cur.edits['keep:B' + L.n] !== undefined || cur.edits['label:B' + L.n] !== undefined ? '<div class="hint">(you changed it)</div>' : ''}</div>`;
+      <div class="hint">${L.rule ? "it's" : ocr.read_by ? `${L.header ? `the line the ${esc(L.header)} was read from; ` : ''}the reader says it's` : "the text step says it's"}${esc(was)} <select class="lbl">${Object.entries(LABELS).map(([v, d]) => `<option value="${v}" ${v === labelOf(L) ? 'selected' : ''}>${esc(d)}</option>`).join('')}</select></div>
+      ${ruled}${cur.edits['keep:B' + L.n] !== undefined || cur.edits['label:B' + L.n] !== undefined ? '<div class="hint">(you changed it)</div>' : ''}</div>`;
     const dflt = () => L.keep ?? !DISCARD.includes(labelOf(L));
     ab.querySelector('.k1').onclick = () => hedit('keep:B' + L.n, dflt() ? undefined : true);
     ab.querySelector('.k0').onclick = () => hedit('keep:B' + L.n, dflt() ? false : undefined);
