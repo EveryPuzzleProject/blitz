@@ -45,9 +45,13 @@ def mismatch(a: list[list[bool]], b: list[list[bool]], r0: int = 0, c0: int = 0)
 
 
 def blank_pages(named: set, win: list[str], pagess: dict) -> set:
-    """The pages a blank pattern may be fitted on: those the issue names (the puzzle's pointer) and main-scan pages
-    of the window headed as answers. Never every page (pattern_fit "window"): a blank pattern fits any empty patch."""
-    out = set(named)
+    """The pages a blank pattern may be fitted on: the pages the puzzle's pointer names, when it has one; only when it
+    has none, the main-scan pages of the window headed as answers (and then blank_fits keeps a single fit). Never every
+    page (pattern_fit "window"): a blank pattern fits a lettered or empty patch almost anywhere (GAMES Four-Mid-Able
+    1986-12: 4 more fits in the next issue's answer pages besides its own named page)."""
+    if named:
+        return set(named)
+    out = set()
     for wi in win:
         for p in (pagess.get(wi) or {}).get("pages", []):
             if p["s"] == 0 and any(ptr["kind"] == "answer-heading" for ptr in p.get("pointers") or []):

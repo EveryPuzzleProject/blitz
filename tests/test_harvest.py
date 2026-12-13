@@ -684,12 +684,22 @@ def test_a_blank_pattern_pairs_only_with_an_answer_grid_of_its_own_size():
 
 def test_a_blank_pattern_fits_only_named_pages_and_only_one():
     # GAMES 1980-01-01 Picturegram (12x12, no black square): its pointer names s0-L062, where the key finder's fit
-    # pairs it today; the window's other pages are not fitted, and two fits would say nothing
+    # pairs it; with a pointer, no other page is fitted. Without one, pages headed as answers, and a single fit only.
     pagess = {"1980-01-01": {"pages": [{"id": "s0-L062", "s": 0, "pointers": []},
                                        {"id": "s0-L070", "s": 0, "pointers": []},
                                        {"id": "s0-L071", "s": 0, "pointers": [{"kind": "answer-heading"}]}]}}
-    pages = PR.blank_pages({("1980-01-01", "s0-L062")}, ["1980-01-01"], pagess)
-    assert pages == {("1980-01-01", "s0-L062"), ("1980-01-01", "s0-L071")}
+    assert PR.blank_pages({("1980-01-01", "s0-L062")}, ["1980-01-01"], pagess) == {("1980-01-01", "s0-L062")}
+    assert PR.blank_pages(set(), ["1980-01-01"], pagess) == {("1980-01-01", "s0-L071")}
     one, two = [("j1", "1980-01-01", {})], [("j1", "1980-01-01", {}), ("j2", "1980-01-01", {})]
     assert PR.blank_fits(one, True) == one and PR.blank_fits(two, True) == []
     assert PR.blank_fits(two, False) == two
+
+
+def test_a_named_page_wins_over_lettered_answer_pages_in_a_later_issue():
+    # GAMES 1986-12-01 Four-Mid-Able (16x19, no black square, shipped): its pointer names s0-L067 of its own issue;
+    # 1987-01-01's answer pages hold lettered keys a blank pattern also fits. Only the named page is fitted.
+    pagess = {"1986-12-01": {"pages": [{"id": "s0-L067", "s": 0, "pointers": []}]},
+              "1987-01-01": {"pages": [{"id": f"s0-L06{k}", "s": 0, "pointers": [{"kind": "answer-heading"}]} for k in range(4)]}}
+    pages = PR.blank_pages({("1986-12-01", "s0-L067")}, ["1986-12-01", "1987-01-01"], pagess)
+    assert pages == {("1986-12-01", "s0-L067")}
+    assert PR.blank_fits([("j", "1986-12-01", {})], True) == [("j", "1986-12-01", {})]
