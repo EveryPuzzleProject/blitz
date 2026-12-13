@@ -94,6 +94,12 @@ class Tables:
         self.papers = {r["id"]: r for r in _tsv(self.repo / "papers.tsv")}
         self.pages = {Path(r["file"]).as_posix(): r for r in _tsv(self.scans / "pages.tsv")}
         self.by_file = {p["file"]: p for p in self.printings}
+        # links.tsv rows checked `no`: that page's solution does not answer that puzzle page (a person's check, or
+        # both blind readers' "Key used: none", recorded by `blitz world rejections`)
+        self.rejected: dict[str, set[str]] = {}
+        for ln in self.links:
+            if ln.get("verdict") == "no":
+                self.rejected.setdefault(ln["puzzle_page"], set()).add(ln["solution_page"])
 
     def path_of(self, file: str) -> str:
         """pages.tsv's name for a printings.tsv file (printings name the file alone; pages.tsv under pages/ or other/)."""
@@ -111,30 +117,34 @@ class Tables:
     def solution(self, n: int, copies: list[dict]) -> tuple[dict | None, str]:
         """(the printing that carries No. n's solution, how it was found) or (None, why none)."""
         mine = {c["paper"] for c in copies}
-        recorded = [p for p in self.printings if p["solution_of"].strip() in (str(n), f"no-{n}") and self.path_of(p["file"])]
+        # a page checked `no` for any printing of No. n is not its key, whichever copy points at it
+        no = set().union(*(self.rejected.get(c["file"], set()) for c in copies)) if copies else set()
+        passed = f" (passed over: {', '.join(sorted(no))}, which links.tsv says does not answer it)" if no else ""
+        recorded = [p for p in self.printings if p["solution_of"].strip() in (str(n), f"no-{n}") and self.path_of(p["file"])
+                    and p["file"] not in no]
         if recorded:
             recorded.sort(key=lambda p: (p["paper"] not in mine, PREFER.index(p["paper"]) if p["paper"] in PREFER else 9))
-            return recorded[0], f"printings.tsv records {recorded[0]['file']} as the solution to No. {n} (solution_of)"
+            return recorded[0], f"printings.tsv records {recorded[0]['file']} as the solution to No. {n} (solution_of){passed}"
         for c in copies:
             for ln in self.links:
                 if ln["puzzle_page"] == c["file"] and ln["verdict"] == "yes" and ln["solution_page"] in self.by_file \
-                        and self.path_of(ln["solution_page"]):
+                        and self.path_of(ln["solution_page"]) and ln["solution_page"] not in no:
                     return self.by_file[ln["solution_page"]], (f"links.tsv: {ln['solution_page']} answers {c['file']} "
-                                                                 f"({ln['kind']}, checked by {ln['checked_by']})")
+                                                                 f"({ln['kind']}, checked by {ln['checked_by']}){passed}")
         for same_paper in (True, False):
             for c in copies:
                 later = sorted((p for p in self.printings if (p["paper"] == c["paper"]) == same_paper and p["date"] > c["date"]
                                 and self.path_of(p["file"]) and p["solution_label"].strip()
                                 and not NOT_A_BOX.search(p["solution_label"])
                                 and (date.fromisoformat(p["date"]) - date.fromisoformat(c["date"])).days <= 14
-                                and not p["solution_of"].strip()),
+                                and not p["solution_of"].strip() and p["file"] not in no),
                                key=lambda p: p["date"])
                 if later:
                     q = later[0]
                     return q, (f"the printed pointer: {q['file']}, {q['paper']} {q['date']}, carries a solution box "
                                f"(printings.tsv solution_label “{q['solution_label'][:80]}”), the next Sunday after "
-                               f"{c['file']}; not yet linked in links.tsv (the readers check it is this puzzle's)")
-        return None, "no page with this puzzle's solution: no printing records it, no link, no next-Sunday solution box saved"
+                               f"{c['file']}; not yet linked in links.tsv (the readers check it is this puzzle's){passed}")
+        return None, "no page with this puzzle's solution: no printing records it, no link, no next-Sunday solution box saved" + passed
 
 
 def page_entry(t: Tables, where: dict[str, tuple[str, int]], printing: dict, role: str, how: str) -> dict:
@@ -229,8 +239,14 @@ def read_tasks(repo: Path, batch: str, run_root: Path, cache: Path) -> list[tupl
         p = F.load(d, "puzzle.json") or {}
         if p.get("state") != "located":
             continue
-        for n in (1, 2):
-            if (pid, n) in given or n in F.readings(d):
+        from .run.read import stale
+        have = set(F.readings(d))
+        redo = stale(d, cache) if len(F.voting(d)) >= 2 else []
+        # a puzzle located again from other pages (a key linked anew): each voting reading is read again in its place,
+        # numbered after the last, as blitz drive's read stage would (it collects these with --supersedes)
+        want = [n for n in (1, 2) if n not in have] if not redo else [max(have) + k + 1 for k in range(len(redo))]
+        for n in want:
+            if (pid, n) in given or n in have:
                 continue
             tok = secrets.token_hex(4)
             task = run_root / "read" / batch / tok
@@ -248,6 +264,91 @@ def read_tasks(repo: Path, batch: str, run_root: Path, cache: Path) -> list[tupl
                 w.write(f"{pid}\t{n}\t{tok}\n")
             made.append((pid, n, tok))
     return made
+
+
+# ---- the readers' verdict on a key, back into locate --------------------------------------------------------------
+
+KEY_NONE = re.compile(r"^\s*key used:?\s*none\b:?\s*(.*)$", re.I | re.M)
+
+
+def reader_rejection(puzzle: Path) -> str | None:
+    """Why both voting readers took no key from the solution page they were given ("Key used: none: <why>" in
+    their notes, read-world.md), or None when either used it or there was no solution page."""
+    p = F.load(puzzle, "puzzle.json") or {}
+    if not any(g["role"] == "solution" for g in p.get("pages", [])):
+        return None
+    why = []
+    for n in F.voting(puzzle):
+        m = KEY_NONE.search((F.load(puzzle, f"readings/{n}.json") or {}).get("notes") or "")
+        if not m:
+            return None
+        why.append(m.group(1).strip())
+    return why[0] if len(why) >= 2 else None
+
+
+def record_rejections(repo: Path, batch: str, today: str | None = None) -> list[dict]:
+    """links.tsv rows checked `no` for each puzzle of the batch whose two blind readers both found that the linked
+    key page holds another puzzle's solution. The pointer then passes that page over (Tables.solution). A pair
+    already in links.tsv is left as it is. Returns the rows added."""
+    repo = Path(repo)
+    f = repo / "links.tsv"
+    have = {(r["puzzle_page"], r["solution_page"]) for r in _tsv(f)}
+    cols = f.read_text(encoding="utf-8").splitlines()[0].split("\t")
+    added = []
+    for r in _tsv(repo / "batches" / f"{batch}.tsv"):
+        d = repo / "puzzles" / r["pid"]
+        why = reader_rejection(d)
+        if why is None:
+            continue
+        p = F.load(d, "puzzle.json")
+        grid = next(g for g in p["pages"] if g["role"] == "grid")
+        sol = next(g for g in p["pages"] if g["role"] == "solution")
+        pair = (Path(grid["file"]).name, Path(sol["file"]).name)
+        if pair in have:
+            continue
+        row = {"puzzle_page": pair[0], "solution_page": pair[1], "next_page": "", "kind": "grid", "verdict": "no",
+               "checked_by": f"both blind readers of {r['pid']}, {today or date.today().isoformat()} (blitz world rejections)",
+               "note": re.sub(r"\s+", " ", why)[:300]}
+        with f.open("a", encoding="utf-8", newline="\n") as w:
+            w.write("\t".join(row.get(c, "") for c in cols) + "\n")
+        have.add(pair)
+        added.append({"pid": r["pid"], **row})
+    return added
+
+
+def relink(repo: Path, scans: Path, batch: str, xword_ocr: Path | None = None) -> list[dict]:
+    """Locate each puzzle of the batch's key again from the records as they are now (links.tsv's `no` rows taken in),
+    and point the folder at it when it changed. A puzzle not held goes back to `located`: its readings, made with the
+    old key, are read again in their place by blitz drive (read.stale sees the new page). A held puzzle keeps its state
+    and readings (held for its shape; read again once that is settled). Returns [{pid, status, why}]."""
+    repo = Path(repo)
+    t = Tables(repo, scans)
+    where = leaves(scans, xword_ocr)
+    out = []
+    for r in _tsv(repo / "batches" / f"{batch}.tsv"):
+        d = repo / "puzzles" / r["pid"]
+        old = F.load(d, "puzzle.json")
+        if not old or "world" not in old:
+            continue
+        new = puzzle_json(t, where, int(old["world"]["number"]), batch)
+        if new is None:
+            continue
+        was = old["world"].get("solution")
+        now = new["world"].get("solution")
+        if was == now:
+            continue
+        old["pages"] = [g for g in old["pages"] if g["role"] != "solution"] + [g for g in new["pages"] if g["role"] == "solution"]
+        old["world"]["solution"], old["world"]["solution_how"] = now, new["world"]["solution_how"]
+        old["located_by"] = new["located_by"]
+        F.save(d, "puzzle.json", old)
+        says = (f"key linked anew: {was or 'none'} → {now or 'none'} ({new['world']['solution_how'][:200]})")
+        if old.get("state") == "held":
+            F.log(d, "locate", says + "; held for its shape, so its readings (made with the old key) stand until that is settled")
+            out.append({"pid": r["pid"], "status": "relinked, held", "why": says})
+        else:
+            F.log(d, "locate", says + "; its readings were made with the old key: read again", state="located")
+            out.append({"pid": r["pid"], "status": "relinked, to read again", "why": says})
+    return out
 
 
 # ---- the shipped form (design/xd-fields.md), as Nos. 1-33 shipped ----------------------------------------------------
@@ -284,10 +385,24 @@ def field_form(transcription: str, puzzle: dict, repo: Path) -> tuple[str, list[
         added.append({"header": "Description", "value": desc + ".", "from": frm})
     if grid:
         added.append({"header": "Source", "value": cite(papers, grid), "from": f"puzzle.json pages: the grid page ({grid['file']})"})
-    if sol:
+    # a key is cited only when the grid has its letters: a linked page whose key the readers found to be another
+    # puzzle's (they wrote no letters) is not this puzzle's Solution-Source (review of newyorkworld #42)
+    lettered = any(ch.isalpha() for ch in "".join(x["grid"]))
+    gaps, why = [], []
+    if sol and lettered:
         added.append({"header": "Solution-Source", "value": cite(papers, sol), "from": f"puzzle.json pages: the solution page ({sol['file']})"})
+    elif sol:
+        gaps.append(f"no printed answer key found (the page linked as its key, {cite(papers, sol)}, prints another puzzle's)")
+        why.append(f"the solution page ({sol['file']}) is linked, but the grid has no letters: the readers found no key for this puzzle there")
     else:
-        added.append({"header": "Incomplete", "value": "no printed answer key found", "from": "puzzle.json pages: no solution page"})
+        gaps.append("no printed answer key found")
+        why.append("puzzle.json pages: no solution page")
+    unread = [f"{c['dir']}{c['num']}" + (f" ^{c['set']}" if c["set"] else "") for k, c in x["clues"].items() if "[unreadable]" in c["text"]]
+    if unread:
+        gaps.append(f"part of {', '.join(unread)} can't be read on the page (shown as [unreadable])")
+        why.append("the transcription's [unreadable] clue text (graded incomplete)")
+    if gaps:
+        added.append({"header": "Incomplete", "value": "; ".join(gaps), "from": "; ".join(why)})
     printed = []
     if hd.get("Title"):
         printed.append(f"heading: {hd['Title']}")
@@ -299,6 +414,21 @@ def field_form(transcription: str, puzzle: dict, repo: Path) -> tuple[str, list[
     if printed:
         out += ["", "", "## Printed"] + printed
     out += ["", "", "## Grid"] + x["grid"] + ["", "", "## Clues"]
+    # a key letter a reader set from sense over a printed shape that reads as another (decide key_letters_from_sense):
+    # the grid has the letter that fits; each clue through the square says what the key prints (review of newyorkworld #42)
+    noted = {}
+    if x["grid"] and len({len(r) for r in x["grid"]}) == 1:
+        from .check import slots
+        for kl in (puzzle.get("decision") or {}).get("key_letters_from_sense") or []:
+            m = re.fullmatch(r"cell:r(\d+)c(\d+)", kl.get("value", ""))
+            if not m:
+                continue
+            r, c = int(m[1]), int(m[2])
+            for (d, n), (ans, r0, c0) in slots(x["grid"]).items():
+                if (d == "A" and r == r0 and c0 <= c < c0 + len(ans)) or (d == "D" and c == c0 and r0 <= r < r0 + len(ans)):
+                    noted.setdefault((d, n), []).append(
+                        f"the answer key's letter at row {r}, column {c} reads like {kl['printed']}; {kl['meant']} fits its words "
+                        f"and is in the grid (read from sense by a reader; no person has confirmed it)")
     last = None
     for k in x["order"]:
         c = x["clues"][k]
@@ -309,6 +439,7 @@ def field_form(transcription: str, puzzle: dict, repo: Path) -> tuple[str, list[
             out.append(f"{c['dir']}{c['num']} ^{c['set']}: {c['text']}")
         else:
             out.append(f"{c['dir']}{c['num']}. {c['text']}" + (f" ~ {c['answer']}" if c.get("answer") else ""))
+            out += [f"{c['dir']}{c['num']} ^Note: {t}" for t in noted.get((c["dir"], int(c["num"])), [])]
     return "\n".join(out) + "\n", added
 
 
@@ -399,7 +530,9 @@ def page_ocr(repo: Path, batch: str, scans: Path, run_root: Path, cache: Path, x
 def add_parser(sub, fn) -> None:
     q = sub.add_parser("world", help="the New York World's FUN puzzles into the run: puzzle folders from newyorkworld's "
                                      "records, reader tasks with the World's notes, a key report (src/blitz/world.py)")
-    q.add_argument("step", choices=["locate", "pages", "read-tasks", "keys"])
+    q.add_argument("step", choices=["locate", "pages", "read-tasks", "keys", "rejections", "relink"],
+                   help="rejections: links.tsv `no` rows for keys both readers rejected (--batch); relink: point the "
+                        "batch's puzzles at their keys as the records now give them")
     q.add_argument("repo", help="the newyorkworld repo")
     q.add_argument("--scans", default=str(Path.home() / "Projects" / "newyorkworld-scans"), help="the page folder (pages.tsv)")
     q.add_argument("--numbers", help="World numbers: 35-52, or 35,37,40-42 (locate)")
@@ -419,6 +552,16 @@ def main(a) -> int:
             raise SystemExit("locate needs --numbers and --batch")
         for r in locate(Path(a.repo), Path(a.scans), numbers_arg(a.numbers), a.batch, a.xword_ocr, a.force):
             print(f"No. {r['n']}: {r['pid'] or '-'} {r['status']}: {r['why']}")
+    elif a.step == "rejections":
+        if not a.batch:
+            raise SystemExit("rejections needs --batch")
+        for r in record_rejections(Path(a.repo), a.batch):
+            print(f"{r['pid']}: links.tsv no: {r['puzzle_page']} -> {r['solution_page']}: {r['note'][:120]}")
+    elif a.step == "relink":
+        if not a.batch:
+            raise SystemExit("relink needs --batch")
+        for r in relink(Path(a.repo), Path(a.scans), a.batch, a.xword_ocr):
+            print(f"{r['pid']}: {r['status']}: {r['why']}")
     elif a.step in ("pages", "read-tasks"):
         if not a.batch:
             raise SystemExit(f"{a.step} needs --batch")

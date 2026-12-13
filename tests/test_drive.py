@@ -459,7 +459,7 @@ def test_reader_models_are_listed_per_reading_and_recorded_from_the_transcript(t
     assert F.load(d, "readings/2.json")["dollars"] == round((6 * 0.1 + 40 * 0.5 + 1500 * 0.01 + 200 * 0.125) / 1e6, 4)
     # only reading 2 made from other pages: its re-read (reading 3) takes its place, and so Haiku
     from blitz.run import read as RD
-    monkeypatch.setattr(RD, "stale", lambda d: [2])
+    monkeypatch.setattr(RD, "stale", lambda d, cache=None: [2])
     p = F.load(d, "puzzle.json")
     p["state"] = "located"
     F.save(d, "puzzle.json", p)

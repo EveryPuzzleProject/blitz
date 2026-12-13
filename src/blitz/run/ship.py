@@ -54,7 +54,7 @@ def ready(puzzle: Path) -> tuple[bool, str]:
     inputs and the transcription's hash as recorded). Else (False, why)."""
     p = F.load(puzzle, "puzzle.json") or {}
     dec = p.get("decision") or {}
-    if p.get("state") != "settled" or dec.get("decision") != "ship":
+    if p.get("state") not in ("settled", "shipped") or dec.get("decision") != "ship":   # shipped: ships again when its form changed
         return False, f"state {p.get('state')}, decision {dec.get('decision')}: only a settled puzzle decide passes ships"
     t = Path(puzzle) / "transcription.xd"
     if not t.exists() or F.text_sha(t) != dec.get("transcription"):
@@ -195,6 +195,8 @@ def blitz_version() -> str:
 # a reader's letter correction applies with a note that no person confirmed it (the owner, 2026-12-08;
 # design/rethink-slice5.md, follow-up 1): the edition step words the note by this kind
 UNCONFIRMED = "proposed by a reader, unconfirmed"
+# a key letter a reader set from sense over a printed shape that reads as another (decide key_letters_from_sense)
+KEY_FROM_SENSE = "a key letter read from sense"
 
 
 def marks(puzzle: Path) -> list[dict]:
@@ -210,7 +212,9 @@ def marks(puzzle: Path) -> list[dict]:
     readers = [{"key": key(x["value"]), "printed": x["printed"], "meant": x["meant"], "by": f"{x['by']}'s doubt: {x['why']}",
                 "kind": UNCONFIRMED if x.get("unconfirmed") else "proposed by a reader"}
                for x in dec.get("misprints_proposed") or []]
-    return people + readers
+    keyed = [{"key": x["value"], "printed": x["printed"], "meant": x["meant"], "by": f"{x['by']}'s doubt: {x['why']}",
+              "kind": KEY_FROM_SENSE} for x in dec.get("key_letters_from_sense") or []]
+    return people + readers + keyed
 
 
 def provenance_row(puzzle: Path, p: dict, xdid: str, batch: str, text: str, at: str, tools: dict, headers: list[dict]) -> dict:
@@ -235,6 +239,28 @@ def provenance_row(puzzle: Path, p: dict, xdid: str, batch: str, text: str, at: 
             "headers_added": headers, "tools": tools, "proof_url": PROOF + p["id"]}
 
 
+def _shipped_form(puzzle: Path, p: dict, repo: Path) -> tuple[str, list[dict]] | None:
+    """The xd text this folder ships as now (its publication's form, or the readers' form), or None when the form is unknown."""
+    form = (F.run_rules(puzzle).get("xd_form") or "")
+    if form:
+        if form not in FORMS:
+            return None
+        return FORMS[form]()(without_provenance((puzzle / "transcription.xd").read_text(encoding="utf-8").replace("\r\n", "\n")), p, repo)
+    headers = added_headers(p)
+    return xd_text((puzzle / "transcription.xd").read_text(encoding="utf-8"), headers), headers
+
+
+def _same_as_shipped(puzzle: Path, p: dict, repo: Path, was: dict) -> bool:
+    """Run once: nothing to ship again only when the xd the folder ships as now is the shipped file (a change to the
+    publication's form, such as an Incomplete header, ships again) and its corrections are the shipped ones (a key letter
+    read from sense, a reader's proposal: they reach the edition)."""
+    now = _shipped_form(puzzle, p, repo)
+    if now is None or now[0] != (repo / was["xd"]).read_text(encoding="utf-8").replace("\r\n", "\n"):
+        return False
+    row = {r["xdid"]: r for r in _provenance(repo)}.get(was.get("xdid")) or {}
+    return (row.get("corrections") or []) == marks(puzzle)
+
+
 def ship(puzzle: Path, repo: Path, batch: str = "", pub: str = "", today: str = "", dry_run: bool = False) -> dict:
     """Ship (or re-ship) one settled puzzle. Returns {status: shipped | reshipped | unchanged | refused, xdid, why, ...}."""
     from ..ship import fingerprint
@@ -244,7 +270,8 @@ def ship(puzzle: Path, repo: Path, batch: str = "", pub: str = "", today: str = 
     was = p.get("shipped") or {}
     t = puzzle / "transcription.xd"
     if (was and p.get("state") in ("shipped", "settled") and t.exists() and was.get("transcription") == F.text_sha(t)
-            and (repo / was.get("xd", "-")).exists() and F.text_sha(repo / was["xd"]) == was.get("xd_sha256")):
+            and (repo / was.get("xd", "-")).exists() and F.text_sha(repo / was["xd"]) == was.get("xd_sha256")
+            and _same_as_shipped(puzzle, p, repo, was)):
         if not dry_run and p.get("state") != "shipped":  # decided again with nothing new: shipped as it was
             F.log(puzzle, "ship", f"unchanged: {was['xdid']} is this transcription, shipped {was.get('at', '')[:10]}", state="shipped")
         return {"status": "unchanged", "pid": p["id"], "xdid": was["xdid"], "why": "the transcription it shipped"}
