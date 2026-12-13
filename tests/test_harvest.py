@@ -625,6 +625,97 @@ def test_drawn_grids_are_added_to_their_page_and_named(tmp_path):
     assert D.for_page(old, made, "afro-american-1925-01-10", 0)[0]["from"] == "drawn by owner (rules/grids.tsv: hand-ruled)"
 
 
+def test_a_confirmed_link_is_recorded_and_reversible(tmp_path):
+    from blitz.harvest import views as V
+    idir = tmp_path / "issues" / "1925-01-10"
+    idir.mkdir(parents=True)
+    (idir / "count.json").write_text(json.dumps({"puzzles": [{"grid": "s0-L000-g1", "pid": "afro1925-01-10"}]}), encoding="utf-8")
+    with pytest.raises(ValueError):
+        V.confirm_link(tmp_path, {"issue": "1925-01-10", "grid": "s0-L000-g1", "by": ""})
+    with pytest.raises(ValueError):
+        V.confirm_link(tmp_path, {"issue": "1925-01-10", "grid": "s0-L000-g9", "by": "owner"})
+    V.confirm_link(tmp_path, {"issue": "1925-01-10", "grid": "s0-L000-g1", "by": "owner", "note": "home-made numbering"})
+    d = V.confirmed_links(tmp_path, "1925-01-10")["s0-L000-g1"]
+    assert d["agree"] and d["pid"] == "afro1925-01-10" and d["by"] == "owner"
+    V.confirm_link(tmp_path, {"issue": "1925-01-10", "grid": "s0-L000-g1", "by": "owner", "agree": False})
+    assert V.confirmed_links(tmp_path, "1925-01-10")["s0-L000-g1"]["agree"] is False
+
+
+def test_pairing_lifts_only_its_own_hold(tmp_path):
+    d = tmp_path / "puzzles" / "afro1925-02-21"
+    d.mkdir(parents=True)
+    p = {"state": "held", "pages": [{"scan": "a", "leaf": 0, "role": "grid", "area": [0, 0, 1, 1]}],
+         "located_by": {}, "decision": {"decision": "hold", "held": ["shape: nonstandard numbering"]}, "log": []}
+    (d / "puzzle.json").write_text(json.dumps(p), encoding="utf-8")
+    PR.apply(tmp_path, {"issue": "1925-02-21", "puzzles": [
+        {"pid": "afro1925-02-21", "decision": "unsolved", "pinned_unsolved": "a person said to read it unsolved (owner)"}]})
+    assert json.loads((d / "puzzle.json").read_text(encoding="utf-8"))["state"] == "held"
+
+
+def test_word_list_key_issue_is_counted_by_date_across_a_gap():
+    order = ["1924-12-13", "1924-12-20", "1925-01-03", "1925-01-10"]   # 1924-12-27 missing from the list
+    page = {"id": "s0-L000", "s": 0, "scan": "x", "leaf": 0, "pointers": []}
+    pagess = {i: {"scans": [{"n": 0, "source": "folder"}], "pages": [dict(page, scan=f"afro-american-{i}")]} for i in order}
+    rule = {"where": ["later issue"], "window": 2, "form": "word list", "at": 2}
+    assert PR.word_list(rule, "1924-12-20", order, pagess)["issue"] == "1925-01-03"   # 14 days on, not 2 places on
+    assert PR.word_list(rule, "1924-12-13", order, pagess) is None                  # its key issue (12-27) is missing
+
+
+def test_pages_stand_only_while_dash_and_drawn_are_the_same():
+    from blitz.harvest import cli as HC
+    rec = {"scans": [{"page_scan": "sha256:a"}], "version": "issue-pages/5"}
+    assert HC.pages_stand(dict(rec), dict(rec))
+    assert not HC.pages_stand(dict(rec), {**rec, "clue_number_dash": True})
+    assert not HC.pages_stand(dict(rec), {**rec, "drawn": ["afro/0/[[0,0]]/7x7"]})
+    assert not HC.pages_stand(dict(rec), {**rec, "clue_number_column": True})
+    assert not HC.pages_stand(dict(rec), {**rec, "clue_headings": ["ACROSS"]})
+    pg = {**rec, "pages": [{"id": "s0-L000"}]}
+    assert not HC.pages_stand(pg, {**rec, "pages": [{"id": "s0-L000", "covered_by_drawn": ["g1"]}]})
+    assert not HC.pages_stand(None, rec)
+
+
+def test_a_scan_is_done_again_when_the_tiles_change(tmp_path):
+    from blitz.harvest import cli as HC
+    (tmp_path / "a.json").write_text("{}", encoding="utf-8")
+    assert HC.scans_to_do(["a", "b"], tmp_path, 1) == ["b"]
+    assert HC.scans_to_do(["a"], tmp_path, 2) == ["a"]        # scanned before the note: taken as 1
+    HC.note_tiles(["a"], tmp_path, 2)
+    assert HC.scans_to_do(["a"], tmp_path, 2) == [] and HC.scans_to_do(["a"], tmp_path, 1) == ["a"]
+
+
+def test_a_blank_pattern_pairs_only_with_an_answer_grid_of_its_own_size():
+    blank4 = [[False] * 4 for _ in range(4)]
+    key4 = [[False] * 4 for _ in range(4)]
+    key8 = [[c == 0 for c in range(8)] for _ in range(8)]
+    assert PR.answer_fit(blank4, key4) == (0, 0, 0)
+    assert PR.answer_fit(blank4, key8) is None             # it would fit at 0 off inside the 8x8
+    some = [[r == c for c in range(4)] for r in range(4)]
+    assert PR.answer_fit(some, key8) is not None           # a pattern with black squares still fits a window
+
+
+def test_a_blank_pattern_fits_only_named_pages_and_only_one():
+    # GAMES 1980-01-01 Picturegram (12x12, no black square): its pointer names s0-L062, where the key finder's fit
+    # pairs it; with a pointer, no other page is fitted. Without one, pages headed as answers, and a single fit only.
+    pagess = {"1980-01-01": {"pages": [{"id": "s0-L062", "s": 0, "pointers": []},
+                                       {"id": "s0-L070", "s": 0, "pointers": []},
+                                       {"id": "s0-L071", "s": 0, "pointers": [{"kind": "answer-heading"}]}]}}
+    assert PR.blank_pages({("1980-01-01", "s0-L062")}, ["1980-01-01"], pagess) == {("1980-01-01", "s0-L062")}
+    assert PR.blank_pages(set(), ["1980-01-01"], pagess) == {("1980-01-01", "s0-L071")}
+    one, two = [("j1", "1980-01-01", {})], [("j1", "1980-01-01", {}), ("j2", "1980-01-01", {})]
+    assert PR.blank_fits(one, True) == one and PR.blank_fits(two, True) == []
+    assert PR.blank_fits(two, False) == two
+
+
+def test_a_named_page_wins_over_lettered_answer_pages_in_a_later_issue():
+    # GAMES 1986-12-01 Four-Mid-Able (16x19, no black square, shipped): its pointer names s0-L067 of its own issue;
+    # 1987-01-01's answer pages hold lettered keys a blank pattern also fits. Only the named page is fitted.
+    pagess = {"1986-12-01": {"pages": [{"id": "s0-L067", "s": 0, "pointers": []}]},
+              "1987-01-01": {"pages": [{"id": f"s0-L06{k}", "s": 0, "pointers": [{"kind": "answer-heading"}]} for k in range(4)]}}
+    pages = PR.blank_pages({("1986-12-01", "s0-L067")}, ["1986-12-01", "1987-01-01"], pagess)
+    assert pages == {("1986-12-01", "s0-L067")}
+    assert PR.blank_fits([("j", "1986-12-01", {})], True) == [("j", "1986-12-01", {})]
+
+
 def test_a_drawn_grid_replaces_the_finder_grids_it_covers():
     # the Richmond Planet, 1924-11-29: the finder found the puzzle a row short (11x13); the drawn grid is 12x13.
     # The key beside it, which no drawn grid covers, stays.
