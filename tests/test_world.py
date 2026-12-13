@@ -365,6 +365,24 @@ def test_a_standing_heading_is_a_feature_once_the_rule_is_decided(tmp_path):
     assert "rule_proposed" not in settle(d, tmp_path / "c") and "Title: OUR SECOND PUZZLE" in (d / "transcription.xd").read_text(encoding="utf-8")
 
 
+def test_a_standing_heading_decided_as_title_answers_the_missing_title(tmp_path):
+    # the Richmond Planet after the owner's word (2026-12-13, "title on all 19"): both readers wrote the heading as a
+    # Feature, so the checks (made from the readings) find no Title; the rule gives it, and nothing waits on that
+    heading = {"name": "Try Your Luck With This Deep One", "as": "Title", "why": "the same every week", "source": "t",
+               "decided": {"by": "owner", "at": "2026-12-13"}}
+    d = make(tmp_path, "x", {"headers_not_printed": [{"header": "Author", "why": "x", "source": "t"}], "standing_headings": [heading]})
+    _two(d, "Feature: Try Your Luck With This Deep One\n\n\n" + GRID + CLUES, "Feature: Try Your Luck With This Deep One\n\n\n" + GRID + CLUES)
+    out = settle(d, tmp_path)
+    xd = (d / "transcription.xd").read_text(encoding="utf-8")
+    assert out["decision"] == "ship", out["waits"]
+    assert xd.split("\n\n\n")[0].startswith("Title: Try Your Luck") and "Feature:" not in xd.split("\n\n\n")[0]
+    assert "is the paper's standing heading, each puzzle's Title:" in xd and "not a title" not in xd
+    # without the rule, the same puzzle waits on its missing Title
+    d = make(tmp_path / "b", "x", {"headers_not_printed": [{"header": "Author", "why": "x", "source": "t"}]})
+    _two(d, "Feature: Try Your Luck With This Deep One\n\n\n" + GRID + CLUES, "Feature: Try Your Luck With This Deep One\n\n\n" + GRID + CLUES)
+    assert any(w.startswith("check headers-present: no Title") for w in settle(d, tmp_path / "b")["waits"])
+
+
 def test_a_run_rule_holds_only_between_its_dates(tmp_path):
     rule = {"headers_not_printed": [{"header": "Author", "why": "x", "source": "y", "from": "1914-09-01"}]}
     d = make(tmp_path, HEAD + GRID + CLUES, rule)   # the puzzle is 1914-08-30, before the rule's from
