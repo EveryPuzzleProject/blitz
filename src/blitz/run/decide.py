@@ -114,7 +114,7 @@ def run(puzzle: Path) -> dict:
     heading = standing_heading(m, [xs[a], xs[b]], rules, issue)
     if heading and not heading["decided"]:
         wait_on("header:Title", f"publication rule proposed, not yet decided: “{heading['name']}” is the paper's standing "
-                f"heading, so a {heading['as']}, not this puzzle's title ({heading['why']}; rules/run.json standing_headings, "
+                f"heading, {_as_said(heading['as'])} ({heading['why']}; rules/run.json standing_headings, "
                 f"{heading['source']}): it waits for the owner's yes", "rule")
     for vid in m["unsettled"]:
         wait_on(vid, f"the readings differ ({m['why'].get(vid, 'not adjudicated')})", "differ")
@@ -129,8 +129,10 @@ def run(puzzle: Path) -> dict:
     not_printed = headers_not_printed(m["headers"], rules, issue)
     for c in chk["checks"]:
         if c["ok"] is False:
-            if c["code"] == "headers-present" and not_printed:
-                continue   # the only headers missing are ones the publication's rules say it does not print
+            if c["code"] == "headers-present" and (not_printed or not [h for h in ("Title", "Author") if not m["headers"].get(h)]):
+                # the only headers missing are ones the publication's rules say it does not print, or none is missing
+                # now: checks ran on the readings, and a rule here gave the header (a standing heading decided as Title)
+                continue
             waits.append(f"check {c['code']}: {c['says']}")
     tv = tr.get("values") or {}
     # a clue a person called was seen on the page by that person (the call records what crop they had)
@@ -179,7 +181,7 @@ def run(puzzle: Path) -> dict:
     for r in not_printed:
         notes.append(f"Publication rule: no {r['header']}: {r['why']} (rules/run.json headers_not_printed; {r['source']})")
     if heading and heading["decided"]:
-        notes.append(f"Publication rule: “{heading['said']}” is the paper's standing heading, a {heading['as']}, not a title: "
+        notes.append(f"Publication rule: “{heading['said']}” is the paper's standing heading, {_as_said(heading['as'])}: "
                      f"{heading['why']} (rules/run.json standing_headings; {heading['source']}; decided by "
                      f"{heading['decided'].get('by', '?')} {heading['decided'].get('at', '')})")
     if ruled:
@@ -290,6 +292,11 @@ def title_number(headers: dict, rules: dict, issue: str = "") -> dict | None:
                 return {"rule": "title_numbers", "header": h, "said": v, "number": mt.group(1), "why": r.get("why", ""),
                         "source": r.get("source", "")}
     return None
+
+
+def _as_said(as_header: str) -> str:
+    """How a standing heading's rule says what it records the heading as."""
+    return "each puzzle's Title" if as_header == "Title" else f"a {as_header}, not this puzzle's title"
 
 
 def headers_not_printed(headers: dict, rules: dict, issue: str = "") -> list[dict]:
