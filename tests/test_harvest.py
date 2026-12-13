@@ -530,3 +530,126 @@ def test_a_map_task_made_again_sets_the_last_agents_answer_aside(tmp_path):
     M.task({"publication": "test"}, "2000-01-01", repo, cache, out)
     assert not (out / "map.json").exists() and not (out / ".drive-task.json").exists()
     assert len(list((out / "previous").glob("*/map.json"))) == 1
+
+
+def test_scan_env_passes_the_publications_ocr_tiles(monkeypatch):
+    from blitz.harvest.cli import scan_env
+    monkeypatch.setenv("XWORD_OCR_TILES", "3")
+    assert scan_env({"ocr": {"tiles": 2}})["XWORD_OCR_TILES"] == "2"
+    assert "XWORD_OCR_TILES" not in scan_env({})                  # no rule: read whole, whatever the shell had
+    assert "XWORD_OCR_TILES" not in scan_env({"ocr": {"tiles": 1}})
+
+
+def test_word_list_era_names_the_page_of_the_issue_its_rule_says():
+    order = ["1924-12-13", "1924-12-20", "1924-12-27"]
+    page = {"id": "s0-L000", "s": 0, "scan": "afro-american-1924-12-27", "leaf": 0, "pointers": []}
+    pagess = {i: {"scans": [{"n": 0, "source": "folder"}], "pages": [dict(page, scan=f"afro-american-{i}")]} for i in order}
+    rule = {"where": ["later issue"], "window": 2, "form": "word list", "at": 2}
+    wl = PR.word_list(rule, "1924-12-13", order, pagess)
+    assert wl["issue"] == "1924-12-27" and wl["box"] is None and wl["form"] == "word list" and wl["source"] == "folder"
+    assert wl["relation"] == "later issue"
+    assert PR.word_list(rule, "1924-12-20", order, pagess) is None          # past the issue list
+    assert PR.word_list({"where": ["later issue"], "window": 2}, "1924-12-13", order, pagess) is None   # a grid era
+    two = {**pagess, "1924-12-27": {"scans": pagess["1924-12-27"]["scans"],
+                                    "pages": [page, dict(page, id="s0-L001", leaf=1)]}}
+    assert PR.word_list(rule, "1924-12-13", order, two) is None             # two pages, neither headed as answers
+
+
+def test_a_word_list_solution_tells_the_readers_it_is_a_list():
+    from blitz.run import read as RD
+    p = {"pages": [{"scan": "a", "leaf": 0, "role": "grid", "area": [0, 0, 1, 1]},
+                   {"scan": "b", "leaf": 0, "role": "solution", "area": None, "form": "word list"}]}
+    t = RD.task_text(p, {"a/0": "page1", "b/0": "page2"})
+    assert "list of words" in t and "page2" in t and "_where" not in t.split("page2")[1].split("\n")[0]
+
+
+def test_map_clue_pages_shows_a_clue_page_whose_grid_the_finder_missed():
+    from blitz.harvest import map as M
+    clue_page = {"id": "s0-L000", "s": 0, "leaf": 0, "grids": [], "pointers": [],
+                 "blocks": [{"heading": "DOWN", "clue_lines": 10}]}
+    prose = {"id": "s0-L001", "s": 0, "leaf": 1, "grids": [], "pointers": [], "blocks": [{"clue_lines": 1}]}
+    pg = {"pages": [clue_page, prose]}
+    assert M.task_pages(pg) == []                                   # unchanged without the rule (GAMES, the Collegian)
+    shown = M.task_pages(pg, {"map_clue_pages": True})
+    assert [p["id"] for p in shown] == ["s0-L000"] and "may have missed" in shown[0]["why"][0]
+
+
+def test_clue_number_dash_is_a_rule():
+    lines = [[t, 10, 10 + 20 * k, 200, 28 + 20 * k, 0.9] for k, t in
+             enumerate(["1-The end", "12—To explore pryingly", "17--Herb used", "20 Toward", "3-4 not a clue"])]
+    plain = P.blocks(lines)
+    assert sum(b["clue_lines"] for b in plain) == 1 and [n for b in plain for n in b["numbers"]] == [20]
+    dash = P.blocks(lines, dash=True)
+    assert sum(b["clue_lines"] for b in dash) == 4
+    assert sorted(n for b in dash for n in b["numbers"]) == [1, 12, 17, 20]
+
+
+def test_an_unsolved_pin_sends_a_keyless_puzzle_to_the_readers(tmp_path):
+    (tmp_path / "rules").mkdir()
+    (tmp_path / "rules" / "pins.tsv").write_text(
+        "issue\tleaf\tkey_issue\tkey_scan\tkey_leaf\tkey_box\tby\tnote\n"
+        "1925-03-21\t0\tunsolved\t\t\t\towner\tkey on an April page not saved yet\n", encoding="utf-8")
+    pin = PR.pins({"_repo": str(tmp_path)})[("1925-03-21", 0)]
+    assert pin["key_issue"] == "unsolved" and pin["key_leaf"] == -1
+    d = tmp_path / "puzzles" / "afro1925-03-21"
+    d.mkdir(parents=True)
+    held = {"state": "held", "pages": [{"scan": "a", "leaf": 0, "role": "grid", "area": [0, 0, 1, 1]}],
+            "located_by": {"held": ["pages (solution): no printed key in the window fits the puzzle's black squares"]}, "log": []}
+    (d / "puzzle.json").write_text(json.dumps(held), encoding="utf-8")
+    PR.apply(tmp_path, {"issue": "1925-03-21", "puzzles": [
+        {"pid": "afro1925-03-21", "decision": "unsolved", "pinned_unsolved": "a person said to read it unsolved (owner): later"}]})
+    p = json.loads((d / "puzzle.json").read_text(encoding="utf-8"))
+    assert p["state"] == "located" and "held" not in p["located_by"]
+    assert not any(pg["role"] == "solution" for pg in p["pages"]) and "unsolved" in p["located_by"]["unsolved"]
+
+
+def test_drawn_grids_are_added_to_their_page_and_named(tmp_path):
+    from blitz.harvest import drawn as D
+    (tmp_path / "rules").mkdir()
+    (tmp_path / "rules" / "grids.tsv").write_text(
+        "issue\tscan\tleaf\tcorners\trows\tcols\tby\tnote\n"
+        "1925-01-10\tafro-american-1925-01-10\t0\t[[0,0],[70,0],[70,70],[0,70]]\t7\t7\towner\thand-ruled\n", encoding="utf-8")
+    rows = D.rows_of(tmp_path)
+    assert rows[0]["corners"] == [[0, 0], [70, 0], [70, 70], [0, 70]] and rows[0]["rows"] == 7
+    made = {D.key(rows[0]): {"rows": 7, "cols": 7, "quad": [], "box": [0, 0, 70, 70], "cells": ["." * 7] * 7,
+                             "filled": False, "pitch": 10.0}}
+    got = D.for_page(rows, made, "afro-american-1925-01-10", 0)
+    assert len(got) == 1 and got[0]["from"].startswith("drawn by a person (rules/grids.tsv, owner")
+    assert D.for_page(rows, made, "afro-american-1925-01-10", 1) == []
+
+
+def test_a_drawn_grid_replaces_the_finder_grids_it_covers():
+    # the Richmond Planet, 1924-11-29: the finder found the puzzle a row short (11x13); the drawn grid is 12x13.
+    # The key beside it, which no drawn grid covers, stays.
+    from blitz.harvest import pages as P
+    short = {"k": 0, "box": [1575, 3545, 2352, 4095], "rows": 11, "cols": 13, "from": "answer-layout"}
+    key = {"k": 1, "box": [400, 3500, 1200, 4100], "rows": 12, "cols": 13, "from": "answer-layout"}
+    drawn = [{"box": [1575, 3500, 2352, 4095], "rows": 12, "cols": 13, "from": "drawn by a person"}]
+    kept, covered = P.covered_by_drawn([short, key], drawn)
+    assert kept == [key]
+    assert covered == [{"k": 0, "box": short["box"], "rows": 11, "cols": 13, "from": "answer-layout", "drawn": 0, "share": 1.0}]
+    # a finder grid only touching a drawn one stays
+    edge = {"k": 2, "box": [2300, 3500, 2700, 4095], "rows": 5, "cols": 5, "from": "answer-layout"}
+    assert P.covered_by_drawn([edge], drawn) == ([edge], [])
+
+
+def test_clue_number_column_is_a_rule():
+    # the Richmond Planet, 1924-11-22: numbers set in a column apart, read by the OCR as lines of their own
+    lines = [["HORIZONTAL", 2024, 4336, 2201, 4370, 0.9],
+             ["A degree (abbre)", 1956, 4383, 2173, 4422, 0.9],
+             ["Southern State (abbre)", 1950, 4412, 2233, 4447, 0.9], ["2", 1919, 4420, 1935, 4442, 0.9],
+             ["Insect", 1955, 4442, 2031, 4470, 0.9], ["6", 1916, 4443, 1938, 4468, 0.9],
+             ["Not make-believe", 1948, 4460, 2153, 4494, 0.9], ["9", 1915, 4467, 1937, 4492, 0.9],
+             ["Endeavors", 1948, 4488, 2076, 4518, 0.9], ["11", 1898, 4490, 1935, 4517, 0.9],
+             ["Exclamation of pain", 1947, 4508, 2192, 4542, 0.9], ["14", 1897, 4514, 1937, 4543, 0.9],
+             ["Famous criminal", 1951, 4532, 2160, 4565, 0.9], ["16", 1895, 4536, 1935, 4563, 0.9],
+             ["174", 600, 4536, 640, 4563, 0.9]]
+    plain = P.blocks(lines)
+    assert sum(b["clue_lines"] for b in plain) == 0 and not any(b["heading"] for b in plain)   # unchanged without the rules
+    j = P.join_number_column(lines)
+    assert len(j) == len(lines) - 6
+    assert ["2 Southern State (abbre)", 1919, 4412, 2233, 4447, 0.9] in j
+    assert any(l[0] == "174" for l in j)                         # a number with no text beside it stays
+    bl = P.blocks(j, headings=["horizontal", "vertical"])
+    assert sum(b["clue_lines"] for b in bl) == 6 and any(b["heading"] == "HORIZ" for b in bl)
+    assert sorted(n for b in bl for n in b["numbers"]) == [2, 6, 9, 11, 14, 16]

@@ -19,3 +19,9 @@ def test_a_puzzle_pair_held_for_no_key_in_its_window_counts_under_pages_solution
     b = RS.batch_result(tmp_path, "games-1987", ["games1987-08-01-L030", "games1987-08-01-L031"])
     assert b["held_by_reason"] == {"pages (solution)": 1, "shape": 1}
     assert any(w["pid"] == "games1987-08-01-L030" and w["why"] == f"held: {why}" for w in b["waits"])
+
+
+def test_a_hold_for_no_key_in_the_window_asks_for_the_keys_page():
+    ask = RS.ask_of("held: pages (solution): no printed key in the window fits the puzzle's black squares")
+    assert ask.startswith("held: pages (solution).") and "add its page" in ask
+    assert RS.ask_of("held: shape: rebus squares") != ask

@@ -60,6 +60,20 @@ def same_content(old: dict | None, new: dict) -> bool:
     return old is not None and strip(old) == strip(new)
 
 
+def scan_env(rules: dict) -> dict:
+    """The environment for the pinned `xword-ocr pages`: the publication's `ocr.tiles` (rules/harvest.json) as
+    XWORD_OCR_TILES, which xword-ocr 1.0.1 reads (the setting goes into each page's ocr record). Small newspaper type
+    on a whole page needs the tiles (the World's pages, nyw-1914-s2); `blitz world pages` already passed them, and
+    harvest scan did not, so a publication harvested from a page folder was read whole whatever its rules said."""
+    env = {**os.environ, "PYTHONUTF8": "1"}
+    tiles = int((rules.get("ocr") or {}).get("tiles", 1) or 1)
+    if tiles > 1:
+        env["XWORD_OCR_TILES"] = str(tiles)
+    else:
+        env.pop("XWORD_OCR_TILES", None)
+    return env
+
+
 def shipped_issues(repo: Path) -> set[str]:
     """The issues with a shipped puzzle (a puzzle folder in state shipped, or a shipped.tsv row not withdrawn, which also
     covers puzzles shipped before puzzle folders): their harvest records are left alone unless named (see guarded)."""
@@ -117,14 +131,28 @@ def main(a) -> None:
                                    "--workers", str(a.workers))
             if folder:
                 args += ["--folder", str(folder)]
-            subprocess.run(args, check=True)
+            subprocess.run(args, check=True, env=scan_env(rules))
     elif a.step == "pages":
         keep, held = guarded(a, repo), []
+        from . import drawn as D
+        d_rows = D.rows_of(repo)
+        d_made = D.cells(repo, run, folder, toolset.pinned(a.xword_ocr)) if d_rows else {}
         for i in issues:
-            rec = P.build(rules, i, run / "pages")
+            scans_i = {s["scan"] for s in R.scans(rules, i)}
+            mine = [r for r in d_rows if r["scan"] in scans_i]
+            by_page: dict = {}
+            for r in mine:
+                by_page.setdefault((r["scan"], r["leaf"]), []).extend(D.for_page([r], d_made, r["scan"], r["leaf"]))
+            rec = P.build(rules, i, run / "pages", by_page)
+            if mine:
+                rec["drawn"] = sorted(D.key(r) for r in mine)
             old = F.load(repo / "issues" / i, "pages.json")
             if old and [s["page_scan"] for s in old["scans"]] == [s["page_scan"] for s in rec["scans"]] \
-                    and old.get("version") == rec["version"]:
+                    and old.get("version") == rec["version"] and old.get("clue_number_dash") == rec.get("clue_number_dash") \
+                    and old.get("clue_number_column") == rec.get("clue_number_column") \
+                    and old.get("clue_headings") == rec.get("clue_headings") \
+                    and old.get("drawn") == rec.get("drawn") \
+                    and [p.get("covered_by_drawn") for p in old["pages"]] == [p.get("covered_by_drawn") for p in rec["pages"]]:
                 print(f"{i}: pages.json stands (same page scans)")
                 continue
             if same_content(old, rec):   # a new VERSION that changes nothing here: the old file stands
@@ -145,7 +173,7 @@ def main(a) -> None:
             old = F.load(out, "task.json")
             pg = F.load(repo / "issues" / i, "pages.json") or {"pages": []}
             if old and old.get("pages_json") == F.text_sha(repo / "issues" / i / "pages.json") and old.get("rules") == M.rules_version() \
-                    and set(old.get("shown") or {}) == {p["id"] for p in M.task_pages(pg)}:
+                    and set(old.get("shown") or {}) == {p["id"] for p in M.task_pages(pg, rules)}:
                 print(f"{i}: task stands ({out})")
                 continue
             meta = M.task(rules, i, repo, Path(a.cache), out)

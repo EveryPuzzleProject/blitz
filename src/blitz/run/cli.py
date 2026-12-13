@@ -22,7 +22,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-STEPS = ["locate", "read", "collect", "compare", "trace", "adjudicate", "checks", "decide", "ship", "results",
+STEPS = ["locate", "read", "collect", "compare", "trace", "adjudicate", "checks", "decide", "ship", "withdraw", "results",
          "audit-sample", "serve", "site-files", "site-upload", "take-calls", "record-call", "attribute", "audit-name", "audit-how"]
 
 
@@ -58,6 +58,8 @@ def add_parser(sub, fn) -> None:
                                         "~/.blitz-local/calls.jsonl); take-calls, ship: take from that file, not the site")
     q.add_argument("--no-calls", action="store_true", help="ship: take no calls in first (say so: the site may hold calls)")
     q.add_argument("--dry-run", action="store_true", help="ship: say what would ship and how its xd would differ; write nothing; site-upload: merge and count, send nothing")
+    q.add_argument("--reform", action="store_true", help="ship: ship a published puzzle again when only the form code's "
+                   "output changed (form drift); the diff goes to its log. Without it, such a re-ship is refused")
     q.add_argument("--allow-dirty", action="store_true", help="ship: ship from a blitz checkout with uncommitted changes "
                    "(its stamp then names no commit the code is in: for tests only)")
     q.add_argument("--out", help="site-files: the folder to write, laid out as the R2 bucket (puzzles/, results/)")
@@ -77,7 +79,7 @@ def add_parser(sub, fn) -> None:
     q.add_argument("--name", help="audit-name: the other name the auditor marks under")
     q.add_argument("--account", help="audit-name: a site account (signed-in user id) whose marks are the auditor's")
     q.add_argument("--ids", help="attribute: the unnamed rows' ids in --calls-file, e.g. 1,2,3")
-    q.add_argument("--why", help="attribute: why the rows are that person's; audit-sample --again: why the sample is redrawn (recorded with the sample it replaces)")
+    q.add_argument("--why", help="withdraw: why the shipped puzzle is taken out (provenance and its log keep it); attribute: why the rows are that person's; audit-sample --again: why the sample is redrawn (recorded with the sample it replaces)")
     q.add_argument("--lines", type=int, default=600, help="audit-sample: clue lines to draw")
     q.add_argument("--grids", type=int, default=10, help="audit-sample: grids to draw")
     q.add_argument("--again", action="store_true", help="audit-sample: draw anew over a sample already drawn")
@@ -156,7 +158,7 @@ def cmd_ship(a, dirs: dict[str, Path]) -> None:
     counts: dict[str, int] = {}
     for pid, d in sorted(dirs.items()):
         repo = d.resolve().parents[1]
-        r = SH.ship(d, repo, a.batch or _batch_of(repo, pid), a.pub, dry_run=a.dry_run)
+        r = SH.ship(d, repo, a.batch or _batch_of(repo, pid), a.pub, dry_run=a.dry_run, reform=a.reform)
         counts[r["status"]] = counts.get(r["status"], 0) + 1
         if r["status"] == "refused":
             print(f"{pid}: not shipped: {r['why']}")
@@ -188,6 +190,14 @@ def main(a) -> None:
             out = D.run(d)
             print(f"{d.name}: {a.value} {a.choice} by {a.person} recorded; decide: {out['decision']}"
                   + (f" ({'; '.join(out['held'] + out['waits'])})" if out["decision"] != "ship" else f" ({out['grade']})"))
+        return
+    if a.step == "withdraw":
+        from . import ship as SH
+        if not a.why:
+            raise SystemExit("withdraw needs --why")
+        for d in map(Path, a.folders):
+            r = SH.withdraw(d, d.resolve().parents[1], a.why, a.pub)
+            print(f"{d.name}: {r['status']}" + (f": {r['why']}" if r["status"] != "withdrawn" else f" ({r['xdid']})"))
         return
     if a.step == "audit-how":
         from . import audit as AU

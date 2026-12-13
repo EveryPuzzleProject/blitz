@@ -1,0 +1,113 @@
+"""Grids a person drew: `rules/grids.tsv` in a publication repo, for grids the grid finder cannot see.
+
+One row a grid: issue, scan, leaf, corners (JSON: [[x, y] top-left, top-right, bottom-right, bottom-left] in page
+pixels), rows, cols, by, note. The person gives only where the grid is and how many squares it has; its black
+squares come from the pixels, by xword-ocr's own `grid_from_corners` (the pinned toolset), never typed. The pages
+step adds each drawn grid to its page like a found one, with `from` naming the row (`drawn by a person`), so every
+view says where it came from.
+
+Made for the Afro-American's hand-ruled grids of 1924-25 (broken rules, no lattice for either of the finder's
+passes); the owner chose to draw them rather than teach the finder (2026-12-13).
+"""
+from __future__ import annotations
+
+import csv
+import json
+import os
+import subprocess
+import tempfile
+from pathlib import Path
+
+from ..run import folder as F
+
+COLUMNS = ("issue", "scan", "leaf", "corners", "rows", "cols", "by", "note")
+
+# Run by the pinned xword-ocr's python: the cells of each drawn grid, from the pixels.
+_CELLS = r"""
+import json, sys
+import numpy as np
+from xword_ocr.grid import grid_from_corners
+jobs = json.load(open(sys.argv[1], encoding="utf-8"))
+out = {}
+for j in jobs:
+    g = grid_from_corners(j["image"], j["corners"], j["rows"], j["cols"])
+    q = np.asarray(g.quad, dtype=float)
+    out[j["key"]] = {"rows": int(g.rows), "cols": int(g.cols),
+                     "quad": [[round(float(x), 1), round(float(y), 1)] for x, y in q],
+                     "box": [round(float(q[:, 0].min())), round(float(q[:, 1].min())),
+                             round(float(q[:, 0].max())), round(float(q[:, 1].max()))],
+                     "cells": ["".join(r) for r in g.cells], "filled": bool(g.has_letters),
+                     "pitch": round(float(g.pitch), 1)}
+json.dump(out, open(sys.argv[2], "w", encoding="utf-8"))
+"""
+
+
+def rows_of(repo: Path) -> list[dict]:
+    """rules/grids.tsv's rows ([] with no file)."""
+    f = Path(repo) / "rules" / "grids.tsv"
+    if not f.exists():
+        return []
+    with open(f, encoding="utf-8") as fh:
+        out = []
+        for r in csv.DictReader(fh, delimiter="\t"):
+            out.append({**r, "leaf": int(r["leaf"]), "rows": int(r["rows"]), "cols": int(r["cols"]),
+                        "corners": json.loads(r["corners"])})
+        return out
+
+
+def key(r: dict) -> str:
+    return f"{r['scan']}/{r['leaf']}/{json.dumps(r['corners'])}/{r['rows']}x{r['cols']}"
+
+
+def image_of(folder: Path, scan: str, leaf: int) -> Path:
+    """A page folder's image for a scan (its pages.tsv: file, issue): leaf n is the scan's n-th row."""
+    with open(Path(folder) / "pages.tsv", encoding="utf-8") as fh:
+        files = [r["file"] for r in csv.DictReader(fh, delimiter="\t") if r["issue"] == scan]
+    if leaf >= len(files):
+        raise FileNotFoundError(f"{folder}/pages.tsv: no leaf {leaf} for {scan}")
+    return Path(folder) / files[leaf]
+
+
+def cells(repo: Path, run: Path, folder: Path | None, xword_ocr: Path) -> dict[str, dict]:
+    """{key: grid} for every drawn row, from run/pages/drawn.json where it stands (same row, same image), else made
+    by the pinned xword-ocr and kept there."""
+    rows = rows_of(repo)
+    if not rows:
+        return {}
+    if folder is None:
+        raise SystemExit("rules/grids.tsv: drawn grids need the page folder (rules scans.folder or --folder)")
+    store = Path(run) / "pages" / "drawn.json"
+    have = json.loads(store.read_text(encoding="utf-8")) if store.exists() else {}
+    jobs, out = [], {}
+    for r in rows:
+        img = image_of(folder, r["scan"], r["leaf"])
+        k, sha = key(r), F.sha(img)
+        if k in have and have[k].get("image") == sha:
+            out[k] = have[k]
+            continue
+        jobs.append({"key": k, "image": str(img), "corners": r["corners"], "rows": r["rows"], "cols": r["cols"], "sha": sha})
+    if jobs:
+        with tempfile.TemporaryDirectory() as td:
+            jf, of, sf = Path(td) / "jobs.json", Path(td) / "out.json", Path(td) / "cells.py"
+            jf.write_text(json.dumps(jobs), encoding="utf-8")
+            sf.write_text(_CELLS, encoding="utf-8")
+            subprocess.run(["uv", "run", "--project", str(xword_ocr), "python", str(sf), str(jf), str(of)], check=True,
+                           env={**os.environ, "PYTHONUTF8": "1"})
+            made = json.loads(of.read_text(encoding="utf-8"))
+        for j in jobs:
+            out[j["key"]] = {**made[j["key"]], "image": j["sha"]}
+        store.parent.mkdir(parents=True, exist_ok=True)
+        store.write_text(json.dumps({**have, **out}, indent=1), encoding="utf-8", newline="\n")
+    return out
+
+
+def for_page(rows: list[dict], made: dict[str, dict], scan: str, leaf: int) -> list[dict]:
+    """The drawn grids of one page, as page-scan grid records (`from` names the row)."""
+    out = []
+    for r in rows:
+        if r["scan"] != scan or r["leaf"] != leaf or key(r) not in made:
+            continue
+        g = made[key(r)]
+        out.append({**{k: g[k] for k in ("rows", "cols", "quad", "box", "cells", "filled", "pitch")}, "offset": None,
+                    "from": f"drawn by a person (rules/grids.tsv, {r.get('by', '')}: {r.get('note', '')})".strip()})
+    return out

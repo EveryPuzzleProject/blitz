@@ -150,6 +150,50 @@ def test_a_shipped_puzzle_ships_again_when_its_form_changes(tmp_path, monkeypatc
     assert ship.ship(d, tmp_path, batch="b")["status"] == "reshipped"   # the form changed: the xd it ships as is another
 
 
+def test_form_drift_on_a_published_puzzle_ships_again_only_with_reform(tmp_path, monkeypatch):
+    d = make(tmp_path, HEAD + GRID + CLUES, {"xd_form": "world", "headers_not_printed": [{"header": "Author", "why": "x", "source": "y"}]})
+    (tmp_path / "papers.tsv").write_text("id\tname\n", encoding="utf-8")
+    settle(d, tmp_path)
+    monkeypatch.setattr(ship, "assign_xdid", lambda repo, p: ("nyw1914-08-30", "test", None))
+    import blitz.edition as E
+    monkeypatch.setattr(E, "run", lambda *a, **k: {"made": 0, "remade": 0, "unchanged": 0, "held": 0})
+    assert ship.ship(d, tmp_path, batch="b")["status"] == "shipped"
+    monkeypatch.setattr(E, "read_manifest", lambda repo: {"nyw1914-08-30": {"xdid": "nyw1914-08-30", "status": "published"}})
+    real = W.field_form
+    reworded = lambda t, p, r: (real(t, p, r)[0].replace("Copyright: New York World", "Copyright: The New York World"), real(t, p, r)[1])
+    monkeypatch.setitem(ship.FORMS, "world", lambda: reworded)
+    before = (tmp_path / "xd" / "nyw1914-08-30.xd").read_text(encoding="utf-8")
+    out = ship.ship(d, tmp_path, batch="b")
+    assert out["status"] == "refused" and "form drift on a published puzzle" in out["why"] and "--reform" in out["why"]
+    assert (tmp_path / "xd" / "nyw1914-08-30.xd").read_text(encoding="utf-8") == before   # nothing written
+    out = ship.ship(d, tmp_path, batch="b", reform=True)
+    assert out["status"] == "reshipped" and "The New York World" in (tmp_path / "xd" / "nyw1914-08-30.xd").read_text(encoding="utf-8")
+    last = F.load(d, "puzzle.json")["log"][-1]
+    said = json.dumps(last)
+    assert "--reform" in said and "-Copyright: New York World" in said and "+Copyright: The New York World" in said
+    assert ship.ship(d, tmp_path, batch="b")["status"] == "unchanged"
+
+
+def test_a_withdrawal_writes_a_provenance_row_in_the_ship_rows_form(tmp_path, monkeypatch):
+    d = make(tmp_path, HEAD + GRID + CLUES, {"xd_form": "world", "headers_not_printed": [{"header": "Author", "why": "x", "source": "y"}]})
+    (tmp_path / "papers.tsv").write_text("id\tname\n", encoding="utf-8")
+    settle(d, tmp_path)
+    monkeypatch.setattr(ship, "assign_xdid", lambda repo, p: ("nyw1914-08-30", "test", None))
+    import blitz.edition as E
+    ran = []
+    monkeypatch.setattr(E, "run", lambda repo, pub, only=None, today="": ran.append(only) or {"made": 0, "remade": 0, "unchanged": 0, "held": 0})
+    assert ship.ship(d, tmp_path, batch="b")["status"] == "shipped"
+    out = ship.withdraw(d, tmp_path, "relinked and read again; waits on a person", by="a test")
+    assert out["status"] == "withdrawn" and not (tmp_path / "xd" / "nyw1914-08-30.xd").exists() and ran[-1] == {"nyw1914-08-30"}
+    rows = [json.loads(ln) for ln in (tmp_path / "provenance.jsonl").read_text(encoding="utf-8").splitlines()]
+    assert len(rows) == 2 and set(rows[1]) == set(rows[0]) | {"withdrawn"}
+    assert rows[1]["withdrawn"]["why"] == "relinked and read again; waits on a person" and rows[1]["withdrawn"]["by"] == "a test"
+    p = F.load(d, "puzzle.json")
+    assert p["withdrawn"]["at"] and p["log"][-1]["says"].startswith("withdrawn: xd/nyw1914-08-30.xd taken out: relinked")
+    assert ship.withdraw(d, tmp_path, "again")["status"] == "unchanged"
+    assert ship.ship(d, tmp_path, batch="b")["status"] == "reshipped" and "withdrawn" not in F.load(d, "puzzle.json")
+
+
 def tsv(path: Path, rows: list[dict]) -> None:
     cols = list(rows[0])
     path.write_text("\t".join(cols) + "\n" + "".join("\t".join(r.get(c, "") for c in cols) + "\n" for r in rows), encoding="utf-8")

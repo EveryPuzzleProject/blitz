@@ -533,8 +533,8 @@ What it does, in this order:
    as its edition's `Title`, written as the first header (`feature_title()`; the owner, 2026-12-02: the printed
    feature heading is the puzzle's name on the page when it has no other, and gxd's EDITORIAL.md says the same of a
    series heading). A heading read together with its byline (`Illustrated Crossword * by <Author>`, the Author being
-   the xd's own) is cut before the byline when it is plainly one (the Author has more than one word, or a star or
-   separator stands before "by"), and stars and separators left at its end are dropped. An Author spelled another
+   the xd's own) is cut before the byline, with whatever was read on after it (the Collegian's answers line), when it is plainly
+   one (the Author has more than one word, or a star or separator stands before "by"), and stars and separators left at its end are dropped. An Author spelled another
    way than in the heading leaves the heading whole. A field-form xd is not given a Title this way: its edition is
    its transcription. The `Feature`
    header stays, and the transcription stays without a Title. A puzzle with a Title of its own keeps it, whatever its

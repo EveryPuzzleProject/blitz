@@ -44,16 +44,25 @@ def clue_list(page: dict) -> bool:
     return any(b.get("heading") or b.get("clue_lines", 0) >= CLUE_LIST_LINES for b in page.get("blocks") or [])
 
 
-def task_pages(pg: dict) -> list[dict]:
+def task_pages(pg: dict, rules: dict | None = None) -> list[dict]:
     """The pages the model is given, and why each: grid pages (of the main scan; another scan's only for a grid
     the main scan lacks), pages a pointer names, the pages either side of a page with an empty grid or a
-    'continued' line, and past those, while each holds a clue list, up to CLUE_RUN leaves more."""
+    'continued' line, and past those, while each holds a clue list, up to CLUE_RUN leaves more. With the rules'
+    `map_clue_pages` (a publication whose grids the finder may miss), also every main-scan page that holds a clue
+    list and no grid the finder found, so the model can say `grid missed` (MAP.md): otherwise a page whose only
+    grid the finder missed is never shown, and the puzzle leaves no trace (the Afro-American's hand-ruled grids
+    of 1924-25: 0 found on 10 pages, and their map tasks had no page at all)."""
     pages = {p["id"]: p for p in pg["pages"]}
     why: dict[str, list[str]] = {}
 
     def add(pid, w):
         if pid in pages and w not in why.get(pid, []):
             why.setdefault(pid, []).append(w)
+
+    if (rules or {}).get("map_clue_pages"):
+        for p in pg["pages"]:
+            if p["s"] == 0 and not p["grids"] and clue_list(p):
+                add(p["id"], "a clue list and no grid found: the grid finder may have missed one (rules: map_clue_pages)")
 
     for p in pg["pages"]:
         own = [g for g in p["grids"] if not g.get("same_as")]
@@ -126,7 +135,7 @@ def task(rules: dict, issue: str, repo: Path, cache: Path, out: Path) -> dict:
     pg = F.load(Path(repo) / "issues" / issue, "pages.json")
     if pg is None:
         raise FileNotFoundError(f"issues/{issue}/pages.json: run `blitz harvest pages` first")
-    tp = task_pages(pg)
+    tp = task_pages(pg, rules)
     out = Path(out)
     # a task made again (new pages.json, rules or pages shown) never inherits the last one's answer: what that agent
     # wrote and its run record go to previous/<when>/, so a runner does not take its map.json for this task's
