@@ -21,6 +21,7 @@ shipped.tsv. A ship touches only that puzzle: no other puzzle's xd, edition, edi
 """
 from __future__ import annotations
 
+import difflib
 import json
 import re
 import subprocess
@@ -250,19 +251,32 @@ def _shipped_form(puzzle: Path, p: dict, repo: Path) -> tuple[str, list[dict]] |
     return xd_text((puzzle / "transcription.xd").read_text(encoding="utf-8"), headers), headers
 
 
-def _same_as_shipped(puzzle: Path, p: dict, repo: Path, was: dict) -> bool:
-    """Run once: nothing to ship again only when the xd the folder ships as now is the shipped file (a change to the
-    publication's form, such as an Incomplete header, ships again) and its corrections are the shipped ones (a key letter
-    read from sense, a reader's proposal: they reach the edition)."""
+def _same_form(puzzle: Path, p: dict, repo: Path, was: dict) -> bool:
+    """The xd the folder ships as now is the shipped file (a change to the publication's form, such as an Incomplete
+    header, makes it another)."""
     now = _shipped_form(puzzle, p, repo)
-    if now is None or now[0] != (repo / was["xd"]).read_text(encoding="utf-8").replace("\r\n", "\n"):
-        return False
+    return now is not None and now[0] == (repo / was["xd"]).read_text(encoding="utf-8").replace("\r\n", "\n")
+
+
+def _same_corrections(puzzle: Path, repo: Path, was: dict) -> bool:
+    """Its corrections are the shipped ones (a key letter read from sense, a reader's proposal: they reach the edition)."""
     row = {r["xdid"]: r for r in _provenance(repo)}.get(was.get("xdid")) or {}
     return (row.get("corrections") or []) == marks(puzzle)
 
 
-def ship(puzzle: Path, repo: Path, batch: str = "", pub: str = "", today: str = "", dry_run: bool = False) -> dict:
-    """Ship (or re-ship) one settled puzzle. Returns {status: shipped | reshipped | unchanged | refused, xdid, why, ...}."""
+def _same_as_shipped(puzzle: Path, p: dict, repo: Path, was: dict) -> bool:
+    """Run once: nothing to ship again only when the form and the corrections are the shipped ones."""
+    return _same_form(puzzle, p, repo, was) and _same_corrections(puzzle, repo, was)
+
+
+def ship(puzzle: Path, repo: Path, batch: str = "", pub: str = "", today: str = "", dry_run: bool = False,
+         reform: bool = False) -> dict:
+    """Ship (or re-ship) one settled puzzle. Returns {status: shipped | reshipped | unchanged | refused, xdid, why, ...}.
+
+    A re-ship that only the form code's output asks for (the transcription, the shipped file and the corrections are
+    the shipped ones; the publication's form now writes the xd otherwise, its wording included) is refused for a
+    puzzle whose shipped.tsv row is published, unless `reform`: a published puzzle never changes with no person seeing
+    the difference. With `reform` it ships again and the puzzle's log keeps the diff (review of blitz #170)."""
     from ..ship import fingerprint
     from .. import edition
     puzzle, repo = Path(puzzle), Path(repo)
@@ -278,6 +292,18 @@ def ship(puzzle: Path, repo: Path, batch: str = "", pub: str = "", today: str = 
     ok, why = ready(puzzle)
     if not ok:
         return {"status": "refused", "pid": p.get("id"), "xdid": was.get("xdid", ""), "why": why}
+    drift = None   # the form's change alone, as a diff of the shipped xd, when that is all that changed
+    if (was and was.get("transcription") == F.text_sha(t) and (repo / was.get("xd", "-")).exists()
+            and F.text_sha(repo / was["xd"]) == was.get("xd_sha256") and _same_corrections(puzzle, repo, was)):
+        now = _shipped_form(puzzle, p, repo)
+        old_text = (repo / was["xd"]).read_text(encoding="utf-8").replace("\r\n", "\n")
+        drift = "".join(difflib.unified_diff(old_text.splitlines(True), (now[0] if now else "").splitlines(True),
+                                             f"{was['xd']} (shipped)", f"{was['xd']} (the form now)"))
+        if edition.read_manifest(repo).get(was["xdid"], {}).get("status") == "published" and not reform:
+            return {"status": "refused", "pid": p["id"], "xdid": was["xdid"], "drift": drift,
+                    "why": "form drift on a published puzzle: only the form code's output changed (the transcription and "
+                           "corrections are the shipped ones); ship it again with --reform to change the published xd "
+                           "(the diff goes to the puzzle's log)"}
     t_sha = F.text_sha(t)
     prov = {r["xdid"]: r for r in _provenance(repo)}
     if was:
@@ -332,11 +358,43 @@ def ship(puzzle: Path, repo: Path, batch: str = "", pub: str = "", today: str = 
     p = F.load(puzzle, "puzzle.json")
     p["ships"] = (p.get("ships") or []) + ([was] if was else [])
     p["shipped"] = shipped
+    p.pop("withdrawn", None)   # shipped again after a withdrawal
     F.save(puzzle, "puzzle.json", p)
     F.log(puzzle, "ship", f"{status}: {xdid} ({how}), batch {batch}; edition {entry.get('status')}, manifest {man.get('status')}"
-          + (f" ({man.get('why')})" if man.get("why") else ""), state="shipped")
+          + (f" ({man.get('why')})" if man.get("why") else "")
+          + (f"; the form alone changed (--reform), the diff:\n{drift}" if drift else ""), state="shipped")
     res.update(edition=shipped["edition"], manifest=shipped["manifest"], summary={k: ed[k] for k in ("made", "remade", "unchanged", "held")})
     return res
+
+
+def withdraw(puzzle: Path, repo: Path, why: str, pub: str = "", by: str = "", today: str = "") -> dict:
+    """Take a shipped puzzle out: its xd/ file goes, provenance.jsonl gets a standing row for it in the ship rows' form
+    (the last ship row, with `withdrawn`: when, why, by whom), and the edition step marks its shipped.tsv row withdrawn.
+    The folder keeps its `shipped` record (the xdid it ships with again) and gets `withdrawn`. Returns {status, xdid, why}."""
+    from .. import edition
+    puzzle, repo = Path(puzzle), Path(repo)
+    p = F.load(puzzle, "puzzle.json") or {}
+    was = p.get("shipped") or {}
+    if not was:
+        return {"status": "refused", "pid": p.get("id"), "xdid": "", "why": "never shipped: nothing to withdraw"}
+    xdid = was["xdid"]
+    last = {r["xdid"]: r for r in _provenance(repo)}.get(xdid)
+    if not last:
+        return {"status": "refused", "pid": p["id"], "xdid": xdid, "why": f"provenance.jsonl has no row for {xdid}"}
+    if last.get("withdrawn") and not (repo / "xd" / f"{xdid}.xd").exists():
+        return {"status": "unchanged", "pid": p["id"], "xdid": xdid, "why": f"withdrawn {last['withdrawn']['at']}"}
+    at = F.now()
+    gone = {"at": at[:10], "made": at, "why": why, "by": by or "blitz puzzle withdraw",
+            "xd": was.get("xd", f"xd/{xdid}.xd"), "xd_sha256": was.get("xd_sha256", "")}
+    (repo / "xd" / f"{xdid}.xd").unlink(missing_ok=True)
+    with (repo / "provenance.jsonl").open("a", encoding="utf-8", newline="\n") as fh:
+        fh.write(json.dumps({**last, "withdrawn": gone}, ensure_ascii=False) + "\n")
+    edition.run(repo, pub or p.get("publication") or re.match(r"[a-z]+", p["id"])[0], only={xdid}, today=today)
+    p = F.load(puzzle, "puzzle.json")
+    p["withdrawn"] = gone
+    F.save(puzzle, "puzzle.json", p)
+    F.log(puzzle, "ship", f"withdrawn: xd/{xdid}.xd taken out: {why}")
+    return {"status": "withdrawn", "pid": p["id"], "xdid": xdid, "why": why}
 
 
 # ---- calls on a shipped puzzle ---------------------------------------------------------------------------------------
