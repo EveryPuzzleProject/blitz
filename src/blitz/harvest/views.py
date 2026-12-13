@@ -204,7 +204,7 @@ def outside_check(repo: Path, issue: str, z: dict, same: str, root: Path | None 
     import re
     xdid = same.partition(":")[2]
     root = Path(root) if root else gxd_root()
-    if not root.is_dir():
+    if not root.is_dir() or next(root.glob("*/*/*.xd"), None) is None:   # (an empty folder is no corpus either)
         return {"source": "gxd", "xdid": xdid, "ok": None,
                 "says": f"not checked: no gxd corpus at {root} on this machine (set $GXD to its checkout)"}
     found = sorted(root.glob(f"*/*/{xdid}.xd"))

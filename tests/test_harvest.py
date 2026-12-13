@@ -1185,6 +1185,8 @@ def test_a_reprint_of_a_puzzle_outside_the_publication_names_its_gxd_file(tmp_pa
     assert [z["pid"] for z in C.write(RULES, issue, tmp_path)["puzzles"]] == [pid]
     nowhere = V.outside_check(tmp_path, issue, {"grid": "s0-L057-g1"}, "gxd:nyw1913-12-21", tmp_path / "no-gxd")
     assert nowhere["ok"] is None and nowhere["says"].startswith("not checked")
+    (tmp_path / "empty-gxd").mkdir()   # an empty folder is no corpus: not checked, not "a typo"
+    assert V.outside_check(tmp_path, issue, {"grid": "s0-L057-g1"}, "gxd:nyw1913-12-21", tmp_path / "empty-gxd")["ok"] is None
     # decided on a machine with no corpus: recorded, not checked, and the puzzle stays counted with a doubt
     V.confirm_repeat(tmp_path, {**row, "same_as": "gxd:nyw1913-12-21", "gxd": str(tmp_path / "no-gxd")})
     z = C.write(RULES, issue, tmp_path)["puzzles"][0]
