@@ -367,10 +367,12 @@ def ship(puzzle: Path, repo: Path, batch: str = "", pub: str = "", today: str = 
     return res
 
 
-def withdraw(puzzle: Path, repo: Path, why: str, pub: str = "", by: str = "", today: str = "") -> dict:
+def withdraw(puzzle: Path, repo: Path, why: str, pub: str = "", by: str = "", today: str = "", published: bool = False) -> dict:
     """Take a shipped puzzle out: its xd/ file goes, provenance.jsonl gets a standing row for it in the ship rows' form
     (the last ship row, with `withdrawn`: when, why, by whom), and the edition step marks its shipped.tsv row withdrawn.
-    The folder keeps its `shipped` record (the xdid it ships with again) and gets `withdrawn`. Returns {status, xdid, why}."""
+    The folder keeps its `shipped` record (the xdid it ships with again) and gets `withdrawn`. A puzzle whose shipped.tsv
+    row is published is refused unless `published` (the CLI's --withdraw-published): taking a puzzle out of a published
+    edition is a person's decision, said in so many words. Returns {status, xdid, why}."""
     from .. import edition
     puzzle, repo = Path(puzzle), Path(repo)
     p = F.load(puzzle, "puzzle.json") or {}
@@ -383,6 +385,9 @@ def withdraw(puzzle: Path, repo: Path, why: str, pub: str = "", by: str = "", to
         return {"status": "refused", "pid": p["id"], "xdid": xdid, "why": f"provenance.jsonl has no row for {xdid}"}
     if last.get("withdrawn") and not (repo / "xd" / f"{xdid}.xd").exists():
         return {"status": "unchanged", "pid": p["id"], "xdid": xdid, "why": f"withdrawn {last['withdrawn']['at']}"}
+    if edition.read_manifest(repo).get(xdid, {}).get("status") == "published" and not published:
+        return {"status": "refused", "pid": p["id"], "xdid": xdid,
+                "why": "published: taking it out of a published edition needs --withdraw-published (and --person, who decided)"}
     at = F.now()
     gone = {"at": at[:10], "made": at, "why": why, "by": by or "blitz puzzle withdraw",
             "xd": was.get("xd", f"xd/{xdid}.xd"), "xd_sha256": was.get("xd_sha256", "")}
