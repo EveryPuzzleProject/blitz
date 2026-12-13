@@ -13,8 +13,9 @@ key_issue is `unsolved` sends the puzzle to the readers with no key (a person's 
 is added when found, as a decision).
 
 A diagramless printed with a blank grid (count: kind `diagramless` with a grid) has no black squares to fit: its key
-is an answer grid in the window headed with its printed title, or on the page it points to, at least the blank grid's
-size (the same size first). Its grid is then the key's: the pairing records `grid_from` ("grid from the answer key
+is an answer grid in the window headed with its printed title, at the blank grid's own size (a pointer alone does not
+say which key on the page is its). A titled key read at another size is never taken: it is named in the hold, for a
+person to check and pin (rules/pins.tsv). Its grid is then the key's: the pairing records `grid_from` ("grid from the answer key
 (diagramless)") on the puzzle, and the readers take the black squares from the key.
 """
 from __future__ import annotations
@@ -107,11 +108,6 @@ def same_title(a: str, b: str) -> bool:
     if na:
         return na == _norm(b)
     return bool((a or "").strip()) and (a or "").strip().lower() == (b or "").strip().lower()
-
-
-def holds_grid(g: dict, key: dict) -> bool:
-    """A key at least as big as a blank printed grid, both ways: the only test of a diagramless's key by its squares."""
-    return key["rows"] >= g["rows"] and key["cols"] >= g["cols"]
 
 
 def issue_order(rules: dict) -> list[str]:
@@ -430,15 +426,23 @@ def pair(rules: dict, repo: Path, issues: list[str], xword_ocr: Path, cache: Pat
                 ap = next(p for p in pagess[wi]["pages"] if p["id"] == a["page"])
                 ag = next(x for x in ap["grids"] if x["id"] == a["id"])
                 if w.get("diagramless"):
-                    # no black squares to compare: a key that holds the grid's size, kept below only with its title or
-                    # a pointer; `extra`: the squares it has beyond the grid's (0: the same size)
-                    if holds_grid(g, ag):
-                        cands.append({"issue": wi, "page": ap["id"], "scan": ap["scan"], "source": _src(pagess[wi], ap), "leaf": ap["leaf"],
-                                      "folio": ap["folio"], "box": ag["box"], "key": a["id"], "copy_of": a.get("same_as") or a["id"],
-                                      "by": "the printed title (a diagramless: its blank grid has no black squares to fit)",
-                                      "window_at": None, "mismatches": 0, "key_size": f"{ag['rows']}x{ag['cols']}",
-                                      "extra": ag["rows"] * ag["cols"] - g["rows"] * g["cols"],
-                                      "title": a.get("title", ""), "answers": a.get("answers") or {}})
+                    # no black squares to compare: only a key headed with the puzzle's title, at the blank grid's own
+                    # size, is its key (a pointer alone does not say which key on the page). A titled key read at
+                    # another size is never taken (Chance Encounters, 1988-03: a 19x19 grid, its key read 19x37 beside
+                    # its neighbour's): it is named in the hold, as a misread key is for any puzzle
+                    if not (same_title(z["title"], a.get("title", "")) or same_title(z["title"], (a.get("answers") or {}).get("title", ""))):
+                        continue
+                    if (ag["rows"], ag["cols"]) != (g["rows"], g["cols"]):
+                        sizes.append({"issue": wi, "scan": ap["scan"], "leaf": ap["leaf"], "box": ag["box"], "key": a["id"],
+                                      "title": a.get("title", ""), "title_match": True, "key_size": f"{ag['rows']}x{ag['cols']}",
+                                      "grid_size": f"{g['rows']}x{g['cols']}", "mismatches": None,
+                                      "off": abs(ag["rows"] - g["rows"]) + abs(ag["cols"] - g["cols"]), "from": ag.get("from", "")})
+                        continue
+                    cands.append({"issue": wi, "page": ap["id"], "scan": ap["scan"], "source": _src(pagess[wi], ap), "leaf": ap["leaf"],
+                                  "folio": ap["folio"], "box": ag["box"], "key": a["id"], "copy_of": a.get("same_as") or a["id"],
+                                  "by": "the printed title (a diagramless: its blank grid has no black squares to fit)",
+                                  "window_at": None, "mismatches": 0, "key_size": f"{ag['rows']}x{ag['cols']}",
+                                  "title": a.get("title", ""), "answers": a.get("answers") or {}})
                     continue
                 f = answer_fit(pb, blacks(ag["cells"]))
                 titled = bool(_norm(z["title"])) and _norm(z["title"]) in (_norm(a.get("title", "")),
@@ -478,7 +482,7 @@ def pair(rules: dict, repo: Path, issues: list[str], xword_ocr: Path, cache: Pat
         best_copy: dict = {}
         for c in cands:
             k = (c["issue"], c.get("copy_of") or c["key"])
-            if k not in best_copy or (c["mismatches"], c.get("extra", 0)) < (best_copy[k]["mismatches"], best_copy[k].get("extra", 0)):
+            if k not in best_copy or c["mismatches"] < best_copy[k]["mismatches"]:
                 best_copy[k] = c
         cands = list(best_copy.values())
         for c in cands:
@@ -490,10 +494,7 @@ def pair(rules: dict, repo: Path, issues: list[str], xword_ocr: Path, cache: Pat
                 (c["answers"].get("folio") is not None and c["answers"].get("folio") == w["page"]["folio"])
             c["title_match"] = same_title(z["title"], c["title"]) or same_title(z["title"], c["answers"].get("title", ""))
             c["rank"] = [c["era"], c["distance"], 0 if c["pointer"] else 1, 0 if c["title_match"] else 1, c["mismatches"]]
-            if w.get("diagramless"):
-                c["rank"][-1] = c["extra"]   # the same size first
-        if w.get("diagramless"):   # nothing but the title or a pointer says which key is a blank grid's
-            cands = [c for c in cands if c["title_match"] or c["pointer"]]
+        if w.get("diagramless"):   # its candidates are its titled keys at its size (above)
             rec["diagramless"] = True
         cands.sort(key=lambda c: c["rank"])
         rec["candidates"] = cands
@@ -512,8 +513,6 @@ def pair(rules: dict, repo: Path, issues: list[str], xword_ocr: Path, cache: Pat
                 rec["not_saved"] = gone
             continue
         top = [c for c in cands if c["rank"][:4] == cands[0]["rank"][:4]]
-        if w.get("diagramless"):
-            top = [c for c in top if c["rank"] == cands[0]["rank"]]
         # the same key in the issue's other scan (headed with the same title): one key, the main scan's copy
         main = {(c["issue"], _norm(c["title"])) for c in top if c["page"].startswith("s0-") and _norm(c["title"])}
         top = [c for c in top if c["page"].startswith("s0-") or (c["issue"], _norm(c["title"])) not in main]
@@ -742,8 +741,8 @@ def apply(repo: Path, pairing: dict) -> None:
             if state in ("located", "held"):
                 state = "held"
                 held.append("pages (solution): " + (r.get("pinned_none") or (
-                    "no answer key headed with its title (or on a page it points to) in the window: a diagramless's "
-                    "blank grid has no black squares to fit" if r.get("diagramless") else
+                    "no answer key headed with its title, at its size, in the window: a diagramless's "
+                    "blank grid has no black squares to fit, so only its title and size say which key is its" if r.get("diagramless") else
                     f"the issue its key would print in ({', '.join(r['not_saved'])}) is not saved, and no key in the "
                     "issues searched fits" if r.get("not_saved") else "no printed key in the window fits the puzzle's black squares")
                     + nearest_says(r.get("nearest"))))

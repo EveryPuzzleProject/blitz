@@ -145,9 +145,10 @@ puzzle's folio), `title_match`, `rank` = [era, issue distance, pointer, title, m
 `choose` (`level` candidates the readers choose between, recorded; a level key in the issue's other scan headed with the same title as one in the main scan is the same key, and the main scan's copy is kept), `none`, `pinned`; `conflict` when one key fit
 two puzzles equally. Candidates within `max(8, squares/8)` disagreeing squares (a pattern fit within half that, its
 white squares lettered); the puzzle's own empty grid is never one. A diagramless with a blank grid (`diagramless`
-true) has no squares to fit: its candidates are answer grids at least its size headed with its title or on a page
-it points to (`by` "the printed title", `key_size`, `extra` squares beyond the grid's; `rank` ends with `extra`, so the
-same size first), and a paired one carries `grid_from` "grid from the answer key (diagramless)".
+true) has no squares to fit: its candidates are answer grids headed with its title at its own size (`by` "the printed
+title", `key_size`; a pointer alone is not enough), and a paired one carries `grid_from` "grid from the answer key
+(diagramless)". A titled key read at another size is never a candidate: with none at its size the puzzle is held, and
+`nearest` names that key (`key_size`, `grid_size`).
 
 ## marks.jsonl (the count)
 

@@ -1171,8 +1171,9 @@ def _diagramless_issue(tmp_path: Path, title: str, keys: list[tuple[str, str, in
 def test_a_diagramless_with_a_blank_grid_takes_its_grid_from_its_key(tmp_path: Path, monkeypatch):
     """GAMES 1988's six 19x19 diagramlesses: a blank printed grid the map called a crossword, so numbers-fit failed and
     count left them counted, never located. Count flags the blank grid; a `kind confirmed` decision makes it a
-    diagramless, located (numbers-fit is not its check); pair takes the key headed with its title, the same size first
-    (Chance Encounters' key was read 19x37, joined to its neighbour's), and records that the grid is the key's."""
+    diagramless, located (numbers-fit is not its check); pair takes the key headed with its title at its own size
+    (never a titled key of another size: Chance Encounters' key was read 19x37, joined to its neighbour's), and records
+    that the grid is the key's."""
     from blitz.harvest import count as C
     rules = _diagramless_issue(tmp_path, "Chance Encounters", [("s0-L050-g1", "Chance Encounters", 5, 11),
                                                                 ("s0-L050-g2", "Food Stop!", 5, 5),
@@ -1194,7 +1195,7 @@ def test_a_diagramless_with_a_blank_grid_takes_its_grid_from_its_key(tmp_path: P
     PR.pair(rules, tmp_path, ["1980-03-01"], Path("."), Path("."))
     pr = json.loads((tmp_path / "issues" / "1980-03-01" / "pairing.json").read_text(encoding="utf-8"))["puzzles"][0]
     assert pr["decision"] == "paired" and pr["paired"]["key"] == "s0-L050-g3" and pr["paired"]["grid_from"] == PR.GRID_FROM_KEY
-    assert [c["key"] for c in pr["candidates"]] == ["s0-L050-g3", "s0-L050-g1"]   # Food Stop! is no candidate
+    assert [c["key"] for c in pr["candidates"]] == ["s0-L050-g3"]   # not Food Stop!, nor the titled 5x11
     p = json.loads((tmp_path / "puzzles" / pid / "puzzle.json").read_text(encoding="utf-8"))
     gf = p["located_by"]["grid_from"]
     assert gf["from"] == PR.GRID_FROM_KEY and gf["key"] == "s0-L050-g3" and gf["key_size"] == "5x5" and p["state"] == "located"
@@ -1213,10 +1214,15 @@ def test_a_diagramless_with_a_blank_grid_takes_its_grid_from_its_key(tmp_path: P
 
 
 def test_a_diagramless_with_no_key_of_its_title_is_held_saying_so(tmp_path: Path, monkeypatch):
-    """A blank grid fits any key of its size: without the key's title (or a pointer) nothing says which is its key, so
-    it is held, and the reason says why. A title of punctuation only ("!!!", GAMES 1988-07) still matches as printed."""
+    """A blank grid fits any key of its size: without the key's title nothing says which is its key, so it is held,
+    and the reason says why; a pointer to the answer page does not say which key on it is the puzzle's. A title of
+    punctuation only ("!!!", GAMES 1988-07) still matches as printed."""
     from blitz.harvest import count as C
     rules = _diagramless_issue(tmp_path, "!!!", [("s0-L050-g1", "Food Stop!", 5, 5), ("s0-L050-g2", "???", 5, 5)])
+    mp = tmp_path / "issues" / "1980-03-01" / "map.json"
+    m = json.loads(mp.read_text(encoding="utf-8"))
+    m["grids"][0]["solution"] = {"page": "s0-L050"}   # it points to the answer page: still not enough
+    mp.write_text(json.dumps(m), encoding="utf-8")
     monkeypatch.setattr(PR, "run_fits", lambda jobs, *a: {})
     C.write(rules, "1980-03-01", tmp_path)
     V.confirm_kind(tmp_path, {"issue": "1980-03-01", "grid": "s0-L010-g1", "kind": "diagramless", "by": "a"})
@@ -1224,8 +1230,32 @@ def test_a_diagramless_with_no_key_of_its_title_is_held_saying_so(tmp_path: Path
     PR.pair(rules, tmp_path, ["1980-03-01"], Path("."), Path("."))
     p = json.loads((tmp_path / "puzzles" / pid / "puzzle.json").read_text(encoding="utf-8"))
     assert p["state"] == "held" and "no answer key headed with its title" in p["located_by"]["held"][0]
+    r = json.loads((tmp_path / "issues" / "1980-03-01" / "pairing.json").read_text(encoding="utf-8"))["puzzles"][0]
+    assert r["decision"] == "none" and not r["candidates"] and "nearest" not in r
     assert PR.same_title("!!!", "!!!") and not PR.same_title("!!!", "???") and not PR.same_title("", "")
     assert M.rules_number() >= 4   # map rules v4: a diagramless is a grid kind
+
+
+def test_a_diagramless_whose_titled_key_is_read_at_another_size_is_held_naming_it(tmp_path: Path, monkeypatch):
+    """GAMES 1988-03's Chance Encounters: the blank grid 19x19, the only key headed with its title read 19x37 (the key
+    finder joined it to its neighbour's). Readers would take every black square from that key, so it is never taken:
+    the puzzle is held, and the hold names the key with both sizes, for a person to check and pin."""
+    from blitz.harvest import count as C
+    rules = _diagramless_issue(tmp_path, "Chance Encounters", [("s0-L050-g1", "Chance Encounters", 5, 11),
+                                                                ("s0-L050-g2", "Food Stop!", 5, 5)])
+    monkeypatch.setattr(PR, "run_fits", lambda jobs, *a: {})
+    C.write(rules, "1980-03-01", tmp_path)
+    V.confirm_kind(tmp_path, {"issue": "1980-03-01", "grid": "s0-L010-g1", "kind": "diagramless", "by": "a"})
+    pid = C.write(rules, "1980-03-01", tmp_path)["puzzles"][0]["pid"]
+    PR.pair(rules, tmp_path, ["1980-03-01"], Path("."), Path("."))
+    r = json.loads((tmp_path / "issues" / "1980-03-01" / "pairing.json").read_text(encoding="utf-8"))["puzzles"][0]
+    assert r["decision"] == "none" and not r["candidates"] and r["diagramless"]
+    assert (r["nearest"]["key"], r["nearest"]["key_size"], r["nearest"]["grid_size"]) == ("s0-L050-g1", "5x11", "5x5")
+    p = json.loads((tmp_path / "puzzles" / pid / "puzzle.json").read_text(encoding="utf-8"))
+    h = p["located_by"]["held"][0]
+    assert p["state"] == "held" and "grid_from" not in p["located_by"]
+    assert "headed “Chance Encounters”" in h and "read 5x11 against the puzzle's 5x5" in h and "pin it" in h
+    assert "disagree" not in h   # a blank grid: no squares to compare
 
 
 def test_a_key_with_the_puzzles_title_read_at_another_size_is_named_not_paired(tmp_path: Path, monkeypatch):
