@@ -24,6 +24,7 @@ import tempfile
 from pathlib import Path
 
 from ..run import folder as F
+from . import pages as P
 from . import rules as R
 
 FORMAT = "issue-pairing/1"
@@ -280,10 +281,12 @@ def pair(rules: dict, repo: Path, issues: list[str], xword_ocr: Path, cache: Pat
     pins_rec = (F.text_sha(pins_file) if pins_file.exists() else "none") if use_pins else "not used (--no-pins)"
     rules_file = Path(rules["_repo"]) / "rules" / "harvest.json"
     wins = {i: sorted(set(window(rules, i, order)) | {i}) for i in issues}
-    inputs = {i: {**{f"{w}/count.json": F.text_sha(repo / "issues" / w / "count.json") for w in wins[i]},
-                  **{f"{w}/pages.json": F.text_sha(repo / "issues" / w / "pages.json") for w in wins[i]},
-                  "rules/harvest.json": F.text_sha(rules_file), "rules/pins.tsv": pins_rec} for i in issues}
     olds = {i: F.load(repo / "issues" / i, "pairing.json") for i in issues}
+    was = {i: (olds[i] or {}).get("inputs") or {} for i in issues}
+    inputs = {i: {**{f"{w}/count.json": F.text_sha(repo / "issues" / w / "count.json") for w in wins[i]},
+                  **{f"{w}/pages.json": P.pages_hash(was[i].get(f"{w}/pages.json"), repo / "issues" / w / "pages.json")
+                     for w in wins[i]},
+                  "rules/harvest.json": F.text_sha(rules_file), "rules/pins.tsv": pins_rec} for i in issues}
     todo = {i for i in issues if olds[i] is None or olds[i].get("version") != VERSION or olds[i].get("inputs") != inputs[i]}
     while True:  # an issue sharing window issues with one paired again is paired again too (one key, two puzzles)
         near = {i for i in issues if i not in todo and any(set(wins[i]) & set(wins[t]) for t in todo)}
@@ -462,6 +465,7 @@ def pair(rules: dict, repo: Path, issues: list[str], xword_ocr: Path, cache: Pat
             r["conflict"] = f"the key {key} fits {len(recs)} puzzles equally: " + ", ".join(x["pid"] for x in recs)
             r.pop("paired", None)
     for i in issues:
+        carry(out[i], counts[i], olds[i])
         out[i]["counts"] = {d: sum(1 for r in out[i]["puzzles"] if r.get("decision") == d)
                             for d in ("paired", "pinned", "unsolved", "choose", "none")}
         out[i]["inputs"] = inputs[i]
@@ -482,6 +486,23 @@ def pair(rules: dict, repo: Path, issues: list[str], xword_ocr: Path, cache: Pat
     return {**kept, **out}
 
 
+def carry(new: dict, count: dict, old: dict | None) -> None:
+    """A folder already worked on (count's `kept`: read, settled, shipped) is not paired again, but its standing
+    pairing record stays: carried forward from the old pairing.json, so a re-count can never empty the record of a
+    shipped or waiting puzzle's key (Afro-American 1925-01-24 and 02-07, after a from-only change to pages.json).
+    The puzzles keep count's order."""
+    have = {r["pid"] for r in new["puzzles"]}
+    was = {r["pid"]: r for r in (old or {}).get("puzzles", [])}
+    for z in count["puzzles"]:
+        if z["pid"] not in have and z.get("kept", "").startswith("a folder already") and z["pid"] in was:
+            r = dict(was[z["pid"]])
+            r.setdefault("carried", f"a folder already worked on: its pairing of {(old or {}).get('made', '?')} stands "
+                                    "(not paired again)")
+            new["puzzles"].append(r)
+    order = {z["pid"]: n for n, z in enumerate(count["puzzles"])}
+    new["puzzles"].sort(key=lambda r: order.get(r["pid"], len(order)))
+
+
 def _src(pg: dict, p: dict) -> str:
     return next((s.get("source") or "ia" for s in pg["scans"] if s["n"] == p["s"]), "ia")
 
@@ -496,8 +517,11 @@ def _overlap(a, b) -> float:
 
 def apply(repo: Path, pairing: dict) -> None:
     """The pairing into each puzzle's folder: its solution page, or `held: pages (solution)`, or the candidates
-    for the readers. A folder past `located` is not touched."""
+    for the readers. A folder past `located` is not touched, nor one whose record was carried forward (`carried`: a
+    folder already worked on, its pairing standing as it was; a held one keeps its pages and its holds)."""
     for r in pairing["puzzles"]:
+        if r.get("carried"):
+            continue
         d = Path(repo) / "puzzles" / r["pid"]
         p = F.load(d, "puzzle.json")
         if p is None or p.get("state") not in ("located", "counted", "held"):
