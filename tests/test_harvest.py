@@ -616,3 +616,40 @@ def test_drawn_grids_are_added_to_their_page_and_named(tmp_path):
     got = D.for_page(rows, made, "afro-american-1925-01-10", 0)
     assert len(got) == 1 and got[0]["from"].startswith("drawn by a person (rules/grids.tsv, owner")
     assert D.for_page(rows, made, "afro-american-1925-01-10", 1) == []
+
+
+def test_a_drawn_grid_replaces_the_finder_grids_it_covers():
+    # the Richmond Planet, 1924-11-29: the finder found the puzzle a row short (11x13); the drawn grid is 12x13.
+    # The key beside it, which no drawn grid covers, stays.
+    from blitz.harvest import pages as P
+    short = {"k": 0, "box": [1575, 3545, 2352, 4095], "rows": 11, "cols": 13, "from": "answer-layout"}
+    key = {"k": 1, "box": [400, 3500, 1200, 4100], "rows": 12, "cols": 13, "from": "answer-layout"}
+    drawn = [{"box": [1575, 3500, 2352, 4095], "rows": 12, "cols": 13, "from": "drawn by a person"}]
+    kept, covered = P.covered_by_drawn([short, key], drawn)
+    assert kept == [key]
+    assert covered == [{"k": 0, "box": short["box"], "rows": 11, "cols": 13, "from": "answer-layout", "drawn": 0, "share": 1.0}]
+    # a finder grid only touching a drawn one stays
+    edge = {"k": 2, "box": [2300, 3500, 2700, 4095], "rows": 5, "cols": 5, "from": "answer-layout"}
+    assert P.covered_by_drawn([edge], drawn) == ([edge], [])
+
+
+def test_clue_number_column_is_a_rule():
+    # the Richmond Planet, 1924-11-22: numbers set in a column apart, read by the OCR as lines of their own
+    lines = [["HORIZONTAL", 2024, 4336, 2201, 4370, 0.9],
+             ["A degree (abbre)", 1956, 4383, 2173, 4422, 0.9],
+             ["Southern State (abbre)", 1950, 4412, 2233, 4447, 0.9], ["2", 1919, 4420, 1935, 4442, 0.9],
+             ["Insect", 1955, 4442, 2031, 4470, 0.9], ["6", 1916, 4443, 1938, 4468, 0.9],
+             ["Not make-believe", 1948, 4460, 2153, 4494, 0.9], ["9", 1915, 4467, 1937, 4492, 0.9],
+             ["Endeavors", 1948, 4488, 2076, 4518, 0.9], ["11", 1898, 4490, 1935, 4517, 0.9],
+             ["Exclamation of pain", 1947, 4508, 2192, 4542, 0.9], ["14", 1897, 4514, 1937, 4543, 0.9],
+             ["Famous criminal", 1951, 4532, 2160, 4565, 0.9], ["16", 1895, 4536, 1935, 4563, 0.9],
+             ["174", 600, 4536, 640, 4563, 0.9]]
+    plain = P.blocks(lines)
+    assert sum(b["clue_lines"] for b in plain) == 0 and not any(b["heading"] for b in plain)   # unchanged without the rules
+    j = P.join_number_column(lines)
+    assert len(j) == len(lines) - 6
+    assert ["2 Southern State (abbre)", 1919, 4412, 2233, 4447, 0.9] in j
+    assert any(l[0] == "174" for l in j)                         # a number with no text beside it stays
+    bl = P.blocks(j, headings=["horizontal", "vertical"])
+    assert sum(b["clue_lines"] for b in bl) == 6 and any(b["heading"] == "HORIZ" for b in bl)
+    assert sorted(n for b in bl for n in b["numbers"]) == [2, 6, 9, 11, 14, 16]
