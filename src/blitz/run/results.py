@@ -149,6 +149,9 @@ REPEAT = "repeat unchecked"
 # What a person is asked to decide for each kind of wait, and where the button is: the ship queue says it in words, so
 # no one has to work out from the reason what to do. Matched on the start of the reason decide or count recorded.
 ASKS = [
+    ("publication rule proposed", "a publication rule the run proposes, not yet decided, would answer this (rules/run.json "
+                                  "standing_headings): every puzzle it covers waits on the same question. The owner says yes "
+                                  "or no once; the rule then records who decided and when, and decide runs again."),
     ("no box on the page", "the trace found no box for this clue, so nobody has checked it against the scan. Open it: "
                            "the call shows the page. If the clue reads as printed, press “Both readings” (or the reading "
                            "that matches); if not, press Typed… and say what the page says."),

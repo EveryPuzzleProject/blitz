@@ -839,3 +839,12 @@ def test_a_pairing_with_a_drawn_key_that_disagrees_is_held_for_a_person(tmp_path
     # exact: no hold
     PR.apply(tmp_path, {"issue": "1925-04-04", "puzzles": [{"pid": "courier1925-04-04", "decision": "paired", "paired": {**paired, "mismatches": 0}}]})
     assert json.loads((d / "puzzle.json").read_text(encoding="utf-8"))["state"] == "located"
+
+
+def test_a_key_window_names_the_issues_not_saved():
+    from blitz.harvest import pair as PR
+    order = ["1924-10-18", "1924-10-25", "1924-11-01", "1924-11-15", "1924-11-22"]
+    rules = {"keys": [{"from": "1924-10-18", "where": ["next issue"], "window": 1}]}
+    assert PR.not_saved(rules, "1924-11-01", order) == ["1924-11-08"]
+    assert PR.not_saved(rules, "1924-10-18", order) == []
+    assert PR.not_saved(rules, "x", ["x", "y"]) == []

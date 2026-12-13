@@ -139,6 +139,26 @@ def _issue_after(issue: str, n: int, order: list[str]) -> str | None:
     return want if want in order else None
 
 
+def not_saved(rules: dict, issue: str, order: list[str]) -> list[str]:
+    """The issues the key window should reach that are not in the issue list (not saved): the dates 1..window issues on
+    at the run's usual gap, where the issues are dates. The Richmond Planet's 1924-11-01: its key printed on 11-08, a
+    page not saved, so the window's "next issue" is 11-15 and nothing there fits; the hold says the page is missing,
+    not that the blacks read badly."""
+    from collections import Counter
+    from datetime import date, timedelta
+    try:
+        ds = [date.fromisoformat(i) for i in order]
+        day = date.fromisoformat(issue)
+    except ValueError:
+        return []
+    gaps = Counter((b - a).days for a, b in zip(ds, ds[1:]) if b > a)
+    if not gaps:
+        return []
+    gap = gaps.most_common(1)[0][0]
+    n = int(R.key_rule(rules, issue).get("window", 1))
+    return [d for d in ((day + timedelta(days=k * gap)).isoformat() for k in range(1, n + 1)) if d not in order]
+
+
 def word_list(rule: dict, issue: str, order: list[str], pagess: dict) -> dict | None:
     """An era whose answers ran as a list of words, not a solved grid (rules.json `keys`: `"form": "word list"`,
     `"at"`: how many issues later; the Afro-American's own puzzles of 1924-25, answered two weeks later in a puzzle
@@ -413,6 +433,8 @@ def pair(rules: dict, repo: Path, issues: list[str], xword_ocr: Path, cache: Pat
             rec["decision"] = "none"
             if misses:
                 rec["nearest"] = min(misses, key=lambda m: m["mismatches"])
+            if gone := not_saved(rules, i, order):
+                rec["not_saved"] = gone
             continue
         top = [c for c in cands if c["rank"][:4] == cands[0]["rank"][:4]]
         # the same key in the issue's other scan (headed with the same title): one key, the main scan's copy
@@ -525,8 +547,10 @@ def apply(repo: Path, pairing: dict) -> None:
             # the Journal and Guide's 1925-01-31, held with an empty reason on the results page)
             if state in ("located", "held"):
                 state = "held"
-                held.append("pages (solution): " + (r.get("pinned_none") or "no printed key in the window fits the puzzle's black squares"
-                                                    + nearest_says(r.get("nearest"))))
+                held.append("pages (solution): " + (r.get("pinned_none") or (
+                    f"the issue its key would print in ({', '.join(r['not_saved'])}) is not saved, and no key in the "
+                    "issues searched fits" if r.get("not_saved") else "no printed key in the window fits the puzzle's black squares")
+                    + nearest_says(r.get("nearest"))))
             says = "solution: none found in the window"
         lb["held"] = held
         if not held:

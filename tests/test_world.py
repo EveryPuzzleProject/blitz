@@ -332,3 +332,41 @@ def test_a_title_numbers_rule_with_no_number_to_give_is_passed_over():
     for bad in ("CROSS WORD PUZZLE.*", "(unclosed", ""):
         h = {"Title": "CROSS WORD PUZZLE--NO. 1"}
         assert title_number(h, {"title_numbers": [{"pattern": bad}]}) is None and h == {"Title": "CROSS WORD PUZZLE--NO. 1"}
+
+
+def _two(d: Path, xd1: str, xd2: str):
+    for n, xd in ((1, xd1), (2, xd2)):
+        (d / "readings" / f"{n}.xd").write_text(xd, encoding="utf-8")
+        r = F.load(d, f"readings/{n}.json")
+        r["xd"] = F.text_sha(d / "readings" / f"{n}.xd")
+        F.save(d, f"readings/{n}.json", r)
+
+
+def test_a_standing_heading_is_a_feature_once_the_rule_is_decided(tmp_path):
+    # the Richmond Planet, 1924-25: one reader wrote the weekly heading as Title, the other as Feature
+    heading = {"name": "Try Your Luck With This Deep One", "as": "Feature", "why": "the same every week", "source": "t"}
+    base = {"headers_not_printed": [{"header": "Title", "why": "no titles", "source": "t", "from": "1914-08-01"},
+                                    {"header": "Author", "why": "x", "source": "t"}]}
+    d = make(tmp_path / "a", "x", {**base, "standing_headings": [heading]})
+    _two(d, "Title: TRY YOUR LUCK WITH THIS DEEP ONE\n\n\n" + GRID + CLUES, "Feature: Try Your Luck With This Deep One\n\n\n" + GRID + CLUES)
+    out = settle(d, tmp_path / "a")
+    assert out["decision"] == "wait" and [w["kind"] for w in out["waits_on"]] == ["rule"]   # one question, not two differences
+    assert "waits for the owner's yes" in out["waits"][0] and out["rule_proposed"]["name"] == heading["name"]
+    # decided: a Feature, no Title, and it ships
+    d = make(tmp_path / "b", "x", {**base, "standing_headings": [{**heading, "decided": {"by": "the owner", "at": "2026-12-13"}}]})
+    _two(d, "Title: TRY YOUR LUCK WITH THIS DEEP ONE\n\n\n" + GRID + CLUES, "Feature: Try Your Luck With This Deep One\n\n\n" + GRID + CLUES)
+    out = settle(d, tmp_path / "b")
+    head = (d / "transcription.xd").read_text(encoding="utf-8").split("\n\n\n")[0]
+    assert out["decision"] == "ship" and "Title:" not in head and head.startswith("Feature: ")
+    assert any(r["rule"] == "standing_headings" for r in out["rule_applied"])
+    # a puzzle with a title of its own is not touched
+    d = make(tmp_path / "c", "x", {**base, "standing_headings": [{**heading, "decided": {"by": "o", "at": "x"}}]})
+    _two(d, "Title: OUR SECOND PUZZLE\n\n\n" + GRID + CLUES, "Title: OUR SECOND PUZZLE\n\n\n" + GRID + CLUES)
+    assert "rule_proposed" not in settle(d, tmp_path / "c") and "Title: OUR SECOND PUZZLE" in (d / "transcription.xd").read_text(encoding="utf-8")
+
+
+def test_a_run_rule_holds_only_between_its_dates(tmp_path):
+    rule = {"headers_not_printed": [{"header": "Author", "why": "x", "source": "y", "from": "1914-09-01"}]}
+    d = make(tmp_path, HEAD + GRID + CLUES, rule)   # the puzzle is 1914-08-30, before the rule's from
+    assert settle(d, tmp_path)["waits"] == ["check headers-present: no Author"]
+    assert decide.in_force({"until": "1914-08-30"}, "1914-08-30") and not decide.in_force({"until": "1914-08-29"}, "1914-08-30")
