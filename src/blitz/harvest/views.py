@@ -300,6 +300,45 @@ def confirm_link(repo: Path, row: dict) -> dict:
     return {"added": 1}
 
 
+def confirmed_kinds(repo: Path, issue: str) -> dict[str, dict]:
+    """{grid: the latest decision on it} for grids whose kind a person (or an agent, named) said the map got wrong."""
+    out = {}
+    for d in decisions(repo, issue):
+        if d.get("what") == "kind confirmed":
+            out[d["grid"]] = d
+    return out
+
+
+def confirm_kind(repo: Path, row: dict) -> dict:
+    """Record that a grid count counted is another kind of puzzle than the map said: a diagramless printed with a
+    blank grid that a map made under map rules before v4 called `crossword` (GAMES 1988's six 19x19 diagramlesses,
+    whose map notes say "Diagramless"). Count takes the kind from the decision (count.build), and the decision and its
+    source show as the puzzle's `kind_from`. Reversible: a later decision on the same grid (agree false) is appended,
+    the latest stands. Only a puzzle kind (count.PUZZLE_KINDS), and only a grid count.json counted or one decided
+    before."""
+    from .count import PUZZLE_KINDS
+    if not (row.get("by") or "").strip():
+        raise ValueError("a decision needs a name (by)")
+    issue, grid, kind = row.get("issue", ""), row.get("grid", ""), row.get("kind", "")
+    if kind not in PUZZLE_KINDS:
+        raise ValueError(f"kind {kind!r}: one of {', '.join(PUZZLE_KINDS)}")
+    ct = F.load(Path(repo) / "issues" / issue, "count.json")
+    zs = {z.get("grid"): z for z in (ct or {}).get("puzzles", [])}
+    before = confirmed_kinds(repo, issue).get(grid)
+    if grid not in zs and not before:
+        raise ValueError("decide only a grid count.json counted, or one decided before")
+    rec = {"at": _now(), "issue": issue, "what": "kind confirmed", "grid": grid, "kind": kind,
+           "map_kind": zs[grid]["map_kind"] if grid in zs and zs[grid].get("map_kind") else (zs[grid]["kind"] if grid in zs else before.get("map_kind", "")),
+           "pid": zs[grid]["pid"] if grid in zs else before["pid"],
+           **({"undoes": before["at"]} if before and not row.get("agree", True) and before.get("agree", True) else {}),
+           "agree": bool(row.get("agree", True)), "by": row["by"].strip(),
+           "source": (row.get("source") or "").strip() or "the results page (blitz puzzle serve --harvest)",
+           "count_json": F.text_sha(Path(repo) / "issues" / issue / "count.json"),
+           **({"note": row["note"]} if row.get("note") else {})}
+    _append(Path(repo) / "issues" / issue / DECISIONS, rec)
+    return {"added": 1}
+
+
 def confirmed_parts(repo: Path, issue: str) -> dict[str, dict]:
     """{grid: the latest decision on it} for grids a person said are part of another grid of the same printed puzzle
     (the grid finder split one grid in two), or not (agree false)."""

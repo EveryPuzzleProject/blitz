@@ -11,6 +11,12 @@ the rest is paired; several level ones are listed for the readers to choose (and
 holds the puzzle on `pages (solution)`. A pairing a person pinned (rules/pins.tsv) is kept as it is; a pin whose
 key_issue is `unsolved` sends the puzzle to the readers with no key (a person's call: read it unsolved now, the key
 is added when found, as a decision).
+
+A diagramless printed with a blank grid (count: kind `diagramless` with a grid) has no black squares to fit: its key
+is an answer grid in the window headed with its printed title, at the blank grid's own size (a pointer alone does not
+say which key on the page is its). A titled key read at another size is never taken: it is named in the hold, for a
+person to check and pin (rules/pins.tsv). Its grid is then the key's: the pairing records `grid_from` ("grid from the answer key
+(diagramless)") on the puzzle, and the readers take the black squares from the key.
 """
 from __future__ import annotations
 
@@ -29,6 +35,9 @@ from . import rules as R
 
 FORMAT = "issue-pairing/1"
 VERSION = "pair/2"  # 2: a grid with no black square: no page-patch fit, only an answer grid of its own size (a blank pattern fits any empty patch); unsolved pins
+# (a diagramless with a blank printed grid, paired by its key's title, is not a new version: only a count that says
+# diagramless, which is a changed input, reaches it, so no issue is paired again for it)
+GRID_FROM_KEY = "grid from the answer key (diagramless)"
 DEFAULT_PITCH = (10, 60)
 
 
@@ -91,6 +100,14 @@ def fit_grid(puz: list[list[bool]], key: list[list[bool]]) -> tuple[int, int, in
 
 def _norm(s: str) -> str:
     return re.sub(r"[^a-z0-9]+", " ", (s or "").lower()).strip()
+
+
+def same_title(a: str, b: str) -> bool:
+    """Two printed titles the same, as _norm makes them; a title of punctuation only (GAMES 1988's "!!!") as printed."""
+    na = _norm(a)
+    if na:
+        return na == _norm(b)
+    return bool((a or "").strip()) and (a or "").strip().lower() == (b or "").strip().lower()
 
 
 def issue_order(rules: dict) -> list[str]:
@@ -192,13 +209,23 @@ def word_list(rule: dict, issue: str, order: list[str], pagess: dict) -> dict | 
 
 
 def nearest_says(m: dict | None) -> str:
-    """Where the closest key of the right size was, for a puzzle held with none that fits: the person's next look
-    (the Journal and Guide's 1925-01-31: its key is printed on 02-07, drawn, but its mottled blacks read white)."""
+    """Where the closest key was, for a puzzle held with none that fits: the person's next look. A key of the right size
+    whose squares are too far off (the Journal and Guide's 1925-01-31: its key is printed on 02-07, drawn, but its
+    mottled blacks read white), or a key headed with the puzzle's title read at another size (GAMES 1988-03's Quizword:
+    the puzzle 8x15, its key 8x14, the key finder having lost its last column). The size is never loosened: the hold
+    names the key, and a person pins it (rules/pins.tsv) or the misread stage is fixed."""
     if not m:
         return ""
     src = f", {m['from']}" if m.get("from") else ""
-    return (f" (nearest: {m['issue']} {m['scan']} leaf {m['leaf']} box {m['box']}{src}: {m['mismatches']} squares"
-            f" disagree, at most {m['limit']} for a fit)")
+    where = f"{m['issue']} {m['scan']} leaf {m['leaf']} box {m['box']}{src}"
+    if m.get("key_size"):   # another size: no fit is taken, only said
+        title = f"headed “{m['title']}”, " if m.get("title_match") else ""
+        inside = (f"; its squares on the puzzle's, where it lies inside it: {m['mismatches']} disagree"
+                  if m.get("mismatches") is not None else "")
+        return (f" (nearest: a key {title}{where}, read {m['key_size']} against the puzzle's {m['grid_size']}{inside}: "
+                "a size misread, the key's or the grid's; not paired, since a key of another size is never taken: pin it "
+                "(rules/pins.tsv) once a person has checked it)")
+    return (f" (nearest: {where}: {m['mismatches']} squares disagree, at most {m['limit']} for a fit)")
 
 
 def pin_said(what: str, pin: dict) -> str:
@@ -318,9 +345,9 @@ def pair(rules: dict, repo: Path, issues: list[str], xword_ocr: Path, cache: Pat
         rule = R.key_rule(rules, i)
         win = window(rules, i, order)
         for z in counts[i]["puzzles"]:
-            # (a puzzle count held for its shape, an arrow-word, is not paired: no key fit reaches it yet)
-            if z["kind"] in ("diagramless",) or z.get("state") == "held" or not z["in_scope"] or not z["grid"] \
-                    or z.get("kept", "").startswith("a folder already"):
+            # (a diagramless printed with no grid at all is not paired: no size to go by; a puzzle count held for its
+            # shape, an arrow-word, is not paired: no key fit reaches it yet)
+            if z.get("state") == "held" or not z["in_scope"] or not z["grid"] or z.get("kept", "").startswith("a folder already"):
                 continue
             pg = pagess[i]
             pz_page = next(p for p in pg["pages"] if p["id"] == z["page"])
@@ -331,6 +358,7 @@ def pair(rules: dict, repo: Path, issues: list[str], xword_ocr: Path, cache: Pat
         z, g, i = w["z"], w["grid"], w["issue"]
         if (i, w["page"]["leaf"]) in pinned:
             continue
+        w["diagramless"] = z["kind"] == "diagramless"
         sp = z.get("solution_pointer") or {}
         named = set()
         if sp.get("page"):
@@ -339,6 +367,9 @@ def pair(rules: dict, repo: Path, issues: list[str], xword_ocr: Path, cache: Pat
             if ptr["kind"] == "answers-at":
                 named |= {(i, f"s{w['page']['s']}-L{lf:03d}") for lf in ptr["leaves"]}
         w["named"] = named
+        if w["diagramless"]:   # a blank grid: nothing to fit on a page; its key is found by title (below)
+            w["fit_pages"] = []
+            continue
         fit_pages = set(named) if pattern_fit else set()
         for wi in (w["win"] if pattern_fit in (True, "window") else []):
             for p in pagess[wi]["pages"]:
@@ -389,12 +420,41 @@ def pair(rules: dict, repo: Path, issues: list[str], xword_ocr: Path, cache: Pat
             continue
         pb = blacks(g["cells"])
         lim = near_limit(g["rows"], g["cols"])
-        cands, misses = [], []
+        cands, misses, sizes = [], [], []
         for wi in w["win"]:
             for a in counts[wi]["answer_grids"]:
                 ap = next(p for p in pagess[wi]["pages"] if p["id"] == a["page"])
                 ag = next(x for x in ap["grids"] if x["id"] == a["id"])
+                if w.get("diagramless"):
+                    # no black squares to compare: only a key headed with the puzzle's title, at the blank grid's own
+                    # size, is its key (a pointer alone does not say which key on the page). A titled key read at
+                    # another size is never taken (Chance Encounters, 1988-03: a 19x19 grid, its key read 19x37 beside
+                    # its neighbour's): it is named in the hold, as a misread key is for any puzzle
+                    if not (same_title(z["title"], a.get("title", "")) or same_title(z["title"], (a.get("answers") or {}).get("title", ""))):
+                        continue
+                    if (ag["rows"], ag["cols"]) != (g["rows"], g["cols"]):
+                        sizes.append({"issue": wi, "scan": ap["scan"], "leaf": ap["leaf"], "box": ag["box"], "key": a["id"],
+                                      "title": a.get("title", ""), "title_match": True, "key_size": f"{ag['rows']}x{ag['cols']}",
+                                      "grid_size": f"{g['rows']}x{g['cols']}", "mismatches": None,
+                                      "off": abs(ag["rows"] - g["rows"]) + abs(ag["cols"] - g["cols"]), "from": ag.get("from", "")})
+                        continue
+                    cands.append({"issue": wi, "page": ap["id"], "scan": ap["scan"], "source": _src(pagess[wi], ap), "leaf": ap["leaf"],
+                                  "folio": ap["folio"], "box": ag["box"], "key": a["id"], "copy_of": a.get("same_as") or a["id"],
+                                  "by": "the printed title (a diagramless: its blank grid has no black squares to fit)",
+                                  "window_at": None, "mismatches": 0, "key_size": f"{ag['rows']}x{ag['cols']}",
+                                  "title": a.get("title", ""), "answers": a.get("answers") or {}})
+                    continue
                 f = answer_fit(pb, blacks(ag["cells"]))
+                titled = bool(_norm(z["title"])) and _norm(z["title"]) in (_norm(a.get("title", "")),
+                                                                         _norm((a.get("answers") or {}).get("title", "")))
+                if f is None and titled and (ag["rows"], ag["cols"]) != (g["rows"], g["cols"]):
+                    # a key headed with the puzzle's title, read at another size: never a candidate (the size is the
+                    # test), but kept to name in the hold; where it is smaller, how its squares lie inside the puzzle's
+                    inner = fit_grid(blacks(ag["cells"]), pb) if ag["rows"] <= g["rows"] and ag["cols"] <= g["cols"] else None
+                    sizes.append({"issue": wi, "scan": ap["scan"], "leaf": ap["leaf"], "box": ag["box"], "key": a["id"],
+                                  "title": a.get("title", ""), "title_match": True, "key_size": f"{ag['rows']}x{ag['cols']}",
+                                  "grid_size": f"{g['rows']}x{g['cols']}", "mismatches": inner[0] if inner else None,
+                                  "off": abs(ag["rows"] - g["rows"]) + abs(ag["cols"] - g["cols"]), "from": ag.get("from", "")})
                 if f is not None and f[0] > lim:   # the right size, too many squares off: kept to say where it was
                     misses.append({"issue": wi, "scan": ap["scan"], "leaf": ap["leaf"], "box": ag["box"], "key": a["id"],
                                    "mismatches": f[0], "limit": lim, "from": ag.get("from", "")})
@@ -432,9 +492,10 @@ def pair(rules: dict, repo: Path, issues: list[str], xword_ocr: Path, cache: Pat
             c["distance"] = abs(order.index(c["issue"]) - order.index(i))
             c["pointer"] = (c["issue"], c["page"]) in w.get("named", set()) or \
                 (c["answers"].get("folio") is not None and c["answers"].get("folio") == w["page"]["folio"])
-            t = _norm(z["title"])
-            c["title_match"] = bool(t) and (t == _norm(c["title"]) or t == _norm(c["answers"].get("title", "")))
+            c["title_match"] = same_title(z["title"], c["title"]) or same_title(z["title"], c["answers"].get("title", ""))
             c["rank"] = [c["era"], c["distance"], 0 if c["pointer"] else 1, 0 if c["title_match"] else 1, c["mismatches"]]
+        if w.get("diagramless"):   # its candidates are its titled keys at its size (above)
+            rec["diagramless"] = True
         cands.sort(key=lambda c: c["rank"])
         rec["candidates"] = cands
         if not cands:
@@ -444,7 +505,9 @@ def pair(rules: dict, repo: Path, issues: list[str], xword_ocr: Path, cache: Pat
                 rec["paired"] = wl
                 continue
             rec["decision"] = "none"
-            if misses:
+            if sizes:   # a key headed with its title outranks a stranger of the right size (Quizword: a 15x15 window, 29 off)
+                rec["nearest"] = min(sizes, key=lambda m: (m["off"], m["mismatches"] is None, m["mismatches"] or 0))
+            elif misses:
                 rec["nearest"] = min(misses, key=lambda m: m["mismatches"])
             if gone := not_saved(rules, i, order):
                 rec["not_saved"] = gone
@@ -457,7 +520,9 @@ def pair(rules: dict, repo: Path, issues: list[str], xword_ocr: Path, cache: Pat
             rec["decision"] = "paired"
             rec["paired"] = {**({"drawn": top[0]["drawn"]} if top[0].get("drawn") else {}),
                              **{k: top[0][k] for k in ("issue", "source", "scan", "leaf", "page", "box", "by", "key", "mismatches",
-                                                    "relation", "pointer", "title_match")}}
+                                                    "relation", "pointer", "title_match")},
+                             **({"grid_from": GRID_FROM_KEY, "key_size": top[0]["key_size"], "grid_size": z["size"]}
+                                if w.get("diagramless") else {})}
             claims.setdefault(f"{top[0]['issue']}/{top[0]['key']}", []).append(rec)
         else:
             rec["decision"] = "choose"
@@ -600,6 +665,16 @@ def _overlap(a, b) -> float:
     return inter / small
 
 
+def _grid_from_key(pg: dict, s: dict | None) -> dict:
+    """A diagramless's grid page, saying (s: the paired key) or no longer saying that its black squares are the key's."""
+    if pg.get("role") != "grid":
+        return pg
+    how = (pg.get("how") or "").split(f"; {GRID_FROM_KEY}")[0]
+    if s:
+        how += f"; {GRID_FROM_KEY}: the printed grid is blank, its black squares are the key's ({s['scan']} leaf {s['leaf']})"
+    return {**pg, "how": how}
+
+
 def apply(repo: Path, pairing: dict) -> None:
     """The pairing into each puzzle's folder: its solution page, or `held: pages (solution)`, or the candidates
     for the readers. A folder past `located` is not touched, nor one whose record was carried forward (`carried`: a
@@ -611,9 +686,10 @@ def apply(repo: Path, pairing: dict) -> None:
         p = F.load(d, "puzzle.json")
         if p is None or p.get("state") not in ("located", "counted", "held"):
             continue
-        pages = [pg for pg in p["pages"] if pg["role"] != "solution"]
+        pages = [_grid_from_key(pg, None) for pg in p["pages"] if pg["role"] != "solution"]
         lb = p.setdefault("located_by", {})
         lb.pop("solution_candidates", None)
+        lb.pop("grid_from", None)
         held = [h for h in lb.get("held", []) if not h.startswith("pages (solution)")]
         # only a hold pairing set is pairing's to lift: a puzzle settle held (shape, ...) stays held
         mine = len(held) < len(lb.get("held", []))
@@ -626,12 +702,20 @@ def apply(repo: Path, pairing: dict) -> None:
                           **({"form": s["form"]} if s.get("form") else {}),
                           "area_from": ("pinned by a person" if dec == "pinned" else
                                         "no area: a list of words, not a grid, named by the era rule" if s.get("form") else
+                                        f"the answer grid {s['key']} ({s['key_size']}, for a {s['grid_size']} blank grid), found by "
+                                        f"{s['by']}" if s.get("grid_from") else
                                         f"the {s['by']} ({s['key']}): {s['mismatches']} squares disagree with the puzzle's"),
                           "how": s.get("how") or (f"paired (pair/1): {s['relation']}"
                                                   + (", the page the issue points to" if s.get("pointer") else "")
                                                   + (", same printed title" if s.get("title_match") else "")
-                                                  + f"; {len(r.get('candidates', []))} candidate(s) in the window")})
+                                                  + f"; {len(r.get('candidates', []))} candidate(s) in the window"
+                                                  + (f"; {GRID_FROM_KEY}: its black squares are the grid's" if s.get("grid_from") else ""))})
             says = f"solution paired: {s['scan']} leaf {s['leaf']}"
+            if s.get("grid_from"):   # the blank printed grid's black squares are the key's
+                lb["grid_from"] = {"from": GRID_FROM_KEY, "key": s["key"], "issue": s["issue"], "scan": s["scan"],
+                                   "leaf": s["leaf"], "box": s["box"], "key_size": s["key_size"], "grid_size": s["grid_size"]}
+                pages = [_grid_from_key(pg, s) for pg in pages]
+                says += f"; {GRID_FROM_KEY}"
             if s.get("drawn") and s.get("mismatches"):
                 # a key drawn by hand whose black squares, read from the pixels, disagree with the puzzle's: the
                 # pairing may be right and the reading of the drawn grid wrong (the Courier's 1925-04-11 Village
@@ -657,6 +741,8 @@ def apply(repo: Path, pairing: dict) -> None:
             if state in ("located", "held"):
                 state = "held"
                 held.append("pages (solution): " + (r.get("pinned_none") or (
+                    "no answer key headed with its title, at its size, in the window: a diagramless's "
+                    "blank grid has no black squares to fit, so only its title and size say which key is its" if r.get("diagramless") else
                     f"the issue its key would print in ({', '.join(r['not_saved'])}) is not saved, and no key in the "
                     "issues searched fits" if r.get("not_saved") else "no printed key in the window fits the puzzle's black squares")
                     + nearest_says(r.get("nearest"))))

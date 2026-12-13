@@ -1198,6 +1198,173 @@ def test_a_reprint_of_a_puzzle_outside_the_publication_names_its_gxd_file(tmp_pa
     assert json.loads((tmp_path / "puzzles" / pid / "puzzle.json").read_text(encoding="utf-8"))["state"] == "out"
 
 
+def _diagramless_issue(tmp_path: Path, title: str, keys: list[tuple[str, str, int, int]]) -> dict:
+    """An issue with a blank 5x5 printed grid the map called a crossword (clue blocks named, numbers-fit failed, as a
+    map before rules v4 saw GAMES 1988's diagramlesses) and answer grids (id, title, rows, cols) on its answer page."""
+    (tmp_path / "rules").mkdir(exist_ok=True)
+    (tmp_path / "rules" / "issues.tsv").write_text("date\n1980-03-01\n", encoding="utf-8")
+    rules = dict(RULES, _repo=str(tmp_path), issue_list="rules/issues.tsv",
+                 scope={**RULES["scope"], "diagramless": {"in": True, "why": "d"}})
+    (tmp_path / "rules" / "harvest.json").write_text(json.dumps(rules), encoding="utf-8")
+    key_cells = lambda r, c: ["#" + "A" * (c - 2) + "#" if i % 2 else "A" * c for i in range(r)]
+    for issue in ("1980-03-01",):
+        idir = tmp_path / "issues" / issue
+        idir.mkdir(parents=True)
+        grids = [] if issue != "1980-03-01" else [{"id": "s0-L010-g1", "box": [0, 0, 50, 50], "rows": 5, "cols": 5,
+                                                    "cells": ["....."] * 5, "filled": False, "from": "layout"}]
+        ans = [{"id": k, "box": [0, 60 * n, 50, 60 * n + 50], "rows": r, "cols": c, "cells": key_cells(r, c), "filled": True,
+                "from": "answer-layout"} for n, (k, _, r, c) in enumerate(keys)] if issue == "1980-03-01" else []
+        pages = [{"id": "s0-L010", "s": 0, "scan": "x", "leaf": 10, "folio": 10, "records": {}, "pointers": [],
+                  "blocks": [{"id": "b1", "box": [0, 60, 50, 99], "n": 30, "clue_lines": 30, "heading": "ACROSS",
+                              "numbers": [1, 2, 3], "first": "1 x"}], "grids": grids},
+                 {"id": "s0-L050", "s": 0, "scan": "x", "leaf": 50, "folio": 50, "records": {}, "pointers": [], "blocks": [],
+                  "grids": ans}]
+        (idir / "pages.json").write_text(json.dumps({"version": "pages/1", "scans": [{"n": 0, "scan": "x"}], "pages": pages}),
+                                         encoding="utf-8")
+        entries = ([{"grid": "s0-L010-g1", "page": "s0-L010", "kind": "crossword", "title": title,
+                     "clues": [{"page": "s0-L010", "blocks": ["b1"], "set": ""}],
+                     "checks": [{"check": "clues-text", "ok": True, "says": "30 of 30"},
+                                {"check": "numbers-fit", "ok": False, "says": "3 of the 9 numbers read are start squares"}]}]
+                   if grids else []) + [{"grid": k, "page": "s0-L050", "kind": "answer grid", "title": t, "checks": []}
+                                        for k, t, _, _ in keys]
+        (idir / "map.json").write_text(json.dumps({"grids": entries, "doubts": []}), encoding="utf-8")
+    return rules
+
+
+def test_a_diagramless_with_a_blank_grid_takes_its_grid_from_its_key(tmp_path: Path, monkeypatch):
+    """GAMES 1988's six 19x19 diagramlesses: a blank printed grid the map called a crossword, so numbers-fit failed and
+    count left them counted, never located. Count flags the blank grid; a `kind confirmed` decision makes it a
+    diagramless, located (numbers-fit is not its check); pair takes the key headed with its title at its own size
+    (never a titled key of another size: Chance Encounters' key was read 19x37, joined to its neighbour's), and records
+    that the grid is the key's."""
+    from blitz.harvest import count as C
+    rules = _diagramless_issue(tmp_path, "Chance Encounters", [("s0-L050-g1", "Chance Encounters", 5, 11),
+                                                                ("s0-L050-g2", "Food Stop!", 5, 5),
+                                                                ("s0-L050-g3", "Chance Encounters", 5, 5)])
+    monkeypatch.setattr(PR, "run_fits", lambda jobs, *a: {})
+    ct = C.write(rules, "1980-03-01", tmp_path)
+    z = ct["puzzles"][0]
+    assert z["kind"] == "crossword" and z["state"] == "counted" and z["doubts"][0].startswith("blank grid:")
+    with pytest.raises(ValueError):   # only a puzzle kind
+        V.confirm_kind(tmp_path, {"issue": "1980-03-01", "grid": "s0-L010-g1", "kind": "answer grid", "by": "a"})
+    V.confirm_kind(tmp_path, {"issue": "1980-03-01", "grid": "s0-L010-g1", "kind": "diagramless", "by": "Claude for the owner",
+                              "source": "the map's note: 'Diagramless 19x19: the printed grid is blank'"})
+    ct = C.write(rules, "1980-03-01", tmp_path)
+    z = ct["puzzles"][0]
+    assert (z["kind"], z["state"], z["map_kind"]) == ("diagramless", "located", "crossword") and ct["counts"]["by_kind"]["diagramless"] == 1
+    pid = z["pid"]
+    p = json.loads((tmp_path / "puzzles" / pid / "puzzle.json").read_text(encoding="utf-8"))
+    assert p["kind"] == "diagramless" and p["state"] == "located" and "decided by Claude for the owner" in p["located_by"]["kind_from"]
+    PR.pair(rules, tmp_path, ["1980-03-01"], Path("."), Path("."))
+    pr = json.loads((tmp_path / "issues" / "1980-03-01" / "pairing.json").read_text(encoding="utf-8"))["puzzles"][0]
+    assert pr["decision"] == "paired" and pr["paired"]["key"] == "s0-L050-g3" and pr["paired"]["grid_from"] == PR.GRID_FROM_KEY
+    assert [c["key"] for c in pr["candidates"]] == ["s0-L050-g3"]   # not Food Stop!, nor the titled 5x11
+    p = json.loads((tmp_path / "puzzles" / pid / "puzzle.json").read_text(encoding="utf-8"))
+    gf = p["located_by"]["grid_from"]
+    assert gf["from"] == PR.GRID_FROM_KEY and gf["key"] == "s0-L050-g3" and gf["key_size"] == "5x5" and p["state"] == "located"
+    grid = next(pg for pg in p["pages"] if pg["role"] == "grid")
+    assert grid["how"].count(PR.GRID_FROM_KEY) == 1
+    PR.apply(tmp_path, json.loads((tmp_path / "issues" / "1980-03-01" / "pairing.json").read_text(encoding="utf-8")))
+    grid = next(pg for pg in json.loads((tmp_path / "puzzles" / pid / "puzzle.json").read_text(encoding="utf-8"))["pages"]
+                if pg["role"] == "grid")
+    assert grid["how"].count(PR.GRID_FROM_KEY) == 1   # applied again: said once
+    from blitz.run import read as RD
+    text = RD.task_text(p, {"x/10": "page", "x/50": "solution"})
+    assert "diagramless crossword: its printed grid is blank by design" in text and "add no `shape` doubt" in text
+    # undone: a crossword again, counted, and pairing no longer says the grid is the key's
+    V.confirm_kind(tmp_path, {"issue": "1980-03-01", "grid": "s0-L010-g1", "kind": "diagramless", "by": "a", "agree": False})
+    assert C.write(rules, "1980-03-01", tmp_path)["puzzles"][0]["state"] == "counted"
+
+
+def test_a_diagramless_with_no_key_of_its_title_is_held_saying_so(tmp_path: Path, monkeypatch):
+    """A blank grid fits any key of its size: without the key's title nothing says which is its key, so it is held,
+    and the reason says why; a pointer to the answer page does not say which key on it is the puzzle's. A title of
+    punctuation only ("!!!", GAMES 1988-07) still matches as printed."""
+    from blitz.harvest import count as C
+    rules = _diagramless_issue(tmp_path, "!!!", [("s0-L050-g1", "Food Stop!", 5, 5), ("s0-L050-g2", "???", 5, 5)])
+    mp = tmp_path / "issues" / "1980-03-01" / "map.json"
+    m = json.loads(mp.read_text(encoding="utf-8"))
+    m["grids"][0]["solution"] = {"page": "s0-L050"}   # it points to the answer page: still not enough
+    mp.write_text(json.dumps(m), encoding="utf-8")
+    monkeypatch.setattr(PR, "run_fits", lambda jobs, *a: {})
+    C.write(rules, "1980-03-01", tmp_path)
+    V.confirm_kind(tmp_path, {"issue": "1980-03-01", "grid": "s0-L010-g1", "kind": "diagramless", "by": "a"})
+    pid = C.write(rules, "1980-03-01", tmp_path)["puzzles"][0]["pid"]
+    PR.pair(rules, tmp_path, ["1980-03-01"], Path("."), Path("."))
+    p = json.loads((tmp_path / "puzzles" / pid / "puzzle.json").read_text(encoding="utf-8"))
+    assert p["state"] == "held" and "no answer key headed with its title" in p["located_by"]["held"][0]
+    r = json.loads((tmp_path / "issues" / "1980-03-01" / "pairing.json").read_text(encoding="utf-8"))["puzzles"][0]
+    assert r["decision"] == "none" and not r["candidates"] and "nearest" not in r
+    assert PR.same_title("!!!", "!!!") and not PR.same_title("!!!", "???") and not PR.same_title("", "")
+    assert M.rules_number() >= 4   # map rules v4: a diagramless is a grid kind
+
+
+def test_a_diagramless_whose_titled_key_is_read_at_another_size_is_held_naming_it(tmp_path: Path, monkeypatch):
+    """GAMES 1988-03's Chance Encounters: the blank grid 19x19, the only key headed with its title read 19x37 (the key
+    finder joined it to its neighbour's). Readers would take every black square from that key, so it is never taken:
+    the puzzle is held, and the hold names the key with both sizes, for a person to check and pin."""
+    from blitz.harvest import count as C
+    rules = _diagramless_issue(tmp_path, "Chance Encounters", [("s0-L050-g1", "Chance Encounters", 5, 11),
+                                                                ("s0-L050-g2", "Food Stop!", 5, 5)])
+    monkeypatch.setattr(PR, "run_fits", lambda jobs, *a: {})
+    C.write(rules, "1980-03-01", tmp_path)
+    V.confirm_kind(tmp_path, {"issue": "1980-03-01", "grid": "s0-L010-g1", "kind": "diagramless", "by": "a"})
+    pid = C.write(rules, "1980-03-01", tmp_path)["puzzles"][0]["pid"]
+    PR.pair(rules, tmp_path, ["1980-03-01"], Path("."), Path("."))
+    r = json.loads((tmp_path / "issues" / "1980-03-01" / "pairing.json").read_text(encoding="utf-8"))["puzzles"][0]
+    assert r["decision"] == "none" and not r["candidates"] and r["diagramless"]
+    assert (r["nearest"]["key"], r["nearest"]["key_size"], r["nearest"]["grid_size"]) == ("s0-L050-g1", "5x11", "5x5")
+    p = json.loads((tmp_path / "puzzles" / pid / "puzzle.json").read_text(encoding="utf-8"))
+    h = p["located_by"]["held"][0]
+    assert p["state"] == "held" and "grid_from" not in p["located_by"]
+    assert "headed “Chance Encounters”" in h and "read 5x11 against the puzzle's 5x5" in h and "pin it" in h
+    assert "disagree" not in h   # a blank grid: no squares to compare
+
+
+def test_a_key_with_the_puzzles_title_read_at_another_size_is_named_not_paired(tmp_path: Path, monkeypatch):
+    """GAMES 1988-03's Quizword Puzzle: the grid reads 8x15, its key (printed twice) 8x14 and 8x13, the key finder having
+    lost columns. Pair drops them on size and held it as having no key, naming a stranger 29 squares off as nearest.
+    The size is still never loosened (no pairing), but the hold names the titled key nearest in size, with both sizes
+    and how its squares lie inside the puzzle's."""
+    from blitz.harvest import count as C
+    (tmp_path / "rules").mkdir()
+    (tmp_path / "rules" / "issues.tsv").write_text("date\n1980-03-01\n", encoding="utf-8")
+    rules = dict(RULES, _repo=str(tmp_path), issue_list="rules/issues.tsv")
+    (tmp_path / "rules" / "harvest.json").write_text(json.dumps(rules), encoding="utf-8")
+    puz = ["........#.#.#.#", "#.#.#.#........"] * 4
+    key = lambda c0, c1: [r[c0:c1].replace(".", "A") for r in puz]
+    stranger = ["#" * 16] + ["A" * 16] * 8
+    idir = tmp_path / "issues" / "1980-03-01"
+    idir.mkdir(parents=True)
+    grids = [{"id": "s0-L010-g1", "box": [0, 0, 150, 80], "rows": 8, "cols": 15, "cells": puz, "filled": False, "from": "layout"}]
+    ans = [{"id": k, "box": [0, 100 * n, 140, 100 * n + 80], "rows": len(c), "cols": len(c[0]), "cells": c, "filled": True,
+            "from": "answer-layout"} for n, (k, c) in enumerate([("s0-L050-g1", key(0, 14)), ("s0-L050-g2", key(2, 15)),
+                                                                   ("s0-L050-g3", stranger)])]
+    pages = [{"id": "s0-L010", "s": 0, "scan": "x", "leaf": 10, "folio": 10, "records": {}, "pointers": [], "blocks": [],
+              "grids": grids},
+             {"id": "s0-L050", "s": 0, "scan": "x", "leaf": 50, "folio": 50, "records": {}, "pointers": [], "blocks": [],
+              "grids": ans}]
+    (idir / "pages.json").write_text(json.dumps({"version": "pages/1", "scans": [{"n": 0, "scan": "x"}], "pages": pages}),
+                                     encoding="utf-8")
+    entries = [{"grid": "s0-L010-g1", "page": "s0-L010", "kind": "crossword", "title": "Quizword Puzzle", "checks": [],
+                "clues": [{"page": "s0-L010", "blocks": [], "set": ""}]},
+               {"grid": "s0-L050-g1", "page": "s0-L050", "kind": "answer grid", "title": "Quizword Puzzle", "checks": []},
+               {"grid": "s0-L050-g2", "page": "s0-L050", "kind": "answer grid", "title": "", "checks": [],
+                "answers": {"title": "Quizword Puzzle"}},
+               {"grid": "s0-L050-g3", "page": "s0-L050", "kind": "answer grid", "title": "Something Else", "checks": []}]
+    (idir / "map.json").write_text(json.dumps({"grids": entries, "doubts": []}), encoding="utf-8")
+    monkeypatch.setattr(PR, "run_fits", lambda jobs, *a: {})
+    pid = C.write(rules, "1980-03-01", tmp_path)["puzzles"][0]["pid"]
+    PR.pair(rules, tmp_path, ["1980-03-01"], Path("."), Path("."))
+    r = json.loads((idir / "pairing.json").read_text(encoding="utf-8"))["puzzles"][0]
+    assert r["decision"] == "none" and not r["candidates"]
+    assert (r["nearest"]["key"], r["nearest"]["key_size"], r["nearest"]["mismatches"]) == ("s0-L050-g1", "8x14", 0)
+    p = json.loads((tmp_path / "puzzles" / pid / "puzzle.json").read_text(encoding="utf-8"))
+    h = p["located_by"]["held"][0]
+    assert p["state"] == "held" and "headed “Quizword Puzzle”" in h and "read 8x14 against the puzzle's 8x15" in h
+    assert "0 disagree" in h and "pin it" in h
+
+
 def test_a_features_rule_gives_a_series_one_kind(tmp_path: Path, monkeypatch):
     """GAMES's Pencil Pointers (an arrow-word: clues printed inside the squares) was mapped crossword in three 1988
     issues and variety in three, so the in-scope count moved with the map's mood. A publication rule names the

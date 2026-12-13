@@ -175,6 +175,15 @@ def main(a) -> None:
         print(f"{a.issues[0]}: {a.grid} {'not ' if a.undo else ''}a repeat of {a.same_as}: recorded ({out}); "
               "the next `blitz harvest count` takes it in")
         return
+    if a.step == "confirm-kind":   # a decision relayed from a person, or an agent's diagnosis from the map's records
+        from . import views as V
+        if len(a.issues) != 1 or not (a.grid and a.kind and a.by and a.source):
+            raise SystemExit("confirm-kind needs one --issues date, --grid, --kind (e.g. diagramless), --by and --source")
+        out = V.confirm_kind(Path(a.repo), {"issue": a.issues[0], "grid": a.grid, "kind": a.kind, "by": a.by,
+                                            "source": a.source, "agree": not a.undo, **({"note": a.note} if a.note else {})})
+        print(f"{a.issues[0]}: {a.grid} {'not ' if a.undo else ''}a {a.kind}: recorded ({out}); "
+              "the next `blitz harvest count` takes it in")
+        return
     if a.step == "confirm-part":   # a decision relayed from a person (the results page records its own)
         from . import views as V
         if len(a.issues) != 1 or not (a.grid and a.part_of and a.by and a.source):

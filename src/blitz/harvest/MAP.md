@@ -1,4 +1,4 @@
-# Mapping an issue (map rules, version 3)
+# Mapping an issue (map rules, version 4)
 
 You are given pages of one issue of a periodical, as images. On each image the grid finder's grids are drawn
 in red and labelled with their id (`L024 g1` is grid `s0-L024-g1`: scan 0, leaf 24, grid 1), and the text
@@ -17,6 +17,9 @@ puzzles. Never transcribe clues or answers.
   - `crossword`: a grid of numbered squares with Across and Down clues (themed, plain, with a gimmick: all
     crosswords);
   - `cryptic`: a cryptic crossword (wordplay clues, often British style, "Cryptic" in its heading);
+  - `diagramless`: a diagramless crossword printed with a **blank grid**: an empty lattice with no black squares
+    and no numbers, where the solver places the black squares (its answer grid, printed elsewhere, has them). A
+    diagramless printed with no grid at all goes under `gridless` (below);
   - `variety`: a word puzzle that uses a grid but is not a crossword (a word search, a fill-in or
     criss-cross with a word list and no clues, a number puzzle, a logic grid, a word pyramid);
   - `answer grid`: a filled-in grid: the solution to a puzzle (letters in the squares);

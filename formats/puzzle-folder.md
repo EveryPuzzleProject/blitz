@@ -52,7 +52,9 @@ unless `--force`, which keeps its log and adds what it replaced.
 - `log`: one line per step run, oldest first: `at`, `step`, `tool`, `says`, and `state` when it changed.
 - **Written by the harvest** (`blitz harvest count` and `pair`, slice 3; formats/issue-folder.md): `state`
   `counted` (in the issue's count, its clue lists not linked or a link failed its check), `located`, `held`
-  (`held`: a list of reasons, `shape` for a diagramless, `pages (solution): ...` when no printed key fits) or
+  (`held`: a list of reasons, `shape` for a diagramless printed with no grid, `pages (solution): ...` when no printed
+  key fits; a diagramless printed with a blank grid is located, its `located_by.grid_from` naming the key whose black
+  squares are its grid, and the readers are told to take the grid from the key) or
   `out` (`out`: why the kind is out of scope); `kind` as the issue map gave it; `title_printed`. Each page's
   `area` is in the pixels of the cached page image the harvest read (the page's `size` in the issue's
   pages.json; for archive.org the full scan, for a page folder the folder's image); `clues` and `continuation`
