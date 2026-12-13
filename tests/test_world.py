@@ -1,6 +1,8 @@
 """The New York World into the run (src/blitz/world.py) and the shared steps' handling of what it needs: a clue's
 printed label (^Printed) traced with its clue, a header the paper did not print, and the World's shipped form."""
 import json
+
+import pytest
 from pathlib import Path
 
 from blitz import world as W
@@ -370,3 +372,28 @@ def test_a_run_rule_holds_only_between_its_dates(tmp_path):
     d = make(tmp_path, HEAD + GRID + CLUES, rule)   # the puzzle is 1914-08-30, before the rule's from
     assert settle(d, tmp_path)["waits"] == ["check headers-present: no Author"]
     assert decide.in_force({"until": "1914-08-30"}, "1914-08-30") and not decide.in_force({"until": "1914-08-29"}, "1914-08-30")
+
+
+def test_the_owner_answers_a_proposed_heading_rule_with_a_button(tmp_path):
+    from blitz.run import results as RS
+    heading = {"name": "Try Your Luck With This Deep One", "as": "Feature", "why": "the same every week", "source": "t"}
+    rules = {"headers_not_printed": [{"header": "Title", "why": "x", "source": "t"}, {"header": "Author", "why": "x", "source": "t"}],
+             "standing_headings": [heading]}
+    d = make(tmp_path, "x", rules)
+    _two(d, "Title: Try Your Luck With This Deep One\n\n\n" + GRID + CLUES, "Feature: Try Your Luck With This Deep One\n\n\n" + GRID + CLUES)
+    assert settle(d, tmp_path)["decision"] == "wait"
+    rp = RS.rules_proposed([RS.puzzle_row(d)], tmp_path)
+    assert rp == [{"pub": "nyw", "rule": "standing_headings", "name": heading["name"], "as": "Feature",
+                   "why": "the same every week", "source": "t", "pids": ["nyw1914-08-30"]}]
+    with pytest.raises(ValueError):   # a decision names who made it
+        decide.decide_rule(tmp_path, {"rule": "standing_headings", "name": heading["name"], "by": " "})
+    with pytest.raises(ValueError):
+        decide.decide_rule(tmp_path, {"rule": "standing_headings", "name": "no such heading", "by": "o"})
+    decide.decide_rule(tmp_path, {"rule": "standing_headings", "name": heading["name"], "by": "the owner", "agree": False})
+    assert settle(d, tmp_path)["decision"] == "wait"   # a no: the readers' difference waits as before
+    decide.decide_rule(tmp_path, {"rule": "standing_headings", "name": heading["name"], "by": "the owner"})
+    r = json.loads((tmp_path / "rules" / "run.json").read_text(encoding="utf-8"))["standing_headings"][0]
+    assert r["decided"]["by"] == "the owner" and "declined" not in r and r["was"][0]["declined"]["by"] == "the owner"
+    out = settle(d, tmp_path)
+    assert out["decision"] == "ship" and "rule_proposed" not in out
+    assert RS.rules_proposed([RS.puzzle_row(d)], tmp_path) == []

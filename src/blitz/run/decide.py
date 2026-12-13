@@ -243,7 +243,7 @@ def standing_heading(m: dict, readings: list[dict], rules: dict, issue: str = ""
     readings' difference over it settles; proposed (no `decided`), the puzzle waits on the one question, for the owner,
     in place of the readers' difference. Changes `m` in place; the record of what it did, or None."""
     for r in rules.get("standing_headings") or []:
-        if not in_force(r, issue) or not r.get("name"):
+        if not in_force(r, issue) or not r.get("name") or r.get("declined"):
             continue
         vals = [x["headers"][h] for x in [*readings, m] for h in ("Title", "Feature") if (x["headers"].get(h) or "").strip()]
         if not vals or any(_norm(v) != _norm(r["name"]) for v in vals):
@@ -258,6 +258,32 @@ def standing_heading(m: dict, readings: list[dict], rules: dict, issue: str = ""
             m["headers"][rec["as"]] = said
         return rec
     return None
+
+
+def decide_rule(repo: Path, row: dict) -> dict:
+    """A person's yes or no on a proposed publication rule (the results page's buttons): rules/run.json
+    standing_headings gets `decided` ({by, at, source}) on a yes, or `declined` on a no, and nothing else changes; the
+    puzzles it covers take it in at their next decide (run.json is one of decide's inputs). A no leaves the heading as
+    the readers read it: their differences wait as before. A later answer replaces an earlier one (the earlier is kept
+    under `was`)."""
+    import json as _json
+    by = (row.get("by") or "").strip()
+    if not by:
+        raise ValueError("a decision needs a name (by)")
+    if row.get("rule") != "standing_headings":
+        raise ValueError("only a standing_headings rule is decided here")
+    f = Path(repo) / "rules" / "run.json"
+    rules = _json.loads(f.read_text(encoding="utf-8")) if f.exists() else {}
+    r = next((x for x in rules.get("standing_headings") or [] if x.get("name") == row.get("name")), None)
+    if r is None:
+        raise ValueError("rules/run.json proposes no such heading")
+    said = {"by": by, "at": F.now(), "source": (row.get("source") or "").strip() or "the results page (blitz puzzle serve)"}
+    before = {k: r.pop(k) for k in ("decided", "declined") if k in r}
+    if before:
+        r["was"] = [*r.get("was", []), before]
+    r["decided" if row.get("agree", True) else "declined"] = said
+    f.write_text(_json.dumps(rules, indent=1, ensure_ascii=False) + "\n", encoding="utf-8", newline="\n")
+    return {"rule": "standing_headings", "name": r["name"], "decided" if row.get("agree", True) else "declined": said}
 
 
 def section_feature(headers: dict, rules: dict, issue: str = "") -> dict | None:

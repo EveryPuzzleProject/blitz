@@ -102,6 +102,20 @@ def audit(d: Path) -> dict:
     return {"values": len(last), "wrong": sum(v == "wrong" for v in last.values())}
 
 
+def rules_proposed(rows: list[dict], repo: Path) -> list[dict]:
+    """The publication rules the run proposes and no one has decided (decide's `rule_proposed`, rules/run.json
+    standing_headings with no `decided`), each once with every puzzle that waits on it: one question for the owner,
+    answered with the results page's buttons (decide_rule), never by editing run.json by hand."""
+    out: dict = {}
+    for r in rows:
+        rp = r.get("rule_proposed")
+        if rp:
+            k = (rp["rule"], rp["name"])
+            out.setdefault(k, {"pub": r.get("publication", ""), **{x: rp.get(x, "") for x in ("rule", "name", "as", "why", "source")},
+                               "pids": []})["pids"].append(r["pid"])
+    return list(out.values())
+
+
 def puzzle_row(d: Path) -> dict:
     """One puzzle as the results record carries it: what puzzle.json, its readings and compare.json recorded."""
     p = F.load(d, "puzzle.json") or {}
@@ -114,6 +128,8 @@ def puzzle_row(d: Path) -> dict:
     held = list(dict.fromkeys([*(dec.get("held") or p.get("held") or []), *((p.get("located_by") or {}).get("held") or [])]))
     shipped = p.get("shipped") or {}
     return {"pid": p.get("id", d.name), "issue": p.get("issue"), "title": _title(d), "state": state,
+            "publication": p.get("publication", ""),
+            **({"rule_proposed": dec["rule_proposed"]} if state in ("waiting", "held") and dec.get("rule_proposed") else {}),
             "grade": shipped.get("grade") if state == "shipped" else None, "xdid": shipped.get("xdid", ""),
             "shipped_before": bool(shipped) and state != "shipped",
             "held": [str(h).split(":", 1)[0] for h in held] if state == "held" else [], "held_why": held if state == "held" else [],
@@ -150,8 +166,9 @@ REPEAT = "repeat unchecked"
 # no one has to work out from the reason what to do. Matched on the start of the reason decide or count recorded.
 ASKS = [
     ("publication rule proposed", "a publication rule the run proposes, not yet decided, would answer this (rules/run.json "
-                                  "standing_headings): every puzzle it covers waits on the same question. The owner says yes "
-                                  "or no once; the rule then records who decided and when, and decide runs again."),
+                                  "standing_headings): every puzzle it covers waits on the same question, asked once under "
+                                  "“Publication rules waiting for a decision”. Its Yes or No there records who decided and "
+                                  "when in the rule; the puzzles take it in at their next decide."),
     ("no box on the page", "the trace found no box for this clue, so nobody has checked it against the scan. Open it: "
                            "the call shows the page. If the clue reads as printed, press “Both readings” (or the reading "
                            "that matches); if not, press Typed… and say what the page says."),
@@ -408,6 +425,7 @@ def batch_result(repo: Path, name: str, pids: list[str]) -> dict:
             "accuracy": accuracy, "cost": cost, "boxes": bx, "waits": waits, "rows": rows, "line": line,
             "repeats_out": [{"pid": r["pid"], "title": r["title"], "thumb": r["thumb"], **r["repeat_out"]} for r in rows if r.get("repeat_out")],
             "parts_out": [{"pid": r["pid"], "title": r["title"], "thumb": r["thumb"], **r["part_out"]} for r in rows if r.get("part_out")],
+            "rules_proposed": rules_proposed(rows, repo),
             "audit": au, "stop_rules": stop_rules(rows, cost, bx, au) if not name.startswith("(") else [],
             "unconfirmed": [{"pid": r["pid"], "title": r["title"], "state": r["state"], **x, "link": f"{PAGE}{r['pid']}&v={x['value']}"}
                             for r in rows for x in r["unconfirmed"]]}
