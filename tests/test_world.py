@@ -122,6 +122,20 @@ def test_an_unknown_xd_form_is_refused(tmp_path, monkeypatch):
     assert out["status"] == "refused" and "xd_form 'nope'" in out["why"]
 
 
+def test_a_shipped_puzzle_ships_again_when_its_form_changes(tmp_path, monkeypatch):
+    d = make(tmp_path, HEAD + GRID + CLUES, {"xd_form": "world", "headers_not_printed": [{"header": "Author", "why": "x", "source": "y"}]})
+    (tmp_path / "papers.tsv").write_text("id\tname\n", encoding="utf-8")
+    settle(d, tmp_path)
+    monkeypatch.setattr(ship, "assign_xdid", lambda repo, p: ("nyw1914-08-30", "test", None))
+    import blitz.edition as E
+    monkeypatch.setattr(E, "run", lambda *a, **k: {"made": 0, "remade": 0, "unchanged": 0, "held": 0})
+    assert ship.ship(d, tmp_path, batch="b")["status"] == "shipped"
+    assert ship.ship(d, tmp_path, batch="b")["status"] == "unchanged"
+    real = W.field_form
+    monkeypatch.setitem(ship.FORMS, "world", lambda: lambda t, p, r: (real(t, p, r)[0] + "\n", real(t, p, r)[1]))
+    assert ship.ship(d, tmp_path, batch="b")["status"] == "reshipped"   # the form changed: the xd it ships as is another
+
+
 def tsv(path: Path, rows: list[dict]) -> None:
     cols = list(rows[0])
     path.write_text("\t".join(cols) + "\n" + "".join("\t".join(r.get(c, "") for c in cols) + "\n" for r in rows), encoding="utf-8")
