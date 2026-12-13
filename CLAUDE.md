@@ -41,7 +41,8 @@ walks back through the stages to the cause:
   read it ("read by Claude"), and the proof page shows the crop beside it. An agent reads
   the crop blind, with the answers and the other reading out of view, so that the value is
   a reading and not a fill from what the answer must be. Text with no recorded crop can't
-  be reviewed, so it holds the puzzle. A read that recurs across puzzles points at a stage
+  be reviewed, so it holds the puzzle. Each agent read counts in triage as a reason code (it doesn't
+  hold the puzzle), so a read that recurs across puzzles shows, and points at a stage
   to fix (fix the process, not the puzzle). (Owner, 2026-12-13: this replaces "never
   transcribe from the scan", a rule from when a person backstopped the OCR; agents now
   take over more of that backstop.)
