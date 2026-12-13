@@ -625,6 +625,37 @@ def test_drawn_grids_are_added_to_their_page_and_named(tmp_path):
     assert D.for_page(old, made, "afro-american-1925-01-10", 0)[0]["from"] == "drawn by owner (rules/grids.tsv: hand-ruled)"
 
 
+def test_drawn_grids_are_read_again_by_a_new_xword_ocr(tmp_path, monkeypatch):
+    from blitz.harvest import drawn as D
+    (tmp_path / "rules").mkdir()
+    (tmp_path / "rules" / "grids.tsv").write_text(
+        "issue\tscan\tleaf\tcorners\trows\tcols\tby\tat\tnote\n"
+        "1925-01-10\tafro-american-1925-01-10\t0\t[[0,0],[70,0],[70,70],[0,70]]\t7\t7\towner\t2026-12-13\thand-ruled\n",
+        encoding="utf-8")
+    folder = tmp_path / "scans"
+    folder.mkdir()
+    (folder / "pages.tsv").write_text("file\tissue\np.jpg\tafro-american-1925-01-10\n", encoding="utf-8")
+    (folder / "p.jpg").write_bytes(b"page")
+    runs = []
+
+    def fake_run(cmd, check, env):   # the pinned xword-ocr's grid_from_corners, as a stand-in
+        runs.append(cmd)
+        jobs = json.loads(open(cmd[-2], encoding="utf-8").read())
+        out = {j["key"]: {"rows": 7, "cols": 7, "quad": [], "box": [0, 0, 70, 70], "cells": ["#" * 7] * 7,
+                          "filled": False, "pitch": 10.0} for j in jobs}
+        open(cmd[-1], "w", encoding="utf-8").write(json.dumps(out))
+    monkeypatch.setattr(D.subprocess, "run", fake_run)
+    run = tmp_path / "run"
+    got = D.cells(tmp_path, run, folder, tmp_path, code="xword-ocr==1.0.1")
+    assert len(runs) == 1 and list(got.values())[0]["code"] == "xword-ocr==1.0.1"
+    D.cells(tmp_path, run, folder, tmp_path, code="xword-ocr==1.0.1")
+    assert len(runs) == 1   # same row, same image, same code: kept
+    got = D.cells(tmp_path, run, folder, tmp_path, code="xword-ocr==1.1.0")
+    assert len(runs) == 2 and list(got.values())[0]["code"] == "xword-ocr==1.1.0"   # a new release reads it again
+    store = json.loads((run / "pages" / "drawn.json").read_text(encoding="utf-8"))
+    assert [v["code"] for v in store.values()] == ["xword-ocr==1.1.0"]
+
+
 def test_a_confirmed_link_is_recorded_and_reversible(tmp_path):
     from blitz.harvest import views as V
     idir = tmp_path / "issues" / "1925-01-10"
