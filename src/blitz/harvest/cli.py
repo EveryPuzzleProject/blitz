@@ -81,10 +81,14 @@ def note_tiles(scans: list[str], pages: Path, tiles: int) -> None:
 
 def pages_stand(old: dict | None, rec: dict) -> bool:
     """Whether an issue's pages.json stands: the same page scans, version and the rules that shape it (the clue
-    number dash, the grids a person drew)."""
+    number dash, column and headings, the grids a person drew and the finder grids they cover)."""
     return bool(old) and [s["page_scan"] for s in old["scans"]] == [s["page_scan"] for s in rec["scans"]] \
         and old.get("version") == rec["version"] and old.get("clue_number_dash") == rec.get("clue_number_dash") \
-        and old.get("drawn") == rec.get("drawn")
+        and old.get("clue_number_column") == rec.get("clue_number_column") \
+        and old.get("clue_headings") == rec.get("clue_headings") \
+        and old.get("drawn") == rec.get("drawn") \
+        and [p.get("covered_by_drawn") for p in old.get("pages", [])] \
+        == [p.get("covered_by_drawn") for p in rec.get("pages", [])]
 
 
 def scan_env(rules: dict) -> dict:

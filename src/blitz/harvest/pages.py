@@ -44,6 +44,52 @@ CLUE_NUM = re.compile(r"^\s*(\d{1,3})\s*[.,:)]?\s+\S")
 # pages 1,351 lines on 516 pages read so ("3-D glasses", page furniture), and their maps were made without them
 CLUE_NUM_DASH = re.compile(r"^\s*(\d{1,3})\s*(?:[.,:)]?\s+\S|[-\u2013\u2014]+\s*[A-Za-z])")
 HEADING = re.compile(r"^\s*(across|down)\b", re.I)
+# rules/harvest.json `clue_headings`: more words that head a clue list, as printed ("HORIZONTAL", "VERTICAL" in 1920s
+# newspapers). A publication rule: the default stays ACROSS/DOWN, so the maps already made are not changed
+NUMBER_ONLY = re.compile(r"^\s*\d{1,3}\s*[.,:)]?\s*$")
+
+
+def heading_re(words: list[str] | None = None) -> re.Pattern:
+    if not words:
+        return HEADING
+    return re.compile(r"^\s*(" + "|".join(["across", "down"] + [re.escape(w) for w in words]) + r")\b", re.I)
+
+
+def join_number_column(lines: list[list]) -> list[list]:
+    """rules/harvest.json `clue_number_column`: clue numbers set in a column of their own, which the page OCR reads as
+    lines apart from their text ('18' and 'Afternoon repast'; the Richmond Planet, 1924-25). A line that is only a
+    number is joined to the line that starts just right of it on the same baseline: its text 'n text', its box both.
+    A number with no such line stays as it is. The lines' order is kept, the joined text lines dropped."""
+    if not lines:
+        return lines
+    hs = sorted(l[4] - l[2] for l in lines)
+    lh = max(8.0, hs[len(hs) // 2])
+    used: set[int] = set()
+    joined: dict[int, list] = {}
+    texts = [j for j, l in enumerate(lines) if not NUMBER_ONLY.match(l[0])]
+    for i, l in enumerate(lines):
+        if not NUMBER_ONLY.match(l[0]):
+            continue
+        best = None
+        for j in texts:
+            if j in used:
+                continue
+            t = lines[j]
+            gap = t[1] - l[3]
+            if gap < -0.5 * lh or gap > 2.5 * lh:
+                continue
+            ov = min(l[4], t[4]) - max(l[2], t[2])
+            if ov < 0.4 * min(l[4] - l[2], t[4] - t[2]):
+                continue
+            if best is None or gap < best[0]:
+                best = (gap, j)
+        if best is not None:
+            j = best[1]
+            used.add(j)
+            t = lines[j]
+            joined[i] = [f"{l[0].strip()} {t[0].strip()}", min(l[1], t[1]), min(l[2], t[2]), max(l[3], t[3]), max(l[4], t[4]),
+                         *l[5:6]]
+    return [joined.get(i, l) for i, l in enumerate(lines) if i not in used]
 
 
 def numbers(s: str) -> list[int]:
@@ -61,11 +107,12 @@ def numbers(s: str) -> list[int]:
 # ---- text blocks ------------------------------------------------------------------------------------
 
 
-def blocks(lines: list[list], dash: bool = False) -> list[dict]:
+def blocks(lines: list[list], dash: bool = False, headings: list[str] | None = None) -> list[dict]:
     """OCR lines grouped into blocks: lines that overlap in x and follow each other closely in y. Numbered in
     reading order (left column first, then down). Each: box, the lines' indexes, how many look like clue lines
     (dash: a number and a dash count too, CLUE_NUM_DASH), whether one is an ACROSS or DOWN heading."""
     num = CLUE_NUM_DASH if dash else CLUE_NUM
+    head = heading_re(headings)
     n = len(lines)
     if not n:
         return []
@@ -99,7 +146,7 @@ def blocks(lines: list[list], dash: bool = False) -> list[dict]:
         nums = sorted({int(m.group(1)) for i in g if (m := num.match(lines[i][0]))})
         out.append({"box": box, "lines": g, "clue_lines": sum(1 for i in g if num.match(lines[i][0])),
                     "numbers": nums, "first": lines[g[0]][0].strip()[:60],
-                    "heading": next((lines[i][0].strip().upper()[:5] for i in g if HEADING.match(lines[i][0])), None)})
+                    "heading": next((lines[i][0].strip().upper()[:5] for i in g if head.match(lines[i][0])), None)})
     colw = max(40.0, 12 * lh)
     out.sort(key=lambda b: (round(b["box"][0] / colw), b["box"][1]))
     for k, b in enumerate(out, 1):
@@ -224,6 +271,28 @@ def _lined_up(a: dict, b: dict) -> str | None:
         if -JOIN_OVERLAP * pitch <= gap <= JOIN_GAP * pitch:
             return "stacked"
     return None
+
+
+def covered_by_drawn(found: list[dict], drawn: list[dict], share: float = 0.5) -> tuple[list[dict], list[dict]]:
+    """(the finder's grids a drawn grid does not cover, a record of those it does). A person draws a grid where the
+    finder missed it or found it only in part (a row short, split in pieces); the drawn grid stands for the printed
+    grid, so a finder grid with at least `share` of its area inside a drawn grid's box is dropped, not kept beside it
+    as a second copy (the Richmond Planet, 1924-25: 30 grids found a row short or split, each drawn whole). The
+    record keeps what was dropped (box, size, which drawn grid) for the page's views."""
+    def inside(a, b):
+        w = max(0, min(a[2], b[2]) - max(a[0], b[0]))
+        h = max(0, min(a[3], b[3]) - max(a[1], b[1]))
+        area = max(1, (a[2] - a[0]) * (a[3] - a[1]))
+        return w * h / area
+    kept, covered = [], []
+    for g in found:
+        by = [j for j, d in enumerate(drawn) if inside(g["box"], d["box"]) >= share]
+        if by:
+            covered.append({"k": g["k"], "box": g["box"], "rows": g["rows"], "cols": g["cols"], "from": g.get("from"),
+                            "drawn": by[0], "share": round(inside(g["box"], drawn[by[0]]["box"]), 3)})
+        else:
+            kept.append(g)
+    return kept, covered
 
 
 def join_split(grids: list[dict]) -> list[dict]:
@@ -398,14 +467,18 @@ def build(rules: dict, issue: str, scans_dir: Path, drawn: dict | None = None) -
                           "versions": data.get("versions")})
         for p in data["pages"]:
             extra_g = (drawn or {}).get((sc["scan"], p["leaf"]), [])
+            covered = []
             if extra_g:
                 n = len(p["grids"])
-                p = {**p, "grids": p["grids"] + [{**g, "k": n + j} for j, g in enumerate(extra_g)]}
+                kept, covered = covered_by_drawn(p["grids"], extra_g)
+                p = {**p, "grids": kept + [{**g, "k": n + j} for j, g in enumerate(extra_g)]}
             # text blocks from the lines outside the grids (a grid's printed numbers are OCR lines too)
             boxes = [g["box"] for g in p["grids"]]
             outside = [l for l in p["lines"] if not any(b[0] <= (l[1] + l[3]) / 2 <= b[2] and b[1] <= (l[2] + l[4]) / 2 <= b[3]
                                                         for b in boxes)]
-            bl = blocks(outside, dash=bool(rules.get("clue_number_dash")))
+            if rules.get("clue_number_column"):
+                outside = join_number_column(outside)
+            bl = blocks(outside, dash=bool(rules.get("clue_number_dash")), headings=rules.get("clue_headings"))
             grids = join_split([{"id": grid_id(s, p["leaf"], g["k"]), "box": g["box"], "quad": g["quad"], "rows": g["rows"],
                                  "cols": g["cols"], "filled": g["filled"], "cells": g["cells"], "pitch": g["pitch"],
                                  "from": g["from"]} for g in p["grids"]])
@@ -414,7 +487,8 @@ def build(rules: dict, issue: str, scans_dir: Path, drawn: dict | None = None) -
                           "grids": grids, "lines": len(p["lines"]),
                           "blocks": [{k: b[k] for k in ("id", "box", "clue_lines", "heading", "numbers", "first")} | {"n": len(b["lines"])}
                                      for b in bl],
-                          "pointers": pointers(p, extra)})
+                          "pointers": pointers(p, extra),
+                          **({"covered_by_drawn": covered} if covered else {})})
     dups = duplicates(pages)
     # where each pointer's folios are, per scan
     by_folio: dict[tuple[int, int], list[int]] = {}
@@ -426,6 +500,8 @@ def build(rules: dict, issue: str, scans_dir: Path, drawn: dict | None = None) -
             ptr["leaves"] = sorted({lf for n in ptr["folios"] for lf in by_folio.get((p["s"], n), [])})
     return {"format": FORMAT, "version": VERSION, "issue": issue, "publication": rules["publication"],
             "made": F.now(), "tool": F.TOOL, **({"clue_number_dash": True} if rules.get("clue_number_dash") else {}),
+            **({"clue_number_column": True} if rules.get("clue_number_column") else {}),
+            **({"clue_headings": rules["clue_headings"]} if rules.get("clue_headings") else {}),
             "scans": out_scans, "pages": pages, "duplicates": dups,
             "counts": {"pages": len(pages), "grids": sum(len(p["grids"]) for p in pages),
                        "filled": sum(1 for p in pages for g in p["grids"] if g["filled"]),
