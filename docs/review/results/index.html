@@ -221,6 +221,29 @@ function repeatsOut(b) {
   return `<div class="small" style="margin-top:6px"><b>Repeats confirmed, out of the count</b> <span class="muted">(issues/&lt;issue&gt;/decisions.jsonl; the latest decision on a grid stands)</span></div>
     <ul class="items">${b.repeats_out.map(w => `<li>${w.thumb ? `<span class="th" data-th="${esc(JSON.stringify(w.thumb))}"></span>` : ""}<a href="${esc(callLink(`/review/count/?pub=${w.pub}&issue=${w.issue}`))}">${esc(w.pid)}</a> ${esc(w.title || "")} <span class="muted">the same page as ${esc(w.same_as)}, confirmed by ${esc(w.by)} ${esc((w.at || "").slice(0, 10))}</span>${!SITE ? ` <button data-rp="${esc(JSON.stringify({pub: w.pub, issue: w.issue, grid: w.grid, same_as: w.same_as}))}" data-agree="0">Undo: not the same</button>` : ""}</li>`).join("")}</ul>`;
 }
+// a publication rule the run proposes (rules/run.json standing_headings, not yet decided): one question for the
+// owner, with every puzzle that waits on it; Yes / No record who decided and when in the rule
+function rulesProposed(b) {
+  if (!(b.rules_proposed || []).length) return "";
+  return `<div class="small" style="margin-top:6px"><b>Publication rules waiting for a decision</b> <span class="muted">(rules/run.json; the puzzles take the answer in at their next decide)</span></div>
+    <ul class="items">${b.rules_proposed.map(r => `<li><b>Is “${esc(r.name)}” the paper's standing heading (a ${esc(r.as)}), not each puzzle's title?</b>
+      <div class="small muted">${esc(r.why)} (${esc(r.source)})</div>
+      <div class="small">${r.pids.length} puzzle(s) wait on it: ${r.pids.map(p => `<a href="${esc(callLink(PAGE_OF(p)))}">${esc(p)}</a>`).join(", ")}</div>
+      ${!SITE ? `<button data-rule="${esc(JSON.stringify({pub: r.pub, rule: r.rule, name: r.name}))}" data-agree="1">Yes: a ${esc(r.as)}, not a title</button> <button data-rule="${esc(JSON.stringify({pub: r.pub, rule: r.rule, name: r.name}))}" data-agree="0">No: leave it as read</button>` : ""}</li>`).join("")}</ul>`;
+}
+const PAGE_OF = p => `/review/puzzle/?p=${p}`;
+document.addEventListener("click", async ev => {
+  const b = ev.target.closest("button[data-rule]");
+  if (!b) return;
+  const by = document.getElementById("who").value.trim();
+  if (!by) { alert("Type your name first (it is recorded with the decision)."); return; }
+  localStorage.setItem("blitz-name", by);
+  const r = await fetch("/api/results/decide-rule", {method: "POST", headers: {"Content-Type": "application/json"},
+    body: JSON.stringify({...JSON.parse(b.dataset.rule), by, agree: b.dataset.agree === "1"})});
+  if (!r.ok) { alert((await r.json()).error); return; }
+  b.parentElement.insertAdjacentHTML("beforeend", ` <span class="pill pass">recorded in rules/run.json: the puzzles take it in at their next decide</span>`);
+  b.parentElement.querySelectorAll("button[data-rule]").forEach(x => x.disabled = true);
+});
 function partsOut(b) {   // a grid a person said is part of another (the finder split one printed grid in two)
   if (!(b.parts_out || []).length) return "";
   return `<div class="small" style="margin-top:6px"><b>Parts of a split grid, out of the count</b> <span class="muted">(issues/&lt;issue&gt;/decisions.jsonl; the latest decision on a grid stands)</span></div>
@@ -307,7 +330,7 @@ function drawRun(r) {
       ${boxesLine(b.boxes)}
       ${editionLine(b)}
       <div class="small" style="margin-top:6px"><b>The cost line</b></div>${costLine(b.cost)}
-      <div class="small" style="margin-top:6px"><b>The ship queue: what waits for a person before a puzzle ships</b> <span class="muted">(each opens its call; separate from the audit above, and optional for the auditor)</span></div>${waitsList(b)}${repeatsOut(b)}${partsOut(b)}
+      <div class="small" style="margin-top:6px"><b>The ship queue: what waits for a person before a puzzle ships</b> <span class="muted">(each opens its call; separate from the audit above, and optional for the auditor)</span></div>${rulesProposed(b)}${waitsList(b)}${repeatsOut(b)}${partsOut(b)}
       <div class="small" style="margin-top:6px"><b>Letter corrections applied, unconfirmed</b> <span class="muted">(a reader proposed each; the edition applies it with a note; a reading call that keeps the print undoes it)</span></div>${unconfirmedList(b)}
       <details><summary class="small">the puzzles (${b.rows.length})</summary><table><tr><th>puzzle</th><th>title</th><th>state</th><th>grade</th><th>xdid</th><th>tokens</th></tr>
         ${b.rows.map(x => `<tr><td><a href="${esc(callLink("/review/puzzle/?p=" + x.pid))}">${esc(x.pid)}</a></td><td>${esc(x.title)}</td><td>${esc(x.state)}${x.shipped_before ? " (shipped before)" : ""}</td><td>${esc(x.grade || "")}</td><td class="mono">${esc(x.xdid)}</td><td class="n">${fmt(x.model.tokens)}</td></tr>`).join("")}</table></details>`).join("")}`;
