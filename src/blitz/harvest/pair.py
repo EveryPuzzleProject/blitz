@@ -8,7 +8,9 @@ answer grids). They are ordered by the publication's era rule (where its keys ra
 issue distance, then by the issue's own pointer (the page the puzzle says its answers are on, or a key headed
 with the puzzle's page), then by printed title, then by fewest squares that disagree. One candidate ahead of
 the rest is paired; several level ones are listed for the readers to choose (and their choice recorded); none
-holds the puzzle on `pages (solution)`. A pairing a person pinned (rules/pins.tsv) is kept as it is.
+holds the puzzle on `pages (solution)`. A pairing a person pinned (rules/pins.tsv) is kept as it is; a pin whose
+key_issue is `unsolved` sends the puzzle to the readers with no key (a person's call: read it unsolved now, the key
+is added when found, as a decision).
 """
 from __future__ import annotations
 
@@ -90,16 +92,42 @@ def era_rank(rule: dict, rel: str) -> int:
     return len(where)
 
 
+def word_list(rule: dict, issue: str, order: list[str], pagess: dict) -> dict | None:
+    """An era whose answers ran as a list of words, not a solved grid (rules.json `keys`: `"form": "word list"`,
+    `"at"`: how many issues later; the Afro-American's own puzzles of 1924-25, answered two weeks later in a puzzle
+    corner): the page of the issue `at` issues on, as this puzzle's solution page. No pattern can fit a list, so this
+    is the rule's pairing, not a match: it has no box, and the readers are told it is a list and to check it is this
+    puzzle's (as with the World's printed pointer). None when the rule names no list, the issue is past the
+    issue list, or that issue has not one main-scan page (or one with an answers heading) to name."""
+    if rule.get("form") != "word list":
+        return None
+    j = order.index(issue) + int(rule.get("at", rule.get("window", 1)))
+    if j >= len(order) or order[j] not in pagess:
+        return None
+    ki = order[j]
+    main = [p for p in pagess[ki]["pages"] if p["s"] == 0]
+    if len(main) > 1:
+        main = [p for p in main if any(ptr["kind"] == "answer-heading" for ptr in p.get("pointers") or [])]
+    if len(main) != 1:
+        return None
+    p = main[0]
+    return {"issue": ki, "source": _src(pagess[ki], p), "scan": p["scan"], "leaf": p["leaf"], "page": p["id"], "box": None,
+            "by": "the era rule (word list)", "key": "word list", "mismatches": None, "relation": relation(issue, ki, order),
+            "pointer": False, "title_match": False, "form": "word list",
+            "how": f"the era rule (rules/harvest.json keys: answers printed as a list of words {rule.get('at', rule.get('window', 1))} "
+                   "issue(s) later, not a solved grid); no pattern can fit a list, so the readers check it is this puzzle's"}
+
+
 def pins(rules: dict) -> dict[tuple[str, int], dict]:
     """{(puzzle issue, grid leaf): pin} from rules/pins.tsv (issue, leaf, key_issue, key_scan, key_leaf, key_box,
-    by, note)."""
+    by, note). key_issue `unsolved`: read the puzzle with no key for now (key_scan, key_leaf, key_box empty)."""
     f = Path(rules["_repo"]) / "rules" / "pins.tsv"
     if not f.exists():
         return {}
     out = {}
     with open(f, encoding="utf-8") as fh:
         for r in csv.DictReader(fh, delimiter="\t"):
-            out[(r["issue"], int(r["leaf"]))] = {**r, "key_leaf": int(r["key_leaf"]),
+            out[(r["issue"], int(r["leaf"]))] = {**r, "key_leaf": int(r["key_leaf"] or -1),
                                                  "key_box": json.loads(r["key_box"]) if r.get("key_box") else None}
     return out
 
@@ -244,6 +272,10 @@ def pair(rules: dict, repo: Path, issues: list[str], xword_ocr: Path, cache: Pat
         rec = {"pid": z["pid"], "title": z["title"], "size": z["size"], "rule": rule.get("where"), "window": w["win"]}
         out[i]["puzzles"].append(rec)
         pin = pinned.get((i, w["page"]["leaf"]))
+        if pin and pin.get("key_issue") == "unsolved":
+            rec["decision"] = "unsolved"
+            rec["pinned_unsolved"] = f"a person said to read it unsolved ({pin.get('by', '')}): {pin.get('note', '')}".strip()
+            continue
         if pin and pin["key_leaf"] < 0:
             rec["decision"] = "none"
             rec["pinned_none"] = f"a person said no key was printed ({pin.get('by', '')}): {pin.get('note', '')}".strip()
@@ -300,6 +332,11 @@ def pair(rules: dict, repo: Path, issues: list[str], xword_ocr: Path, cache: Pat
         cands.sort(key=lambda c: c["rank"])
         rec["candidates"] = cands
         if not cands:
+            wl = word_list(rule, i, order, pagess)
+            if wl:   # no key grid fits, and the era printed its answers as a list of words: the rule's page, unchecked
+                rec["decision"] = "paired"
+                rec["paired"] = wl
+                continue
             rec["decision"] = "none"
             continue
         top = [c for c in cands if c["rank"][:4] == cands[0]["rank"][:4]]
@@ -375,13 +412,20 @@ def apply(repo: Path, pairing: dict) -> None:
             s = r["paired"]
             pages.append({"source": f"{s.get('source', 'ia')}:{s['scan']}",
                           "scan": s["scan"], "leaf": s["leaf"], "role": "solution", "area": s.get("box"),
+                          **({"form": s["form"]} if s.get("form") else {}),
                           "area_from": ("pinned by a person" if dec == "pinned" else
+                                        "no area: a list of words, not a grid, named by the era rule" if s.get("form") else
                                         f"the {s['by']} ({s['key']}): {s['mismatches']} squares disagree with the puzzle's"),
                           "how": s.get("how") or (f"paired (pair/1): {s['relation']}"
                                                   + (", the page the issue points to" if s.get("pointer") else "")
                                                   + (", same printed title" if s.get("title_match") else "")
                                                   + f"; {len(r.get('candidates', []))} candidate(s) in the window")})
             says = f"solution paired: {s['scan']} leaf {s['leaf']}"
+            if state == "held" and not held:
+                state = "located"
+        elif dec == "unsolved":
+            lb["unsolved"] = r["pinned_unsolved"]
+            says = "solution: none; " + r["pinned_unsolved"]
             if state == "held" and not held:
                 state = "located"
         elif dec == "choose":
@@ -397,6 +441,8 @@ def apply(repo: Path, pairing: dict) -> None:
         if not held:
             lb.pop("held")
         p["pages"] = pages
+        if dec != "unsolved":
+            lb.pop("unsolved", None)
         lb["pairing"] = {"version": VERSION, "decision": dec, "pairing_json": "issues/" + pairing["issue"] + "/pairing.json"}
         if not held:
             lb.pop("held", None)
