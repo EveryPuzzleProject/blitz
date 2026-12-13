@@ -569,3 +569,24 @@ def test_two_clue_sets_marks_make_the_difficulty_when_the_name_has_none():
     named = edition.make(xd.replace("Title: Bits", "Title: Bits \u2605\u2605"))   # marks after the name come first
     assert "Difficulty: \u2605\u2605\n" in named["text"] and named["difficulty"]["from"] == "title"
     assert edition.make(xd.replace("Clue sets:", "Sets:"))["difficulty"] is None
+
+
+def test_shipping_twice_with_nothing_changed_writes_nothing(tmp_path):
+    """Run once: a second write whose inputs are the same leaves the record and every as-shipped file as they were,
+    their `at` included (collegian #18: one write rewrote all 117 as-shipped files for their `at` alone). A change in
+    what ships is written, with its new `at`."""
+    repo, proofs = ship_one(tmp_path)
+    rule = Rule(ai_ready="both", owner=(OWNER,), owner_ids=(ACCT,))
+    f = write_record(repo, plan(repo, proofs, rule, "b"))
+    files = [f, *sorted((f.parent / "b" / "as-shipped").glob("*.json"))]
+    assert len(files) == 2
+    for x in files:  # stamped long ago: a rewrite would show as a new `at`
+        d = json.loads(x.read_text(encoding="utf-8"))
+        x.write_text(json.dumps({**d, "at": "2000-01-01T00:00:00+00:00"}, ensure_ascii=False, indent=1) + "\n", encoding="utf-8", newline="\n")
+    before = {x: x.read_bytes() for x in files}
+    write_record(repo, plan(repo, proofs, rule, "b"))
+    assert all(x.read_bytes() == b for x, b in before.items())
+    ledger_add(repo, publish())                                                             # the edition is published: the record changes
+    write_record(repo, plan(repo, proofs, rule, "b"))
+    rec = json.loads(f.read_text(encoding="utf-8"))
+    assert rec["at"] != "2000-01-01T00:00:00+00:00" and rec["edition_published"]["published"]

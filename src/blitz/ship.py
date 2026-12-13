@@ -3741,8 +3741,25 @@ def stale_as_shipped(keys, batch: str, docs: dict) -> list[str]:
     return sorted(k for k in keys if k.startswith(prefix) and k.endswith(".json") and k[len(prefix):-5] not in docs)
 
 
+def _write_if_changed(f: Path, doc: dict) -> bool:
+    """doc as JSON into f, unless f already holds it but for its `at` (when it was written): then f is left as it is,
+    `at` and all, and False is returned. Run once (CLAUDE.md): shipping again with nothing changed rewrites nothing
+    (collegian #18, 2026-12-13: a write that re-shipped 42 puzzles rewrote all 117 as-shipped files for their `at`)."""
+    if f.exists():
+        try:
+            old = json.loads(f.read_text(encoding="utf-8"))
+        except ValueError:
+            old = None
+        if isinstance(old, dict) and {k: v for k, v in old.items() if k != "at"} == {k: v for k, v in doc.items() if k != "at"}:
+            return False
+    f.write_text(json.dumps(doc, ensure_ascii=False, indent=1) + "\n", encoding="utf-8", newline="\n")
+    return True
+
+
 def write_as_shipped(folder: Path, p: dict, rec: dict, public: bool = True) -> list[Path]:
-    """as_shipped() into folder/AS_SHIPPED/<pid>.json; files of puzzles that no longer pass are removed."""
+    """as_shipped() into folder/AS_SHIPPED/<pid>.json; files of puzzles that no longer pass are removed. A puzzle whose
+    as-shipped file would change only in its `at` keeps its file (_write_if_changed): its `at` stays the time it was
+    shipped as it is."""
     d = Path(folder) / AS_SHIPPED
     docs = as_shipped(p, rec, public)
     d.mkdir(parents=True, exist_ok=True)
@@ -3752,7 +3769,7 @@ def write_as_shipped(folder: Path, p: dict, rec: dict, public: bool = True) -> l
     out = []
     for pid, doc in docs.items():
         f = d / f"{pid}.json"
-        f.write_text(json.dumps(doc, ensure_ascii=False, indent=1) + "\n", encoding="utf-8", newline="\n")
+        _write_if_changed(f, doc)
         out.append(f)
     return out
 
@@ -3768,7 +3785,7 @@ def write_record(repo: Path, p: dict) -> Path:
         from . import edition
         p["edition_run"] = edition.run(repo, p["pub"], plan=p)
     rec = record(p)
-    f.write_text(json.dumps(rec, ensure_ascii=False, indent=1) + "\n", encoding="utf-8", newline="\n")
+    _write_if_changed(f, rec)  # the record too: a write that changes nothing leaves it, and its `at`, as it was
     write_as_shipped(f.parent / p["batch"], p, rec)
     return f
 
