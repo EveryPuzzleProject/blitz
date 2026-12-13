@@ -548,7 +548,7 @@ function draw() {
     ${P.txText ? '' : pagesCard(p)}
     <div class="cols">
       <div class="card"><h2 style="margin-top:0">Headers</h2><div class="vals">${heads.map(row).join('')}</div>
-        ${(p.shipped?.headers || []).length ? `<h2>Headers the ship added</h2><p class="small muted">In the shipped xd, not in the transcription: each with where it came from.</p><ul class="small calls">${p.shipped.headers.map(h => `<li><b>${esc(h.header)}</b>: ${/^https?:/.test(h.value) ? `<a href="${esc(h.value)}" target="_blank" rel="noopener">${esc(h.value)}</a>` : esc(h.value)} <span class="muted">(${esc(h.from)})</span></li>`).join('')}</ul>` : ''}
+        ${(!p.withdrawn && p.shipped?.headers || []).length ? `<h2>Headers the ship added</h2><p class="small muted">In the shipped xd, not in the transcription: each with where it came from.</p><ul class="small calls">${p.shipped.headers.map(h => `<li><b>${esc(h.header)}</b>: ${/^https?:/.test(h.value) ? `<a href="${esc(h.value)}" target="_blank" rel="noopener">${esc(h.value)}</a>` : esc(h.value)} <span class="muted">(${esc(h.from)})</span></li>`).join('')}</ul>` : ''}
         ${CHECK ? '' : `<h2>Grid <span class="small muted">${esc(t.grid.length ? t.grid[0].length + 'x' + t.grid.length : '')}</span>${badges('grid')}</h2>${gridHtml(t.grid)}`}
         ${t.notes.length ? `<h2>Notes in the transcription</h2><ul class="small">${t.notes.map(n => `<li>${esc(n)}</li>`).join('')}</ul>` : ''}
         <h2>How it got here</h2><ul class="small calls">${(p.log || []).slice(-10).map(logLine).join('')}</ul>
@@ -593,6 +593,9 @@ function drawPages(p) {
 function shippedLine(p) {
   const s = p.shipped;
   if (!s) return '';
+  const w = p.withdrawn;   // blitz puzzle withdraw: its xd/ file and edition are gone; the xdid is kept for its next ship
+  if (w) return `<p class="small"><b>Withdrawn</b> on ${esc(w.at || '')}: the xd it shipped as <span class="mono">${esc(s.xdid)}</span> (${esc((s.at || '').slice(0, 10))}, batch ${esc(s.batch)}) and its edition were taken out.
+    <span class="muted">Why: ${esc(w.why || '')} (${esc(w.by || '')})</span>. It ships again under the same id once it passes.</p>`;
   const e = s.edition || {}, m = s.manifest || {};
   const now = p.state === 'shipped' ? 'Shipped' : 'Shipped before; a call since has it waiting, and the shipped xd and edition stand until it ships again';
   return `<p class="small"><b>${now}</b> as <span class="mono">${esc(s.xdid)}</span> (${esc(s.xdid_from || '')}) on ${esc((s.at || '').slice(0, 10))}, batch ${esc(s.batch)}, grade ${esc(s.grade || '')} ·
