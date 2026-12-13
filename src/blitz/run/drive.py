@@ -548,7 +548,7 @@ class Drive:
                 continue
             have = set(F.readings(d))
             # a reading made from other pages than the puzzle has now (located again) is read again, in its place
-            redo = RD.stale(d) if len(F.voting(d)) >= 2 else []
+            redo = RD.stale(d, self.o.cache) if len(F.voting(d)) >= 2 else []
             if len(F.voting(d)) >= 2 and not redo:
                 # located again (its map changed) from the very pages its readings were made from: they stand, and
                 # the puzzle is decided again on them (settle), with no model run
@@ -596,7 +596,7 @@ class Drive:
         from . import compare
         from . import read as RD
         todo = [(pid, d) for pid, d in self.puzzles().items() if self.state(d) == "read" and len(F.voting(d)) >= 2
-                and not RD.stale(d)]   # a reading still to be read again: decided once both are in
+                and not RD.stale(d, self.o.cache)]   # a reading still to be read again: decided once both are in
         self.say(f"settle: {len(todo)} puzzle(s) read and not yet decided")
         if self.o.dry_run:
             return

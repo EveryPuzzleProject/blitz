@@ -99,12 +99,55 @@ def test_the_world_ships_in_the_field_form(tmp_path):
     assert formats.xd_form(text) == "field" and [m for k, m in formats.check_xd(text) if k == "problem"] == []
 
 
+def test_the_field_form_cites_a_key_only_with_letters_and_names_unreadable_clues(tmp_path):
+    (tmp_path / "papers.tsv").write_text("id\tname\nminneapolis-journal\tThe Minneapolis Journal\n", encoding="utf-8")
+    sol = {"role": "solution", "paper": "minneapolis-journal", "date": "1914-09-06", "page": "61", "file": "pages/k.jpg"}
+    grid = {"role": "grid", "paper": "minneapolis-journal", "date": "1914-08-30", "page": "60", "file": "pages/g.jpg"}
+    p = {"issue": "1914-08-30", "pages": [grid, sol], "world": {"number": 35}}
+    blank = "Title: T\n\n\n...\n.#.\n...\n\n\nA1. Feline\nA3. Buzz[unreadable]\n\nD1. Taxi\nD2. Toe\n"
+    text, headers = W.field_form(blank, p, tmp_path)
+    assert "Solution-Source" not in text
+    inc = next(h for h in headers if h["header"] == "Incomplete")["value"]
+    assert "no printed answer key found" in inc and "prints another puzzle's" in inc and "A3" in inc
+    text, headers = W.field_form(blank.replace("...\n.#.\n...", "CAT\nA#O\nBEE"), p, tmp_path)
+    assert "Solution-Source: Minneapolis Journal, 1914-09-06, p. 61" in text
+    assert next(h for h in headers if h["header"] == "Incomplete")["value"].startswith("part of A3 can't be read")
+
+
+def test_the_field_form_notes_a_key_letter_read_from_sense_on_each_clue_through_it(tmp_path):
+    (tmp_path / "papers.tsv").write_text("id\tname\n", encoding="utf-8")
+    p = {"issue": "1914-08-30", "pages": [], "world": {"number": 35},
+         "decision": {"key_letters_from_sense": [{"value": "cell:r2c2", "printed": "F", "meant": "A", "by": "reading 1", "why": "blot"}]}}
+    text, _ = W.field_form(HEAD + GRID + CLUES, p, tmp_path)
+    notes = [ln for ln in text.splitlines() if "^Note:" in ln]
+    assert [ln.split(" ")[0] for ln in notes] == ["A2", "D1"] and "reads like F; A fits" in notes[0]
+    assert "\nCAT\n" in text   # the grid keeps the letter that fits
+    from blitz import edition
+    ed = edition.make(text, [{"key": "cell:r2c2", "printed": "F", "meant": "A", "by": "r", "kind": "a key letter read from sense"}],
+                      [], (), [], [], {})
+    assert ed["corrections"][0]["done"] == "noted"
+
+
 def test_an_unknown_xd_form_is_refused(tmp_path, monkeypatch):
     d = make(tmp_path, HEAD + GRID + CLUES, {"xd_form": "nope", "headers_not_printed": [{"header": "Author"}]})
     settle(d, tmp_path)
     monkeypatch.setattr(ship, "assign_xdid", lambda repo, p: ("nyw1914-08-30", "test", None))
     out = ship.ship(d, tmp_path, batch="b")
     assert out["status"] == "refused" and "xd_form 'nope'" in out["why"]
+
+
+def test_a_shipped_puzzle_ships_again_when_its_form_changes(tmp_path, monkeypatch):
+    d = make(tmp_path, HEAD + GRID + CLUES, {"xd_form": "world", "headers_not_printed": [{"header": "Author", "why": "x", "source": "y"}]})
+    (tmp_path / "papers.tsv").write_text("id\tname\n", encoding="utf-8")
+    settle(d, tmp_path)
+    monkeypatch.setattr(ship, "assign_xdid", lambda repo, p: ("nyw1914-08-30", "test", None))
+    import blitz.edition as E
+    monkeypatch.setattr(E, "run", lambda *a, **k: {"made": 0, "remade": 0, "unchanged": 0, "held": 0})
+    assert ship.ship(d, tmp_path, batch="b")["status"] == "shipped"
+    assert ship.ship(d, tmp_path, batch="b")["status"] == "unchanged"
+    real = W.field_form
+    monkeypatch.setitem(ship.FORMS, "world", lambda: lambda t, p, r: (real(t, p, r)[0] + "\n", real(t, p, r)[1]))
+    assert ship.ship(d, tmp_path, batch="b")["status"] == "reshipped"   # the form changed: the xd it ships as is another
 
 
 def tsv(path: Path, rows: list[dict]) -> None:
@@ -150,6 +193,51 @@ def test_the_key_is_the_recorded_one_then_a_link_then_the_next_sundays_solution_
     t = tables(tmp_path / "d", [grid_j], [])
     assert t.solution(35, t.copies(35)) == (None, "no page with this puzzle's solution: no printing records it, no link, "
                                                   "no next-Sunday solution box saved")
+
+
+def test_a_key_page_checked_no_is_passed_over_for_the_next_copy(tmp_path):
+    grid_j = pr(file="MJ_42.jpg", paper="minneapolis-journal", date="1914-08-30", world_no="35")
+    grid_p = pr(file="PP_65.jpg", paper="pittsburgh-press", date="1914-09-06", world_no="35")
+    late_j = pr(file="MJ_61.jpg", paper="minneapolis-journal", date="1914-09-13", world_no="37", solution_label="Solution to last week's")
+    box_p = pr(file="PP_67.jpg", paper="pittsburgh-press", date="1914-09-13", world_no="36", solution_label="Solution to last week's")
+    t = tables(tmp_path / "a", [grid_j, grid_p, late_j, box_p], [])
+    assert t.solution(35, t.copies(35))[0]["file"] == "MJ_61.jpg"   # the Journal's own next box, a week late
+    no = {"puzzle_page": "MJ_42.jpg", "solution_page": "MJ_61.jpg", "kind": "grid", "verdict": "no", "checked_by": "readers"}
+    t = tables(tmp_path / "b", [grid_j, grid_p, late_j, box_p], [no])
+    sol, how = t.solution(35, t.copies(35))
+    assert sol["file"] == "PP_67.jpg" and "passed over: MJ_61.jpg" in how
+
+
+def test_a_key_both_readers_reject_is_recorded_and_the_puzzle_relinked(tmp_path, monkeypatch):
+    grid_j = pr(file="MJ_42.jpg", paper="minneapolis-journal", date="1914-08-30", world_no="35")
+    grid_p = pr(file="PP_65.jpg", paper="pittsburgh-press", date="1914-09-06", world_no="35")
+    late_j = pr(file="MJ_61.jpg", paper="minneapolis-journal", date="1914-09-13", world_no="37", solution_label="Solution to last week's")
+    box_p = pr(file="PP_67.jpg", paper="pittsburgh-press", date="1914-09-13", world_no="36", solution_label="Solution to last week's")
+    t = tables(tmp_path, [grid_j, grid_p, late_j, box_p], [])
+    tsv(t.repo / "links.tsv", [{"puzzle_page": "x", "solution_page": "y", "next_page": "", "kind": "grid", "verdict": "yes",
+                                "checked_by": "t", "note": ""}])
+    where = {f"pages/{p['file']}": (p["paper"] + "-" + p["date"], 0) for p in (grid_j, grid_p, late_j, box_p)}
+    monkeypatch.setattr(W, "leaves", lambda scans, xo=None: where)
+    p = W.puzzle_json(W.Tables(t.repo, t.scans), where, 35, "b")
+    assert p["world"]["solution"] == "MJ_61.jpg"
+    d = t.repo / "puzzles" / p["id"]
+    (d / "readings").mkdir(parents=True)
+    p["state"] = "waiting"
+    F.save(d, "puzzle.json", p)
+    (t.repo / "batches").mkdir()
+    tsv(t.repo / "batches" / "b.tsv", [{"pid": p["id"], "added": "", "by": "", "note": ""}])
+    for n, note in ((1, "GRID: 3x3\nKey used: none: s2-leaf0000 prints another puzzle's solution"), (2, "KEY USED: none: a diamond, not this square")):
+        (d / "readings" / f"{n}.xd").write_text("Title: T\n", encoding="utf-8")
+        F.save(d, f"readings/{n}.json", {"reading": n, "role": "reader", "notes": note, "pages": {}})
+    added = W.record_rejections(t.repo, "b", today="2026-12-13")
+    assert [(r["puzzle_page"], r["solution_page"], r["verdict"]) for r in added] == [("MJ_42.jpg", "MJ_61.jpg", "no")]
+    assert W.record_rejections(t.repo, "b") == []   # recorded once
+    out = W.relink(t.repo, t.scans, "b")
+    assert out[0]["status"] == "relinked, to read again" and "MJ_61.jpg → PP_67.jpg" in out[0]["why"]
+    q = F.load(d, "puzzle.json")
+    assert q["state"] == "located" and q["world"]["solution"] == "PP_67.jpg"
+    assert [g["file"] for g in q["pages"] if g["role"] == "solution"] == ["pages/PP_67.jpg"]
+    assert W.relink(t.repo, t.scans, "b") == []   # nothing changed since
 
 
 def test_numbers_arg():

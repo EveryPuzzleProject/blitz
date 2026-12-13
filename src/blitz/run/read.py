@@ -50,12 +50,26 @@ def given(p: dict) -> set[str]:
     return {page_name(pg, every) for pg in every}
 
 
-def stale(puzzle: Path) -> list[int]:
+def stale(puzzle: Path, cache: Path | None = None) -> list[int]:
     """The voting readings made from other pages than a reader is given now: the count located the puzzle again
-    (a map shown more pages, say), so they are read again, each in its place (collect --supersedes)."""
+    (a map shown more pages, say), so they are read again, each in its place (collect --supersedes). With the page
+    cache, a page of the same name whose image is another (a key linked anew: still s2-leaf0000) counts too: a
+    reading records each page's image hash."""
     p = F.load(puzzle, "puzzle.json") or {}
     now = given(p)
-    return [n for n in F.voting(puzzle) if set((F.load(puzzle, f"readings/{n}.json") or {}).get("pages") or {}) != now]
+    every = p.get("pages", []) + candidates(p) if p else []
+    shas = {}
+    if cache is not None:
+        for pg in every:
+            img = image_of(Path(cache), pg)
+            if img.exists():
+                shas[page_name(pg, every)] = F.sha(img)
+    out = []
+    for n in F.voting(puzzle):
+        rec = (F.load(puzzle, f"readings/{n}.json") or {}).get("pages") or {}
+        if set(rec) != now or any(rec.get(k) and rec[k] != v for k, v in shas.items()):
+            out.append(n)
+    return out
 
 
 def task_text(p: dict, names: dict[str, str]) -> str:

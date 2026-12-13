@@ -69,7 +69,16 @@ def corrected(text: str, corrections: list[dict]) -> tuple[str, list[str], list[
         key, printed, meant = c.get("key") or "", c.get("printed") or "", c.get("meant") or ""
         heads, _, clues = _read(text)
         done, note = "not applied", ""
-        if not mark_problem(c) and _TYPO_KEY.fullmatch(key) and not key.startswith("cell:"):
+        cell = re.fullmatch(r"cell:r(\d+)c(\d+)", key)
+        if cell and c.get("kind") == "a key letter read from sense":   # run/ship.py KEY_FROM_SENSE
+            # the grid already has the letter that fits (decide wrote it): the note says what the key prints there
+            _, grid, _ = _read(text)
+            r, k = int(cell[1]) - 1, int(cell[2]) - 1
+            if r < len(grid) and k < len(grid[r]) and grid[r][k] == meant:
+                done = "applied"   # decide set the letter that fits; this note is the correction's record
+                note = (f"The answer key's letter at row {r + 1}, column {k + 1} reads like '{printed}'; '{meant}' fits "
+                        f"its words, so the grid has '{meant}' (read from sense by a reader; no person has confirmed it).")
+        elif not mark_problem(c) and _TYPO_KEY.fullmatch(key) and not key.startswith("cell:"):
             cur = clues.get(key[5:]) if key.startswith("clue:") else heads.get(HEADER[_field(key)])
             if cur is not None and _count(cur, printed) == 1:  # the printed word, whole, once: the word meant takes its place
                 ek = key if key.startswith("clue:") else f"meta:{_field(key)}"
@@ -333,8 +342,11 @@ def make(text: str, marks: list[dict] = (), declines=(), labels=NOTE_LABELS, pri
         # transcription as a field. It does not hold the edition (a held edition's file is removed, so one reviewer's mark
         # would take a published puzzle back): the edition stays the transcription, and the mark is listed, not applied
         no = {(k, p, m) for k, p, m in declines}
-        rows = [{"key": k, "printed": pr, "meant": m, "by": c.get("by", ""), "done": "not applied",
-                 "note": "not in the xd yet: a field-form xd takes a correction as a field in its transcription (^Correction, <Header>-Correction)",
+        key_note = "in the xd: a ^Note on each clue through the square says what the key prints (blitz world field_form)"
+        rows = [{"key": k, "printed": pr, "meant": m, "by": c.get("by", ""),
+                 **({"done": "noted", "note": key_note} if c.get("kind") == "a key letter read from sense" and "^Note: the answer key's letter" in text
+                    else {"done": "not applied",
+                          "note": "not in the xd yet: a field-form xd takes a correction as a field in its transcription (^Correction, <Header>-Correction)"}),
                  **({"kind": c["kind"]} if c.get("kind") else {})}
                 for c in sorted(marks or [], key=_mark) for k, pr, m in [_mark(c)] if (k, pr, m) not in no]
         declined = [{k: c.get(k, "") for k in ("key", "printed", "meant", "by")} for c in marks or [] if _mark(c) in no]

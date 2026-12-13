@@ -160,6 +160,48 @@ def test_checks_find_numbering_and_answer_faults(tmp_path):
     assert "labels-match" in failed
 
 
+def test_a_text_both_readers_repeat_passes(tmp_path):
+    # early puzzles print the same short definition for two answers; two blind readers both read it so
+    rep = CLUES.replace("Feline", "A word of four parts.").replace("Taxi", "A word of four parts.")
+    d = make(tmp_path, HEAD + GRID + rep, HEAD + GRID + rep)
+    compare.run(d)
+    lines = {i: {"tightness": "tight", "boxes": [{"page": "s/1", "scan": "s", "leaf": 1, "box": [0, 10 * k, 9, 10 * k + 9]}]}
+             for k, i in enumerate(ALL)}
+    F.save(d, "trace.json", {"readings": [1, 2], "inputs": F.inputs(d, ["readings/1.xd", "readings/2.xd"]),
+                             "values": lines, "squares": {}})
+    ch = {c["code"]: c for c in checks.run(d)["checks"]}
+    assert ch["no-text-twice"]["ok"] is True and "A1, D1" in ch["no-text-twice"]["says"]
+
+
+def test_a_text_both_readers_put_in_two_slots_on_one_line_waits(tmp_path):
+    # both readers read one printed line into two slots, and trace matched both to that line: one box, a slip
+    rep = CLUES.replace("Feline", "A word of four parts.").replace("Taxi", "A word of four parts.")
+    d = make(tmp_path, HEAD + GRID + rep, HEAD + GRID + rep)
+    compare.run(d)
+    tight_trace(d, ALL)   # every value traced to the same box
+    ch = {c["code"]: c for c in checks.run(d)["checks"]}
+    assert ch["no-text-twice"]["ok"] is False and "share one box" in ch["no-text-twice"]["says"]
+
+
+def test_a_text_both_readers_repeat_with_one_slot_page_only_waits(tmp_path):
+    rep = CLUES.replace("Feline", "A word of four parts.").replace("Taxi", "A word of four parts.")
+    d = make(tmp_path, HEAD + GRID + rep, HEAD + GRID + rep)
+    compare.run(d)
+    tight_trace(d, ["clue:A1", "clue:A3", "clue:D2"])   # D1 has no box
+    ch = {c["code"]: c for c in checks.run(d)["checks"]}
+    assert ch["no-text-twice"]["ok"] is False and "D1 has no box" in ch["no-text-twice"]["says"]
+
+
+def test_a_text_repeated_in_other_slots_by_one_reader_waits(tmp_path):
+    # reader 1 has the text at A1 and D1, reader 2 at A1 and D2: the merge's repeat is not every reading's
+    one = CLUES.replace("Feline", "A word of four parts.").replace("Taxi", "A word of four parts.")
+    two = CLUES.replace("Feline", "A word of four parts.").replace("Digit on a foot", "A word of four parts.")
+    d = make(tmp_path, HEAD + GRID + one, HEAD + GRID + two)
+    compare.run(d)
+    ch = {c["code"]: c for c in checks.run(d)["checks"]}
+    assert ch["no-text-twice"]["ok"] is False and "A word of four parts." in ch["no-text-twice"]["says"]
+
+
 def test_shape_doubt_holds(tmp_path):
     d = make(tmp_path, HEAD + GRID + CLUES, HEAD + GRID + CLUES, "shape\t\tlikely\tsight\t\tcircled squares spell a word\n")
     compare.run(d)
@@ -417,3 +459,35 @@ def test_stop_rules_score_section_7():
 def test_parse_xd_does_not_take_a_clue_for_a_header():
     x = F.parse_xd("A1. Ratio: abbr. ~ AB\nD1. x ~ AC\n")
     assert x["headers"] == {} and set(x["clues"]) == {"A1", "D1"}
+
+
+def test_a_reading_made_from_another_image_of_the_same_page_name_is_stale(tmp_path):
+    # a key linked anew keeps its name (s2-leaf0000); the reading's recorded image hash tells the pages apart
+    d = make(tmp_path, HEAD + GRID + CLUES, HEAD + GRID + CLUES)
+    cache = tmp_path / "cache"
+    (cache / "s").mkdir(parents=True)
+    (cache / "s" / "leaf0001.jpg").write_bytes(b"the page the readers saw")
+    for n in (1, 2):
+        r = F.load(d, f"readings/{n}.json")
+        r["pages"] = {"leaf0001": F.sha(cache / "s" / "leaf0001.jpg")}
+        F.save(d, f"readings/{n}.json", r)
+    assert read.stale(d, cache) == [] and read.stale(d) == []
+    (cache / "s" / "leaf0001.jpg").write_bytes(b"another page under the same name")
+    assert read.stale(d, cache) == [1, 2] and read.stale(d) == []
+
+
+def test_a_key_letter_read_from_sense_over_another_shape_ships_with_a_note(tmp_path):
+    # the key's C reads like G; CAT and CAB fit C: the grid keeps C, and the edition says what the key prints
+    doubts = "cell r1c1\tC\tlikely\tcontext\tG\tbowl reads like G; CAT and CAB fit C\n"
+    d = make(tmp_path, HEAD + GRID + CLUES, HEAD + GRID + CLUES, doubts)
+    out = run_all(d)
+    assert out["decision"] == "ship"
+    assert out["key_letters_from_sense"] == [{"value": "cell:r1c1", "printed": "G", "meant": "C", "by": "reading 2",
+                                              "why": "bowl reads like G; CAT and CAB fit C"}]
+    from blitz import edition
+    from blitz.run import ship
+    marks = ship.marks(d)
+    assert [(m["key"], m["kind"]) for m in marks] == [("cell:r1c1", ship.KEY_FROM_SENSE)]
+    text, notes, rows = edition.corrected("Title: Tiny\n\n\nCAT\nA#O\nBEE\n\n\nA1. Feline ~ CAT\n", marks)
+    assert rows[0]["done"] == "applied" and "row 1, column 1 reads like 'G'; 'C' fits" in notes[0]
+    assert "CAT\nA#O" in text   # the grid is not changed: it already has the letter that fits
