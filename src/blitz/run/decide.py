@@ -34,7 +34,7 @@ from . import calls as C
 from . import folder as F
 from .checks import merge, run as run_checks
 
-VERSION = "decide/6"
+VERSION = "decide/7"  # 7: each waits_on entry names its kind (differ, wrong, guess, correction, nobox)
 
 
 class Stale(RuntimeError):
@@ -87,11 +87,12 @@ def run(puzzle: Path) -> dict:
         wrong = {v: c for v, c in wrong.items() if v != "header:Feature"}
     xs = {n: F.parse_xd((puzzle / "readings" / f"{n}.xd").read_text(encoding="utf-8")) for n in (a, b)}
     doubts = {n: F.read_doubts(puzzle / "readings" / f"{n}.doubts.tsv") for n in (a, b)}
-    held, waits, on = [], [], []   # on: [{value, why}] for each reason that names a value (the page links them)
+    held, waits, on = [], [], []   # on: [{value, why, kind}] for each reason that names a value (the page links them,
+    # grouped by kind: differ, wrong, guess, correction, nobox)
 
-    def wait_on(vid, why):
+    def wait_on(vid, why, kind):
         waits.append(f"{vid}: {why}")
-        on.append({"value": vid, "why": why})
+        on.append({"value": vid, "why": why, "kind": kind})
     for n in (a, b):
         waits += [f"reading {n}'s doubts.tsv {x}" for x in F.doubt_problems(xs[n], doubts[n])]
     shape = [f"reading {n}: {d.get('why', '')}" for n in (a, b) for d in doubts[n] if F.doubt_where(d.get("where", "")) == "shape"]
@@ -104,14 +105,14 @@ def run(puzzle: Path) -> dict:
     if not any(pg["role"] == "grid" for pg in p["pages"]):
         held.append("pages: no grid page located")
     for vid in m["unsettled"]:
-        wait_on(vid, f"the readings differ ({m['why'].get(vid, 'not adjudicated')})")
+        wait_on(vid, f"the readings differ ({m['why'].get(vid, 'not adjudicated')})", "differ")
     for vid, c in wrong.items():
-        wait_on(vid, c.get("waits") or "marked wrong")
+        wait_on(vid, c.get("waits") or "marked wrong", "wrong")
     for n in (a, b):
         for d in doubts[n]:
             w = F.doubt_where(d.get("where", ""))
             if d.get("confidence", "").strip().lower() == "guess" and w not in called:
-                wait_on(w, f"reading {n} guessed “{d.get('wrote', '')}” ({d.get('why', '')})")
+                wait_on(w, f"reading {n} guessed “{d.get('wrote', '')}” ({d.get('why', '')})", "guess")
     not_printed = headers_not_printed(m["headers"], F.run_rules(puzzle))
     for c in chk["checks"]:
         if c["ok"] is False:
@@ -124,7 +125,7 @@ def run(puzzle: Path) -> dict:
               and f"clue:{k}" not in called]
     if no_box:
         waits.append(f"no box on the page for {len(no_box)} clue(s): {', '.join(no_box[:12])}")
-        on += [{"value": f"clue:{k}", "why": "no box on the page"} for k in no_box]
+        on += [{"value": f"clue:{k}", "why": "no box on the page", "kind": "nobox"} for k in no_box]
     final = {**{f"header:{h}": v for h, v in m["headers"].items()},
              **{f"clue:{k}": c["text"] for k, c in m["clues"].items()},
              **{f"cell:r{r + 1}c{c + 1}": ch for r, row in enumerate(m["grid"]) for c, ch in enumerate(row)}}
@@ -139,7 +140,7 @@ def run(puzzle: Path) -> dict:
         (proposed if x["applies"] else held_back).append(x)
     for x in held_back:  # a correction a person must confirm (design/rethink-slice5.md, follow-up 1)
         wait_on(x["value"], f"{x['by']} proposes '{x['printed']}' be corrected to '{x['meant']}' ({x['class']}): "
-                            "a person confirms it with a misprint call, or keeps the print with a reading call")
+                            "a person confirms it with a misprint call, or keeps the print with a reading call", "correction")
     short = lambda ids: ", ".join(x.split(":", 1)[-1] for x in ids)
     typed = [v for v, c in called.items() if c.get("typed")]
     unread = [v for v, c in called.items() if c.get("choice") == "cannot tell"]

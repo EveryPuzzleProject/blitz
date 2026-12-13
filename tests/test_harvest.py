@@ -861,3 +861,24 @@ def test_apply_leaves_a_carried_record_alone(tmp_path: Path):
     PR.apply(tmp_path, {"issue": "1980-03-01", "puzzles": [rec]})   # the same record, not carried: applied
     q = json.loads((d / "puzzle.json").read_text(encoding="utf-8"))
     assert q["state"] == "located" and any(g["role"] == "solution" for g in q["pages"])
+
+
+def test_an_old_scan_takes_its_tiles_from_its_ocr_records(tmp_path):
+    from blitz.harvest import cli as HC
+    pages, recs = tmp_path / "pages", tmp_path / "pipeline" / "scan"
+    pages.mkdir(); recs.mkdir(parents=True)
+    for s in ("a", "b", "c"):
+        (pages / f"{s}.json").write_text("{}", encoding="utf-8")
+    ocr = lambda t: {"ocr": {"settings": {"engine": "rapidocr", **({"tiles": t} if t > 1 else {})}}}
+    (recs / "a.json").write_text(json.dumps({"scan:a/0000": ocr(2), "scan:a/0001": ocr(2),
+                                             "scan:a/0000#fit-1": {"keyfit": {"settings": {}}}}), encoding="utf-8")
+    (recs / "b.json").write_text(json.dumps({"scan:b/0000": ocr(1)}), encoding="utf-8")
+    # a: read with 2, as the rules say: not read again; b: read whole; c: no record, taken as 1
+    assert HC.scans_to_do(["a", "b", "c"], pages, 2, records=recs) == ["b", "c"]
+    assert HC.scans_to_do(["a", "b", "c"], pages, 1, records=recs) == ["a"]
+    # pages read with different tiles: no answer from the records, so taken as 1
+    (recs / "a.json").write_text(json.dumps({"scan:a/0000": ocr(2), "scan:a/0001": ocr(1)}), encoding="utf-8")
+    assert HC.recorded_tiles(recs, "a") is None and HC.scans_to_do(["a"], pages, 2, records=recs) == ["a"]
+    # the note, once written, wins
+    HC.note_tiles(["a"], pages, 2)
+    assert HC.scans_to_do(["a"], pages, 2, records=recs) == []
