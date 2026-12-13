@@ -6,7 +6,7 @@ changed writes nothing (blitz #185)."""
 import hashlib
 import json
 
-from blitz.ship import AGENT, PRINTED_HEAD, plan, provenance, rule_notes, same_but_header_order, without_rule_notes, write
+from blitz.ship import AGENT, PRINTED_HEAD, plan, provenance, rule_notes, in_header_order, same_but_header_order, without_rule_notes, write
 
 from test_ship import CHECK, PLAIN, PLAIN_OCR
 from test_ship_edits import AI_BY, BOTH, P, said, shipped, xd_of
@@ -169,3 +169,110 @@ def test_a_rule_note_on_a_shipped_xd_with_its_headers_reordered_still_needs_refo
     assert row["status"] == "shippable" and "shipped again (--reform)" in row["why"]
     write(repo, p, "2026-12-13")
     assert provenance(repo)[-1]["reform"]["notes"][0]["text"] == NOTE["text"]
+
+
+FEATURE_RULE = "a publication rule, not read from this page (fixes.toml [publication] feature, 1977-12-01 to 1981-05-15)"
+
+
+def _feature(proofs, rule=True, note=False):
+    """The packet as xword-ocr's feature rule (apply-rules) leaves it: the Feature header in its xd and, when the rule
+    gave it, a metadata item marked rule; with note, the answers note placed by its rule too."""
+    d = proofs / P
+    xd = (d / "puzzle.xd").read_text(encoding="utf-8")
+    head, sep, rest = xd.partition("\n\n")
+    (d / "puzzle.xd").write_text(head + "\nFeature: Crossword" + sep + rest, encoding="utf-8")
+    ocr = json.loads((d / "ocr.json").read_text(encoding="utf-8"))
+    ocr["metadata"] = [{"id": "M4", "name": "Publication rule: feature", "value": "Crossword", "field": "feature",
+                        "rule": True, "says": FEATURE_RULE, "source": FEATURE_RULE}] if rule else []
+    if note:
+        ocr["lines"] = [{**NOTE, "n": 1}]
+    (d / "ocr.json").write_text(json.dumps(ocr), encoding="utf-8")
+
+
+def test_a_rule_given_header_on_a_shipped_puzzle_needs_reform_too(tmp_path):
+    repo, proofs, p = shipped(tmp_path, said(AI_BY, AGENT, {}), CHECK)
+    write(repo, p, "2026-11-16")
+    first = xd_of(repo)
+    _feature(proofs)
+    p = plan(repo, proofs, BOTH, "b")
+    (row,) = [r for r in p["rows"] if r["pid"] == P]
+    assert row["status"] == "shipped" and row["reform"]["pending"] and "give it Feature: Crossword" in row["why"]
+    assert FEATURE_RULE in row["why"] and "ship with --reform" in row["why"]
+    write(repo, p, "2026-12-13")
+    assert xd_of(repo) == first and len(provenance(repo)) == 1
+
+    write(repo, plan(repo, proofs, BOTH, "b", reform=True), "2026-12-13")
+    assert "Feature: Crossword\n" in xd_of(repo)
+    r = provenance(repo)[-1]["reform"]
+    assert r["headers"] == [{"header": "Feature", "value": "Crossword", "rule": FEATURE_RULE}] and "notes" not in r and r["was"]
+    done = _tree(repo)  # twice with nothing changed: nothing written
+    write(repo, plan(repo, proofs, BOTH, "b", reform=True), "2026-12-14")
+    assert _tree(repo) == done
+
+
+def test_a_rule_given_header_and_note_together_need_one_reform(tmp_path):
+    repo, proofs, p = shipped(tmp_path, said(AI_BY, AGENT, {}), CHECK)
+    write(repo, p, "2026-11-16")
+    _feature(proofs, note=True)
+    (row,) = [r for r in plan(repo, proofs, BOTH, "b")["rows"] if r["pid"] == P]
+    assert row["status"] == "shipped" and "give it Feature: Crossword and place 1 printed note(s)" in row["why"]
+    write(repo, plan(repo, proofs, BOTH, "b", reform=True), "2026-12-13")
+    r = provenance(repo)[-1]["reform"]
+    assert [h["header"] for h in r["headers"]] == ["Feature"] and r["notes"][0]["text"] == NOTE["text"]
+
+
+def test_a_header_no_rule_gave_re_ships_as_before(tmp_path):
+    """A Feature the packet has with no rule behind it (no metadata item marked rule) is a change like any other: it
+    re-ships with no --reform, as it always has."""
+    repo, proofs, p = shipped(tmp_path, said(AI_BY, AGENT, {}), CHECK)
+    write(repo, p, "2026-11-16")
+    _feature(proofs, rule=False)
+    (row,) = [r for r in plan(repo, proofs, BOTH, "b")["rows"] if r["pid"] == P]
+    assert row["status"] == "shippable" and "reform" not in row
+
+def test_a_rule_given_header_the_shipped_xd_has_elsewhere_is_no_change(tmp_path):
+    """The Collegian's 24: the shipped xd has Feature: Crossword 2nd; the rule's packet has it at the end. Only the place
+    differs: it stays as shipped, --reform or not, nothing written."""
+    repo, proofs, p = shipped(tmp_path, said(AI_BY, AGENT, {}), CHECK)
+    write(repo, p, "2026-11-16")
+    f = repo / "xd" / "games1978-03-01.xd"
+    f.write_text(f.read_text(encoding="utf-8").replace("Title: T\n", "Title: T\nFeature: Crossword\n"), encoding="utf-8", newline="\n")
+    _feature(proofs)
+    before = _tree(repo)
+    for reform in (False, True):
+        p = plan(repo, proofs, BOTH, "b", reform=reform)
+        (row,) = [r for r in p["rows"] if r["pid"] == P]
+        assert row["status"] == "shipped" and "reform" not in row
+        write(repo, p, "2026-12-13")
+    assert not {k for k, v in _tree(repo).items() if before.get(k) != v} & {"xd/games1978-03-01.xd", "provenance.jsonl"}
+
+
+def test_a_rule_header_over_another_shipped_value_is_a_change_like_any_other(tmp_path):
+    repo, proofs, p = shipped(tmp_path, said(AI_BY, AGENT, {}), CHECK)
+    write(repo, p, "2026-11-16")
+    f = repo / "xd" / "games1978-03-01.xd"
+    f.write_text(f.read_text(encoding="utf-8").replace("Title: T\n", "Title: T\nFeature: Puzzler\n"), encoding="utf-8", newline="\n")
+    _feature(proofs)
+    (row,) = [r for r in plan(repo, proofs, BOTH, "b")["rows"] if r["pid"] == P]
+    assert row["status"] == "shippable" and "reform" not in row
+
+
+def test_in_header_order_keeps_the_shipped_order_and_appends_the_new():
+    shipped_ = "Author: A\nTitle: T\nFeature: Crossword\n\n\nAB\n"
+    assert in_header_order("Title: T\nAuthor: B\nEditor: E\nFeature: Crossword\n\n\nAB\n", shipped_) == \
+        "Author: B\nTitle: T\nFeature: Crossword\nEditor: E\n\n\nAB\n"
+
+
+def test_a_reformed_xd_keeps_the_shipped_files_header_order(tmp_path):
+    """Under --reform the re-shipped xd has its headers where the shipped file had them, the rule's Feature after them:
+    its diff is the rule's lines alone."""
+    repo, proofs, p = shipped(tmp_path, said(AI_BY, AGENT, {}), CHECK)
+    write(repo, p, "2026-11-16")
+    _reorder(repo)
+    first = xd_of(repo)
+    _feature(proofs, note=True)
+    write(repo, plan(repo, proofs, BOTH, "b", reform=True), "2026-12-13")
+    head, new = first.partition("\n\n")[0], xd_of(repo).partition("\n\n")[0]
+    assert new == head + "\nFeature: Crossword"
+    r = provenance(repo)[-1]["reform"]
+    assert r["headers"][0]["header"] == "Feature" and r["notes"][0]["text"] == NOTE["text"]

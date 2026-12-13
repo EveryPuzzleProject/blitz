@@ -2049,11 +2049,51 @@ def rule_notes(text: str, ocr: dict, review: dict) -> tuple[str, list[dict], str
                                       "rule": src[ln["n"]].get("rule", "")} for ln in placed], ""
 
 
+def _head_lines(text: str) -> tuple[list[str], str]:
+    head, sep, rest = text.replace("\r\n", "\n").partition("\n\n")
+    return head.split("\n"), sep + rest
+
+
+def _key(line: str) -> str:
+    return line.partition(":")[0].strip()
+
+
 def same_but_header_order(a: str, b: str) -> bool:
     """Two xd texts that differ at most in the order of their header lines (xd's headers are a set: their order says
     nothing, so a reordering alone is no change to a shipped xd)."""
-    (ha, sa, ra), (hb, sb, rb) = (t.replace("\r\n", "\n").partition("\n\n") for t in (a, b))
-    return ra == rb and sa == sb and sorted(ha.split("\n")) == sorted(hb.split("\n"))
+    (ha, ra), (hb, rb) = _head_lines(a), _head_lines(b)
+    return ra == rb and sorted(ha) == sorted(hb)
+
+
+def in_header_order(text: str, shipped: str) -> str:
+    """text with its header lines in the shipped xd's order (each header where the shipped file has it), the headers
+    the shipped file lacks after them in text's own order: a re-shipped xd changes only what changed."""
+    lines, rest = _head_lines(text)
+    order = {k: i for i, k in reversed(list(enumerate(_key(ln) for ln in _head_lines(shipped)[0])))}
+    return "\n".join(sorted(lines, key=lambda ln: order.get(_key(ln), len(order)))) + rest  # sorted is stable
+
+
+RULE_HEADERS = {"feature": "Feature", "byline": "Byline", "author": "Author"}  # a packet's metadata field -> xd header
+
+
+def rule_headers(ocr: dict) -> dict[str, dict]:
+    """The xd headers the publication's rules gave the packet (xword-ocr apply-rules' standing Feature, Byline and
+    Author: ocr.json metadata items marked `rule`): {header: {value, rule}}, rule being where the rule is written."""
+    return {RULE_HEADERS[m["field"]]: {"value": str(m.get("value", "")).strip(), "rule": m.get("says") or m.get("source") or ""}
+            for m in (ocr or {}).get("metadata") or [] if m.get("rule") and m.get("field") in RULE_HEADERS}
+
+
+def rule_headers_added(text: str, shipped: str, given: dict[str, dict]) -> tuple[list[dict], str]:
+    """The header lines a rule gave (rule_headers) that text adds to a shipped xd with no such header: [{header, value,
+    rule}], and text with those lines taken out (to compare the rest with the shipped xd). A header the shipped xd has
+    in any place, with any value, is not one: a move is no change, another value an ordinary one."""
+    lines, rest = _head_lines(text)
+    had = {_key(ln) for ln in _head_lines(shipped)[0]}
+    new = {_key(ln): ln.partition(":")[2].strip() for ln in lines}
+    heads = [{"header": h, "value": r["value"], "rule": r["rule"]} for h, r in given.items()
+             if r["value"] and h not in had and new.get(h) == r["value"]]
+    names = {h["header"] for h in heads}
+    return heads, "\n".join(ln for ln in lines if _key(ln) not in names) + rest
 
 
 def without_rule_notes(text: str, placed: list[dict]) -> str:
@@ -2553,21 +2593,30 @@ def plan(repo: Path, proof_root: Path, rule: Rule, batch: str = "", site: dict |
         row["xdid"] = x["xdid"] = xdid
         ours = (prov.get(pid) or {}).get("xdid") == xdid
         now = f.read_text(encoding="utf-8") if f.exists() else None
-        if now is not None and ours and now != x["text"] and same_but_header_order(now, x["text"]):
-            x["text"] = now  # the same xd with its headers in another order: no change, it stays as shipped
-        if now is not None and ours and now != x["text"] and x.get("rule_notes") and same_but_header_order(now, without_rule_notes(x["text"], x["rule_notes"])):
-            # shipped, and the publication's rules alone would change its xd (a printed note they place): a change to a
-            # shipped xd, made only when the person shipping says so (--reform), the reason kept in its provenance row
-            notes = "; ".join(repr(n["text"]) for n in x["rule_notes"])
-            why = (f"the publication's rules place {len(x['rule_notes'])} printed note(s) in its xd ({notes}): "
-                   + "; ".join(dict.fromkeys(n["rule"] for n in x["rule_notes"] if n["rule"])))
+        if now is not None and ours and now != x["text"]:
+            x["text"] = in_header_order(x["text"], now)  # its headers where the shipped file has them: a move is no change
+        heads, base = [], x["text"]
+        if now is not None and ours and now != x["text"]:
+            heads, base = rule_headers_added(x["text"], now, rule_headers(packs[pid]["ocr"]))
+            base = without_rule_notes(base, x["rule_notes"]) if x.get("rule_notes") else base
+        if now is not None and ours and now != x["text"] and (heads or x.get("rule_notes")) and base == now:
+            # shipped, and the publication's rules alone would change its xd (header lines they give where it had none:
+            # the standing Feature, Byline, Author; printed notes they place): a change to a shipped xd, made only when the
+            # person shipping says so (--reform), the reason kept in its provenance row
+            gave = ", ".join(f"{h['header']}: {h['value']}" for h in heads)
+            placed = "; ".join(repr(n["text"]) for n in x.get("rule_notes") or [])
+            said = ([f"give it {gave}"] if heads else []) + (
+                [f"place {len(x['rule_notes'])} printed note(s) in its xd ({placed})"] if x.get("rule_notes") else [])
+            why = (f"the publication's rules {' and '.join(said)}: "
+                   + "; ".join(dict.fromkeys(r["rule"] for r in [*heads, *(x.get("rule_notes") or [])] if r["rule"])))
             if not reform:
                 row.update(status="shipped", reason="", why=f"in xd/ as {xdid}: {(prov[pid].get('shipped') or {}).get('why', '')}; "
                            f"not shipped again: {why}; ship with --reform to put them in the shipped xd")
                 row["reform"] = {"pending": True, "why": why}
                 x["text"] = now  # what it ships as stays the shipped file (its as-shipped record, the edition's transcription)
                 continue
-            x["reform"] = {"why": why, "notes": x["rule_notes"], "was": fingerprint(now)}
+            x["reform"] = {"why": why, **({"headers": heads} if heads else {}),
+                           **({"notes": x["rule_notes"]} if x.get("rule_notes") else {}), "was": fingerprint(now)}
         if now is not None and now == x["text"] and ours:
             row.update(status="shipped", reason="", why=f"in xd/ as {xdid}: {(prov[pid].get('shipped') or {}).get('why', '')}")
         elif f.exists() and not ours and xdid not in rule.replace:
@@ -3467,7 +3516,7 @@ def write(repo: Path, p: dict, today: str = "") -> dict:
                "review": x["row"].get("review", ""),  # how it was reviewed, in words: to find the rest if an error turns up
                "grade": grade_record(x["row"]),  # how far to trust it, with the doubts left open and the gaps named (formats/ship-record.md)
                **({"replaces": x["replaces"]} if x.get("replaces") else {}),  # the earlier ship of this xdid it took the place of
-               **({"reform": x["reform"]} if x.get("reform") else {}),  # shipped again with --reform: why, the notes placed, the old xd's fingerprint
+               **({"reform": x["reform"]} if x.get("reform") else {}),  # shipped again with --reform: why, the rule-given headers and notes it took in, the old xd's fingerprint
                "check": x["row"]["check"], "codes": x["row"]["codes"],
                "sources": {k: _header(x["text"], h) for k, h in (("grid", "Source"), ("clues", "Clue-Source"), ("key", "Solution-Source"))
                            if _header(x["text"], h)},
