@@ -15,6 +15,7 @@ is added when found, as a decision).
 from __future__ import annotations
 
 import csv
+import hashlib
 import json
 import os
 import re
@@ -253,6 +254,16 @@ def run_fits(jobs: list[dict], rules: dict, xword_ocr: Path, cache: Path, folder
     return {f["id"]: f for f in data["fits"]}
 
 
+def drawn_sha(pagess: dict, win: list[str]) -> str | None:
+    """A hash of the `from` of every drawn grid in the window's pages (None when there is none). Pairing quotes a drawn
+    key's `from` into its record and the puzzle's hold ("the key is a drawn grid (drawn by ...)"), while pages_hash
+    leaves provenance out (a from-only change re-maps nothing): so a reworded `from` pairs again, which costs no model
+    (the Courier's 1925-04-04 kept "drawn by a person" after blitz #181 reworded it)."""
+    froms = sorted(f"{w}/{g['id']}: {g['from']}" for w in win for p in (pagess.get(w) or {}).get("pages", [])
+                   for g in p["grids"] if str(g.get("from", "")).startswith("drawn by"))
+    return "sha256:" + hashlib.sha256("\n".join(froms).encode("utf-8")).hexdigest() if froms else None
+
+
 def pair(rules: dict, repo: Path, issues: list[str], xword_ocr: Path, cache: Path, folder: Path | None = None,
          use_pins: bool = True, dry: bool = False, device: str = "auto", keep: set[str] = frozenset()) -> dict:
     """Pair every puzzle of the issues (see the module doc). Returns {issue: pairing}. An issue in keep (one with
@@ -286,6 +297,7 @@ def pair(rules: dict, repo: Path, issues: list[str], xword_ocr: Path, cache: Pat
     inputs = {i: {**{f"{w}/count.json": F.text_sha(repo / "issues" / w / "count.json") for w in wins[i]},
                   **{f"{w}/pages.json": P.pages_hash(was[i].get(f"{w}/pages.json"), repo / "issues" / w / "pages.json")
                      for w in wins[i]},
+                  **({"drawn": drawn_sha(pagess, wins[i])} if drawn_sha(pagess, wins[i]) else {}),
                   "rules/harvest.json": F.text_sha(rules_file), "rules/pins.tsv": pins_rec} for i in issues}
     todo = {i for i in issues if olds[i] is None or olds[i].get("version") != VERSION or olds[i].get("inputs") != inputs[i]}
     while True:  # an issue sharing window issues with one paired again is paired again too (one key, two puzzles)

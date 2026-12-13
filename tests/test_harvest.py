@@ -882,13 +882,16 @@ def test_a_from_only_change_keeps_a_shipped_puzzles_pairing(tmp_path: Path, monk
     pf = tmp_path / "puzzles" / pid / "puzzle.json"
     p = json.loads(pf.read_text(encoding="utf-8"))
     pf.write_text(json.dumps({**p, "state": "shipped"}), encoding="utf-8")
-    # a: a from-only change: count.json is not written again, so pairing stands as it was
+    # a: a from-only change: count.json is not written again; pairing pairs again only because it quotes a drawn
+    # grid's from (its `drawn` input), and the shipped puzzle's record comes out the same
     write_pages("drawn by Claude for the owner (rules/grids.tsv, 2026-12-13: x)")
     count_text = (idir / "count.json").read_text(encoding="utf-8")
     assert C.write(rules, "1980-03-01", tmp_path).get("unchanged")
     assert (idir / "count.json").read_text(encoding="utf-8") == count_text
     PR.pair(rules, tmp_path, ["1980-03-01"], Path("."), Path("."))
-    assert json.loads((idir / "pairing.json").read_text(encoding="utf-8")) == before
+    again = json.loads((idir / "pairing.json").read_text(encoding="utf-8"))
+    assert again["puzzles"] == before["puzzles"] and again["counts"] == before["counts"]
+    assert {k for k in again["inputs"] if again["inputs"][k] != before["inputs"].get(k)} == {"drawn"}
     # b: a re-count that is written (here: count.json made afresh) marks the folder kept; pair carries its record
     (idir / "count.json").unlink()
     ct = C.write(rules, "1980-03-01", tmp_path)
@@ -982,3 +985,11 @@ def test_an_issue_counted_under_the_old_text_hash_is_not_counted_or_paired_again
     assert out["1980-03-01"]["kept"].startswith("made before from the same inputs")
     assert (idir / "count.json").read_text(encoding="utf-8") == count_text
     assert (idir / "pairing.json").read_text(encoding="utf-8") == pairing_text
+
+
+def test_a_reworded_drawn_from_pairs_again():
+    from blitz.harvest import pair as PR
+    pg = lambda frm: {"pages": [{"grids": [{"id": "g1", "from": frm}, {"id": "g2", "from": "layout"}]}]}
+    assert PR.drawn_sha({"a": pg("layout")}, ["a"]) is None   # no drawn grid: no input, nothing to pair again
+    one, two = PR.drawn_sha({"a": pg("drawn by a person (x)")}, ["a"]), PR.drawn_sha({"a": pg("drawn by Claude (x)")}, ["a"])
+    assert one and two and one != two and one == PR.drawn_sha({"a": pg("drawn by a person (x)"), "b": pg("layout")}, ["a", "b"])
