@@ -301,6 +301,14 @@ def pages_fresh(stored: str | None, path: Path) -> bool:
     return stored in {content_sha(rec), F.text_sha(path), *rec.get("provenance_only_since", [])}
 
 
+def pages_hash(stored: str | None, path: Path) -> str:
+    """The pages.json hash a record made from it writes now: the hash it stored before while that still stands for the
+    file (pages_fresh: the old text hash of the same file, or a provenance-only change), else pages_sha. A record made
+    under the text hash is not rewritten just because the hash's format changed (blitz #183: the first run would
+    otherwise write every count.json again and pair every issue again)."""
+    return stored if pages_fresh(stored, path) else pages_sha(path)
+
+
 def covered_by_drawn(found: list[dict], drawn: list[dict], share: float = 0.8) -> tuple[list[dict], list[dict]]:
     """(the finder's grids a drawn grid does not cover, a record of those it does). A grid is drawn where the finder
     missed it or found it only in part (a row short, split in pieces); the drawn grid stands for the printed grid,

@@ -882,3 +882,48 @@ def test_an_old_scan_takes_its_tiles_from_its_ocr_records(tmp_path):
     # the note, once written, wins
     HC.note_tiles(["a"], pages, 2)
     assert HC.scans_to_do(["a"], pages, 2, records=recs) == []
+
+
+def test_an_issue_counted_under_the_old_text_hash_is_not_counted_or_paired_again(tmp_path: Path, monkeypatch):
+    """count and pair stored pages.json's text hash before #183, its content hash since. The first run under #183
+    neither writes count.json again nor pairs again only because the hash's format changed (GAMES: every issue)."""
+    from blitz.harvest import count as C
+    from blitz.harvest import pages as P
+    from blitz.run import folder as F
+    (tmp_path / "rules").mkdir()
+    (tmp_path / "rules" / "issues.tsv").write_text("date\n1980-03-01\n", encoding="utf-8")
+    rules = dict(RULES, _repo=str(tmp_path), issue_list="rules/issues.tsv")
+    (tmp_path / "rules" / "harvest.json").write_text(json.dumps(rules), encoding="utf-8")
+    idir = tmp_path / "issues" / "1980-03-01"
+    idir.mkdir(parents=True)
+    cells = ["..#..", ".....", "#...#", ".....", "..#.."]
+    pages = [{"id": "s0-L010", "s": 0, "scan": "x", "leaf": 10, "folio": 10, "records": {}, "blocks": [], "pointers": [],
+              "grids": [{"id": "s0-L010-g1", "box": [0, 0, 50, 50], "rows": 5, "cols": 5, "cells": cells, "filled": False,
+                         "from": "layout"}]}]
+    (idir / "pages.json").write_text(json.dumps({"version": "pages/1", "scans": [{"n": 0, "scan": "x"}], "pages": pages}),
+                                     encoding="utf-8")
+    (idir / "map.json").write_text(json.dumps({"grids": [{"grid": "s0-L010-g1", "page": "s0-L010", "kind": "crossword",
+                                                          "checks": []}], "doubts": []}), encoding="utf-8")
+    monkeypatch.setattr(PR, "run_fits", lambda jobs, *a: {})
+    C.write(rules, "1980-03-01", tmp_path)
+    PR.pair(rules, tmp_path, ["1980-03-01"], Path("."), Path("."))
+    # as the files were before #183: both store pages.json's text hash
+    text = F.text_sha(idir / "pages.json")
+    assert text != P.pages_sha(idir / "pages.json")
+    ct = json.loads((idir / "count.json").read_text(encoding="utf-8"))
+    ct["inputs"]["pages.json"] = text
+    (idir / "count.json").write_text(json.dumps(ct, indent=1), encoding="utf-8")
+    pr = json.loads((idir / "pairing.json").read_text(encoding="utf-8"))
+    pr["inputs"]["1980-03-01/pages.json"] = text
+    pr["inputs"]["1980-03-01/count.json"] = F.text_sha(idir / "count.json")
+    (idir / "pairing.json").write_text(json.dumps(pr, indent=1), encoding="utf-8")
+    count_text, pairing_text = (idir / "count.json").read_text(encoding="utf-8"), (idir / "pairing.json").read_text(encoding="utf-8")
+
+    def no_fits(jobs, *a):
+        raise AssertionError("paired again")
+    monkeypatch.setattr(PR, "run_fits", no_fits)
+    assert C.write(rules, "1980-03-01", tmp_path).get("unchanged")
+    out = PR.pair(rules, tmp_path, ["1980-03-01"], Path("."), Path("."))
+    assert out["1980-03-01"]["kept"].startswith("made before from the same inputs")
+    assert (idir / "count.json").read_text(encoding="utf-8") == count_text
+    assert (idir / "pairing.json").read_text(encoding="utf-8") == pairing_text

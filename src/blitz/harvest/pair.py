@@ -251,10 +251,12 @@ def pair(rules: dict, repo: Path, issues: list[str], xword_ocr: Path, cache: Pat
     pins_rec = (F.text_sha(pins_file) if pins_file.exists() else "none") if use_pins else "not used (--no-pins)"
     rules_file = Path(rules["_repo"]) / "rules" / "harvest.json"
     wins = {i: sorted(set(window(rules, i, order)) | {i}) for i in issues}
-    inputs = {i: {**{f"{w}/count.json": F.text_sha(repo / "issues" / w / "count.json") for w in wins[i]},
-                  **{f"{w}/pages.json": P.pages_sha(repo / "issues" / w / "pages.json") for w in wins[i]},
-                  "rules/harvest.json": F.text_sha(rules_file), "rules/pins.tsv": pins_rec} for i in issues}
     olds = {i: F.load(repo / "issues" / i, "pairing.json") for i in issues}
+    was = {i: (olds[i] or {}).get("inputs") or {} for i in issues}
+    inputs = {i: {**{f"{w}/count.json": F.text_sha(repo / "issues" / w / "count.json") for w in wins[i]},
+                  **{f"{w}/pages.json": P.pages_hash(was[i].get(f"{w}/pages.json"), repo / "issues" / w / "pages.json")
+                     for w in wins[i]},
+                  "rules/harvest.json": F.text_sha(rules_file), "rules/pins.tsv": pins_rec} for i in issues}
     todo = {i for i in issues if olds[i] is None or olds[i].get("version") != VERSION or olds[i].get("inputs") != inputs[i]}
     while True:  # an issue sharing window issues with one paired again is paired again too (one key, two puzzles)
         near = {i for i in issues if i not in todo and any(set(wins[i]) & set(wins[t]) for t in todo)}
