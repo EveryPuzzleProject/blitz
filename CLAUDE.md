@@ -25,7 +25,7 @@ run and harvest use the pinned 1.0 toolset (src/blitz/toolset.py).
 ## The pipeline: runs quietly in the background
 
 Agents run the pipeline and fix its problems cheaply, from what the milestones recorded:
-signals, diffs, a crop or two (they look at the scan to diagnose, never to transcribe). When an
+signals, diffs, a crop or two, and their own reading of a crop where the OCR failed. When an
 agent can't fix something, a person goes straight to the right stage with the right tool, and
 walks back through the stages to the cause:
 
@@ -35,13 +35,16 @@ walks back through the stages to the cause:
 | Title or metadata missing or wrong | the proof page: the header and its evidence | assembly (what was linked), then parts (what was found in the box) |
 | Clues or key missing | assembly and layout: the boxes on the page | regions, then harvest (the page was never found: locate it) |
 
-- **Look at the scan to diagnose; never transcribe from it.** Looking is expected: crops of the
-  part in question, or the page at low resolution, to find which stage went wrong. What's
-  ruled out is producing puzzle content from the scan. An agent about to type a clue, an
-  answer or a header because the toolchain didn't deliver it stops: the fix goes into a
-  stage, or the puzzle goes to the exceptions queue with a diagnosis. Any value typed by hand
-  shows as typed by hand on the proof page and counts as a reason code in triage, so hand
-  transcription can never happen silently.
+- **Every value cites the crop it was read from.** An agent may read text from the scan
+  where the OCR failed: a clue, an answer square (rebus squares included), a header. That
+  read is a reading like the OCR's: it records the crop it came from (page and box) and who
+  read it ("read by Claude"), and the proof page shows the crop beside it. An agent reads
+  the crop blind, with the answers and the other reading out of view, so that the value is
+  a reading and not a fill from what the answer must be. Text with no recorded crop can't
+  be reviewed, so it holds the puzzle. A read that recurs across puzzles points at a stage
+  to fix (fix the process, not the puzzle). (Owner, 2026-12-13: this replaces "never
+  transcribe from the scan", a rule from when a person backstopped the OCR; agents now
+  take over more of that backstop.)
 - **Milestones.** The pipeline is a series of named milestones: harvest, page OCR, regions,
   parts, assembly, text step, headers, proof packet, triage. Each writes a durable output in
   a documented format, which agents read and the visual tools render. Read a milestone's
