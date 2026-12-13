@@ -265,6 +265,8 @@ def pair(rules: dict, repo: Path, issues: list[str], xword_ocr: Path, cache: Pat
         todo |= near
     kept = {i: {**olds[i], "kept": "made before from the same inputs: not fitted or written again"}
             for i in issues if i not in todo}
+    if use_pins and not dry:
+        relabel(repo, issues, pins(rules))
     issues = [i for i in issues if i in todo]
     if not issues:
         return kept
@@ -445,6 +447,35 @@ def pair(rules: dict, repo: Path, issues: list[str], xword_ocr: Path, cache: Pat
             F.save(repo / "issues" / i, "pairing.json", out[i])
             apply(repo, out[i])
     return {**kept, **out}
+
+
+def relabel(repo: Path, issues: list[str], pinned: dict) -> list[str]:
+    """A folder past `located` (read, waiting, shipped) that a pin said to read unsolved keeps the reason it was given
+    when it was paired; apply no longer touches it. Its recorded reason (located_by.unsolved) is brought to the pin's
+    current record (who said it, the note), so the page never says a person decided what an agent did (Afro-American
+    1925-03-21, 03-28: 'a person said ... (owner)'). Only that field and a log line: never pages, state, xd or
+    edition. Returns the folders changed."""
+    done = []
+    for i in issues:
+        for d in sorted((Path(repo) / "puzzles").glob(f"*{i}*")):
+            p = F.load(d, "puzzle.json")
+            if not p or p.get("issue") != i or p.get("state") in ("located", "counted", "held", "out"):
+                continue
+            lb = p.get("located_by") or {}
+            leaf = next((g.get("leaf") for g in p.get("pages") or [] if g.get("role") == "grid"), None)
+            pin = pinned.get((i, leaf)) if leaf is not None else None
+            if "unsolved" not in lb or not pin or pin.get("key_issue") != "unsolved":
+                continue
+            now = pin_said("to read it unsolved", pin)
+            if lb["unsolved"] == now:
+                continue
+            p.setdefault("log", []).append({"at": F.now(), "step": "pair", "tool": F.TOOL,
+                                            "says": f"the unsolved pin's recorded reason brought to rules/pins.tsv as it "
+                                                    f"stands (was: {lb['unsolved']})"})
+            lb["unsolved"] = now
+            F.save(d, "puzzle.json", p)
+            done.append(d.name)
+    return done
 
 
 def carry(new: dict, count: dict, old: dict | None) -> None:

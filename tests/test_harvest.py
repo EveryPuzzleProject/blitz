@@ -927,3 +927,26 @@ def test_an_issue_counted_under_the_old_text_hash_is_not_counted_or_paired_again
     assert out["1980-03-01"]["kept"].startswith("made before from the same inputs")
     assert (idir / "count.json").read_text(encoding="utf-8") == count_text
     assert (idir / "pairing.json").read_text(encoding="utf-8") == pairing_text
+
+
+def test_an_unsolved_pins_reason_is_relabelled_on_a_shipped_folder(tmp_path: Path):
+    """Afro-American 1925-03-28 (shipped) kept 'a person said ... (owner)' after the pin was reworded to name the
+    agent who applied the owner's rule: relabel brings located_by.unsolved to the pin as it stands, adds a log line,
+    and touches nothing else; a folder not past located, or with no such pin, is left to apply."""
+    (tmp_path / "rules").mkdir()
+    (tmp_path / "rules" / "pins.tsv").write_text(
+        "issue\tleaf\tkey_issue\tkey_scan\tkey_leaf\tkey_box\tby\tnote\n"
+        "1925-03-28\t0\tunsolved\t\t\t\tClaude for the owner\tthe owner's rule\n", encoding="utf-8")
+    pinned = PR.pins({"_repo": str(tmp_path)})
+    base = {"issue": "1925-03-28", "pages": [{"role": "grid", "leaf": 0, "scan": "x"}], "log": [],
+            "located_by": {"unsolved": "a person said to read it unsolved (owner): old note"}}
+    for name, state in (("afro1925-03-28", "shipped"), ("afro1925-03-28b", "held")):
+        (tmp_path / "puzzles" / name).mkdir(parents=True)
+        (tmp_path / "puzzles" / name / "puzzle.json").write_text(json.dumps({**base, "state": state}), encoding="utf-8")
+    assert PR.relabel(tmp_path, ["1925-03-28"], pinned) == ["afro1925-03-28"]
+    p = json.loads((tmp_path / "puzzles" / "afro1925-03-28" / "puzzle.json").read_text(encoding="utf-8"))
+    assert p["located_by"]["unsolved"] == "said to read it unsolved by Claude for the owner: the owner's rule"
+    assert p["state"] == "shipped" and p["pages"] == base["pages"] and len(p["log"]) == 1 and "was: a person said" in p["log"][0]["says"]
+    held = json.loads((tmp_path / "puzzles" / "afro1925-03-28b" / "puzzle.json").read_text(encoding="utf-8"))
+    assert held["located_by"] == base["located_by"]
+    assert PR.relabel(tmp_path, ["1925-03-28"], pinned) == []   # once only
