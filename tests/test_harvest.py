@@ -680,3 +680,16 @@ def test_a_blank_pattern_pairs_only_with_an_answer_grid_of_its_own_size():
     assert PR.answer_fit(blank4, key8) is None             # it would fit at 0 off inside the 8x8
     some = [[r == c for c in range(4)] for r in range(4)]
     assert PR.answer_fit(some, key8) is not None           # a pattern with black squares still fits a window
+
+
+def test_a_blank_pattern_fits_only_named_pages_and_only_one():
+    # GAMES 1980-01-01 Picturegram (12x12, no black square): its pointer names s0-L062, where the key finder's fit
+    # pairs it today; the window's other pages are not fitted, and two fits would say nothing
+    pagess = {"1980-01-01": {"pages": [{"id": "s0-L062", "s": 0, "pointers": []},
+                                       {"id": "s0-L070", "s": 0, "pointers": []},
+                                       {"id": "s0-L071", "s": 0, "pointers": [{"kind": "answer-heading"}]}]}}
+    pages = PR.blank_pages({("1980-01-01", "s0-L062")}, ["1980-01-01"], pagess)
+    assert pages == {("1980-01-01", "s0-L062"), ("1980-01-01", "s0-L071")}
+    one, two = [("j1", "1980-01-01", {})], [("j1", "1980-01-01", {}), ("j2", "1980-01-01", {})]
+    assert PR.blank_fits(one, True) == one and PR.blank_fits(two, True) == []
+    assert PR.blank_fits(two, False) == two

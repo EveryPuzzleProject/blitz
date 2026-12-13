@@ -44,6 +44,23 @@ def mismatch(a: list[list[bool]], b: list[list[bool]], r0: int = 0, c0: int = 0)
     return sum(1 for r, row in enumerate(a) for c, x in enumerate(row) if x != b[r0 + r][c0 + c])
 
 
+def blank_pages(named: set, win: list[str], pagess: dict) -> set:
+    """The pages a blank pattern may be fitted on: those the issue names (the puzzle's pointer) and main-scan pages
+    of the window headed as answers. Never every page (pattern_fit "window"): a blank pattern fits any empty patch."""
+    out = set(named)
+    for wi in win:
+        for p in (pagess.get(wi) or {}).get("pages", []):
+            if p["s"] == 0 and any(ptr["kind"] == "answer-heading" for ptr in p.get("pointers") or []):
+                out.add((wi, p["id"]))
+    return out
+
+
+def blank_fits(good: list, blank: bool) -> list:
+    """The fits a puzzle keeps: all of them, or for a blank pattern only a single one (two pages each with an empty
+    patch say nothing about which is the key)."""
+    return good if not blank or len(good) == 1 else []
+
+
 def answer_fit(puz: list[list[bool]], key: list[list[bool]]) -> tuple[int, int, int] | None:
     """fit_grid on a found answer grid, except that a puzzle with no black square (its pattern fits inside anything)
     fits only an answer grid of its own size, whole: GAMES's blank 4x4s and picture grids keep their keys."""
@@ -279,8 +296,12 @@ def pair(rules: dict, repo: Path, issues: list[str], xword_ocr: Path, cache: Pat
                         any(ptr["kind"] == "answer-heading" for ptr in p["pointers"]):
                     fit_pages.add((wi, p["id"]))
         # a pattern with no black square fits any empty patch of a page (a grid whose black squares the cells
-        # missed: hatched, the Afro-American 1925-02-07): nothing to fit
-        w["fit_pages"] = sorted(fit_pages) if any(any(r) for r in blacks(g["cells"])) else []
+        # missed: hatched, the Afro-American 1925-02-07): fitted only on pages the issue names (a pointer, an
+        # answer heading), never every page of the window, and kept only when exactly one fits (blank_fits)
+        w["blank"] = not any(any(r) for r in blacks(g["cells"]))
+        if w["blank"]:
+            fit_pages = blank_pages(named, w["win"], pagess) if pattern_fit else set()
+        w["fit_pages"] = sorted(fit_pages)
         for wi, pid_ in w["fit_pages"]:
             p = next((x for x in pagess[wi]["pages"] if x["id"] == pid_), None)
             if p is None:
@@ -325,10 +346,10 @@ def pair(rules: dict, repo: Path, issues: list[str], xword_ocr: Path, cache: Pat
                 cands.append({"issue": wi, "page": ap["id"], "scan": ap["scan"], "source": _src(pagess[wi], ap), "leaf": ap["leaf"], "folio": ap["folio"],
                               "box": ag["box"], "by": "grid finder", "key": a["id"], "copy_of": a.get("same_as") or a["id"], "window_at": [f[1], f[2]] if f[1] or f[2] else None,
                               "mismatches": f[0], "title": a.get("title", ""), "answers": a.get("answers") or {}})
-        for jid, wi, p in fit_of.get(z["pid"], []):
-            f = fits.get(jid)
-            if not f or not f.get("found") or f["mismatches"] > lim // 2 or f.get("lettered", 0) < 0.5:
-                continue
+        good = [(jid, wi, p) for jid, wi, p in fit_of.get(z["pid"], [])
+                if (f := fits.get(jid)) and f.get("found") and f["mismatches"] <= lim // 2 and f.get("lettered", 0) >= 0.5]
+        for jid, wi, p in blank_fits(good, w.get("blank", False)):
+            f = fits[jid]
             if wi == i and p["id"] == w["page"]["id"] and _overlap(f["box"], g["box"]) > 0.3:
                 continue  # the puzzle's own grid
             same = next((c for c in cands if c["page"] == p["id"] and c["issue"] == wi and _overlap(c["box"], f["box"]) > 0.5), None)
