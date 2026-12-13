@@ -165,6 +165,14 @@ Only appended to, each line with `at`, `what`, `by`, `source`:
   the scope rule leaves out) and not-puzzles on the count page, with their crops, kinds and reasons, and agrees;
   `items` `[{id, kind}]`, `count_json` (its hash). An item counts as confirmed only with the kind it has now;
   until then it is a doubt.
+- `issues/<issue>/decisions.jsonl`, `what` `repeat confirmed`: a grid that repeats another (`same_as`): the same
+  page photographed twice (a grid of this issue), a reprint of an earlier issue's puzzle (`<issue>/<grid>`), or a
+  reprint of a puzzle outside the publication (`gxd:<xdid>`, a puzzle in the gxd corpus). A reprint carries its
+  check in `reprint`: for an outside one, `shape_differ` (squares in the grid in one, outside it in the other) and
+  `black_differ` against the gxd file (`file`, `title`); an xdid the corpus does not hold (a typo) is refused. Count
+  leaves it out (the folder goes `out`, saying what it reprints); agree false undoes it. An outside reprint decided
+  where the corpus is not (`ok` null, "not checked") stays counted, with a `reprint unchecked` doubt, until the
+  decision is made again where it is.
 - `issues/<issue>/decisions.jsonl`, `what` `kind confirmed`: a grid count counted is another kind than the map said
   (`grid`, `kind`, `map_kind`, `pid`, `agree`, `note`, `count_json`): a diagramless printed with a blank grid that a map
   made before rules v4 called a crossword. Count takes the kind; the latest decision on a grid stands (agree false

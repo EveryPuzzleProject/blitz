@@ -1135,6 +1135,71 @@ def test_a_monthly_run_names_no_unsaved_issue():
     assert PR.not_saved(rules, "1925-01-10", weekly) == ["1925-01-17"] and PR.not_saved(rules, "1925-02-14", weekly) == []
 
 
+def test_a_reprint_of_a_puzzle_outside_the_publication_names_its_gxd_file(tmp_path: Path):
+    """GAMES 1988-11's FUN's Word-Cross Puzzle is Arthur Wynne's New York World puzzle of 1913-12-21, reprinted. A
+    `repeat confirmed` with same_as gxd:<xdid> records the shape check against the gxd file (squares in or out of the
+    grid, and black squares inside it, apart: GAMES's copy reads its border squares black) and sends the folder out of
+    the count; another size is refused, and so is an xdid the corpus does not hold (a typo) or a pattern; undo brings it
+    back; a corpus not on the machine is recorded as not checked, and the puzzle stays counted, with a doubt, until the
+    decision is made again where the corpus is."""
+    from blitz.harvest import count as C
+    (tmp_path / "rules").mkdir()
+    (tmp_path / "rules" / "harvest.json").write_text(json.dumps(RULES), encoding="utf-8")
+    gxd = tmp_path / "gxd"
+    (gxd / "nyworld" / "1913").mkdir(parents=True)
+    (gxd / "nyworld" / "1913" / "nyw1913-12-21.xd").write_text(
+        "Title: FUN'S Word-Cross Puzzle.\nAuthor: Arthur Wynne\n\n\n__R__\n_FUN_\nSA#ES\n_ARE_\n__D__\n\n\nA1. x ~ FUN\n",
+        encoding="utf-8")
+    cells = ["__.__", "_#.#_", "..#..", "_..._", "__.__"]   # F and N read black, as GAMES's numbered border squares
+    issue = "1988-11-01"
+    idir = tmp_path / "issues" / issue
+    idir.mkdir(parents=True)
+    pages = [{"id": "s0-L057", "s": 0, "scan": "x", "leaf": 57, "folio": 30, "records": {}, "blocks": [],
+              "grids": [{"id": "s0-L057-g1", "box": [0, 0, 50, 50], "rows": 5, "cols": 5, "cells": cells, "filled": False,
+                         "from": "layout"}]}]
+    (idir / "pages.json").write_text(json.dumps({"version": "pages/1", "scans": [{"n": 0, "scan": "x"}], "pages": pages}),
+                                     encoding="utf-8")
+    (idir / "map.json").write_text(json.dumps({"grids": [{"grid": "s0-L057-g1", "page": "s0-L057", "kind": "crossword",
+                                                          "title": "FUN'S Word-Cross Puzzle.", "checks": []}], "doubts": []}),
+                                   encoding="utf-8")
+    pid = C.write(RULES, issue, tmp_path)["puzzles"][0]["pid"]
+    row = {"issue": issue, "grid": "s0-L057-g1", "by": "a", "source": "the map's note", "gxd": str(gxd)}
+    assert V.outside("gxd:nyw1913-12-21") and not V.outside("gxd:") and not V.outside("1913-12-21/s0-L001-g1")
+    with pytest.raises(ValueError):   # a gxd puzzle of another size is no reprint
+        (gxd / "nyworld" / "1913" / "nyw1913-12-28.xd").write_text("Title: x\n\n\nAB\nCD\n\n\nA1. x ~ AB\n", encoding="utf-8")
+        V.confirm_repeat(tmp_path, {**row, "same_as": "gxd:nyw1913-12-28"})
+    for bad in ("gxd:nyw1913-12-12", "gxd:nyw1913-12-2*", "gxd:nyw1913-12-2?"):   # a typo, or a pattern: refused
+        with pytest.raises(ValueError):
+            V.confirm_repeat(tmp_path, {**row, "same_as": bad})
+    assert not V.outside("gxd:nyw*") and not [d for d in V.decisions(tmp_path, issue) if d["what"] == "repeat confirmed"]
+    V.confirm_repeat(tmp_path, {**row, "same_as": "gxd:nyw1913-12-21"})
+    d = [d for d in V.decisions(tmp_path, issue) if d["what"] == "repeat confirmed"][-1]
+    ck = d["reprint"]
+    assert (ck["shape_differ"], ck["black_differ"], ck["ok"], ck["file"]) == (0, 2, True, "nyworld/1913/nyw1913-12-21.xd")
+    assert ck["title"] == "FUN'S Word-Cross Puzzle."
+    ct = C.write(RULES, issue, tmp_path)
+    assert ct["puzzles"] == [] and ct["repeats_out"] == [pid] and ct["repeats_confirmed"][0]["same_as"] == "gxd:nyw1913-12-21"
+    p = json.loads((tmp_path / "puzzles" / pid / "puzzle.json").read_text(encoding="utf-8"))
+    assert p["state"] == "out" and p["out"].startswith("a reprint of gxd:nyw1913-12-21 (outside this publication)")
+    V.confirm_repeat(tmp_path, {**row, "same_as": "gxd:nyw1913-12-21", "agree": False})
+    assert [z["pid"] for z in C.write(RULES, issue, tmp_path)["puzzles"]] == [pid]
+    nowhere = V.outside_check(tmp_path, issue, {"grid": "s0-L057-g1"}, "gxd:nyw1913-12-21", tmp_path / "no-gxd")
+    assert nowhere["ok"] is None and nowhere["says"].startswith("not checked")
+    (tmp_path / "empty-gxd").mkdir()   # an empty folder is no corpus: not checked, not "a typo"
+    assert V.outside_check(tmp_path, issue, {"grid": "s0-L057-g1"}, "gxd:nyw1913-12-21", tmp_path / "empty-gxd")["ok"] is None
+    # decided on a machine with no corpus: recorded, not checked, and the puzzle stays counted with a doubt
+    V.confirm_repeat(tmp_path, {**row, "same_as": "gxd:nyw1913-12-21", "gxd": str(tmp_path / "no-gxd")})
+    z = C.write(RULES, issue, tmp_path)["puzzles"][0]
+    assert z["pid"] == pid and z["state"] != "out" and z["doubts"][0].startswith("reprint unchecked: a ")
+    assert "not checked: no gxd corpus" in z["doubts"][0]
+    p = json.loads((tmp_path / "puzzles" / pid / "puzzle.json").read_text(encoding="utf-8"))
+    assert p["state"] != "out" and p["located_by"]["doubts"][0].startswith("reprint unchecked")
+    # made again where the corpus is: checked, and out
+    V.confirm_repeat(tmp_path, {**row, "same_as": "gxd:nyw1913-12-21"})
+    assert C.write(RULES, issue, tmp_path)["puzzles"] == []
+    assert json.loads((tmp_path / "puzzles" / pid / "puzzle.json").read_text(encoding="utf-8"))["state"] == "out"
+
+
 def _diagramless_issue(tmp_path: Path, title: str, keys: list[tuple[str, str, int, int]]) -> dict:
     """An issue with a blank 5x5 printed grid the map called a crossword (clue blocks named, numbers-fit failed, as a
     map before rules v4 saw GAMES 1988's diagramlesses) and answer grids (id, title, rows, cols) on its answer page."""

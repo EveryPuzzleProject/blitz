@@ -65,6 +65,11 @@ def build(rules: dict, issue: str, repo: Path) -> tuple[dict, list[dict]]:
         twins.setdefault(b, []).append(a)
     from . import views as V
     confirmed = {g: d for g, d in V.confirmed_repeats(repo, issue).items() if d.get("agree", True)}
+    # a reprint of an outside puzzle whose check could not run (no gxd corpus on the machine that decided it): kept in
+    # the count, with a doubt, until the decision is made again where the corpus is (views.outside_check)
+    unchecked_out = {g: d for g, d in confirmed.items()
+                     if V.outside(d.get("same_as", "")) and (d.get("reprint") or {}).get("ok") is None}
+    confirmed = {g: d for g, d in confirmed.items() if g not in unchecked_out}
     # a grid a person said is part of another (the finder split one printed grid in two): no puzzle of its own
     parts = {g: d for g, d in V.confirmed_parts(repo, issue).items() if d.get("agree", True)}
     # a grid whose clue link a person confirmed over failed checks: located, the checks kept as doubts
@@ -77,8 +82,10 @@ def build(rules: dict, issue: str, repo: Path) -> tuple[dict, list[dict]]:
         `repeat confirmed`: an insert over the page fails the check). A repeat that failed its check, or was never
         checked (a map collected before the check), is counted as its own grid, with a doubt."""
         c = confirmed.get(e["grid"]) or {}
-        if "/" in c.get("same_as", ""):
-            return c["same_as"]   # a reprint of another issue's puzzle (views.reprint_check): not a puzzle of its own
+        if "/" in c.get("same_as", "") or V.outside(c.get("same_as", "")):
+            # a reprint of another issue's puzzle (views.reprint_check), or of one outside the publication (a gxd
+            # puzzle, views.outside_check): not a puzzle of its own
+            return c["same_as"]
         if not e.get("same_as"):
             return None
         ok = e.get("repeat_ok") is True or (confirmed.get(e["grid"]) or {}).get("same_as") == e["same_as"]
@@ -161,10 +168,14 @@ def build(rules: dict, issue: str, repo: Path) -> tuple[dict, list[dict]]:
             state, held = "located", []
         unchecked = "repeat unchecked" + ("" if "repeat_ok" in e else " (map collected before the check)")
         lk = links.get(e["grid"]) if clue_failed and g and has_clues else None
+        uo = unchecked_out.get(e.get("grid"))
+        out_doubt = [f"reprint unchecked: {uo['by']} {uo['at'][:10]} said it is a reprint of {uo['same_as']} (issues/{issue}/decisions.jsonl), "
+                     f"but {(uo.get('reprint') or {}).get('says') or 'it was not checked'}; counted until the decision is made again "
+                     "where the gxd corpus is (`blitz harvest confirm-repeat`), which checks the shape"] if uo else []
         blank_doubt = ["blank grid: the printed grid has no black square and its clue numbers do not fit it: a diagramless? "
                        "(`blitz harvest confirm-kind --kind diagramless`, from the map's notes and the page)"] \
             if z["kind"] == "crossword" and blank and any(c["check"] == "numbers-fit" for c in failed) else []
-        doubts = ([kind_from] if kind_from else []) + blank_doubt + ([f"link confirmed by {lk['by']} {lk['at'][:10]} over the failed checks below (issues/{issue}/decisions.jsonl)"
+        doubts = out_doubt + ([kind_from] if kind_from else []) + blank_doubt + ([f"link confirmed by {lk['by']} {lk['at'][:10]} over the failed checks below (issues/{issue}/decisions.jsonl)"
                    + (f": {lk['note']}" if lk.get("note") else "")] if lk else []) + ([f"{unchecked}: the map says it repeats {e['same_as']}; counted on its own"] if e.get("same_as") else []) \
             + [f"{c['check']}: {c['says']}" for c in failed] + ([] if has_clues or z["kind"] in ("diagramless", *R.SHAPE_HELD) or not inscope
                                                                      else ["clues: the map names no clue blocks"])
@@ -204,7 +215,7 @@ def build(rules: dict, issue: str, repo: Path) -> tuple[dict, list[dict]]:
              "made": F.now(), "tool": F.TOOL,
              "inputs": {"pages.json": P.pages_hash(((F.load(idir, "count.json") or {}).get("inputs") or {}).get("pages.json"),
                                                     idir / "pages.json"), "map.json": F.text_sha(idir / "map.json"),
-                        **({"decisions.jsonl": F.text_sha(idir / V.DECISIONS)} if confirmed or parts or links or kinds else {}),
+                        **({"decisions.jsonl": F.text_sha(idir / V.DECISIONS)} if confirmed or unchecked_out or parts or links or kinds else {}),
                         **({"rules features": F.sha(json.dumps(rules["features"], sort_keys=True).encode())[:19]}
                            if rules.get("features") else {})},
              "repeats_confirmed": [{"grid": g, "same_as": d["same_as"], "by": d["by"], "at": d["at"]} for g, d in sorted(confirmed.items())],
@@ -242,7 +253,8 @@ def write(rules: dict, issue: str, repo: Path, dry: bool = False) -> dict:
             back = old.get("state") == "out" and bool(old.get("out_from"))
             if not back and P.pages_fresh(lb.get("pages_json"), idir / "pages.json") and lb.get("map_json") == pz["located_by"]["map_json"] \
                     and lb.get("link_confirmed") == pz["located_by"].get("link_confirmed") \
-                    and lb.get("kind_from") == pz["located_by"].get("kind_from"):
+                    and lb.get("kind_from") == pz["located_by"].get("kind_from") \
+                    and lb.get("doubts") == pz["located_by"]["doubts"]:   # (a decision's doubt: an unchecked reprint)
                 rec["kept"] = "written before from the same inputs"
                 continue
             pz["log"] = old.get("log", [])
@@ -253,6 +265,7 @@ def write(rules: dict, issue: str, repo: Path, dry: bool = False) -> dict:
                                   + f"; {len(pz['pages'])} page(s)"})
         if not dry:
             F.save(d, "puzzle.json", pz)
+    from . import views as V
     # a folder counted before for a grid a person has since confirmed is a repeat: not a puzzle of its own, so out
     emitted = {pz["id"] for pz in folders}
     for rc in count.get("repeats_confirmed") or []:
@@ -269,6 +282,8 @@ def write(rules: dict, issue: str, repo: Path, dry: bool = False) -> dict:
                                "was": was, **({"held": (old.get("located_by") or {}).get("held")}
                                               if was == "held" and (old.get("located_by") or {}).get("held") else {})}
             old["out"] = ((f"a reprint of {rc['same_as']}: the same puzzle printed again in a later issue" if "/" in rc["same_as"]
+                           else f"a reprint of {rc['same_as']} (outside this publication): a puzzle printed before, "
+                                "printed again here" if V.outside(rc["same_as"])
                            else f"a repeat of {rc['same_as']}: the same printed page photographed again")
                           + f", confirmed by {rc['by']} {rc['at'][:10]} (issues/{issue}/decisions.jsonl)")
             old.setdefault("log", []).append({"at": F.now(), "step": "count", "tool": F.TOOL, "state": "out", "says": old["out"]})
