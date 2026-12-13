@@ -14,6 +14,7 @@ A folder a later step has already worked on (read or beyond) is left as it is; c
 """
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
 from ..run import folder as F
@@ -22,7 +23,7 @@ from . import rules as R
 
 FORMAT = "issue-count/1"
 VERSION = "count/2"
-PUZZLE_KINDS = ("crossword", "cryptic", "variety", "diagramless")
+PUZZLE_KINDS = ("crossword", "cryptic", "variety", "diagramless", "arrowword")
 
 
 def _union(boxes: list[list]) -> list[int]:
@@ -103,6 +104,9 @@ def build(rules: dict, issue: str, repo: Path) -> tuple[dict, list[dict]]:
             continue
         if repeat(e) or e["grid"] in parts:
             continue
+        ft = R.feature(rules, e.get("title", ""))
+        if ft and ft["kind"] != e["kind"] and e["kind"] in PUZZLE_KINDS:   # the publication's rule for the feature
+            e = {**e, "kind": ft["kind"], "map_kind": e["kind"]}
         if e["kind"] not in PUZZLE_KINDS:
             not_puzzles.append({"id": g["id"], "page": p["id"], "kind": e["kind"], "notes": e.get("notes", ""),
                                 "box": g["box"], "rows": g["rows"], "cols": g["cols"]})
@@ -132,8 +136,13 @@ def build(rules: dict, issue: str, repo: Path) -> tuple[dict, list[dict]]:
         failed = [c for c in checks if c["ok"] is False]
         clue_failed = [c for c in failed if not c["check"].startswith(("solution", "repeat"))]
         has_clues = bool(e.get("clues"))
+        ft = R.feature(rules, e.get("title", "")) if g else None
+        kind_from = (f"kind {ft['kind']} by the publication's rule for the feature “{ft['title']}” (rules/harvest.json "
+                     f"features)" + (f": {ft['why']}" if ft.get("why") else "") + (f"; the map said {e['map_kind']}" if e.get("map_kind") else "")) if ft else ""
         if z["kind"] == "diagramless":
             state, held = "held", ["shape: printed with no grid (diagramless); counted, xd form decided later"]
+        elif z["kind"] in R.SHAPE_HELD and inscope:
+            state, held = "held", [R.SHAPE_HELD[z["kind"]]]
         elif not inscope:
             state, held = "out", []
         elif not g or not has_clues or (clue_failed and e["grid"] not in links):
@@ -146,9 +155,9 @@ def build(rules: dict, issue: str, repo: Path) -> tuple[dict, list[dict]]:
         out_doubt = [f"reprint unchecked: {uo['by']} {uo['at'][:10]} said it is a reprint of {uo['same_as']} (issues/{issue}/decisions.jsonl), "
                      f"but {(uo.get('reprint') or {}).get('says') or 'it was not checked'}; counted until the decision is made again "
                      "where the gxd corpus is (`blitz harvest confirm-repeat`), which checks the shape"] if uo else []
-        doubts = out_doubt + ([f"link confirmed by {lk['by']} {lk['at'][:10]} over the failed checks below (issues/{issue}/decisions.jsonl)"
+        doubts = out_doubt + ([kind_from] if kind_from else []) + ([f"link confirmed by {lk['by']} {lk['at'][:10]} over the failed checks below (issues/{issue}/decisions.jsonl)"
                    + (f": {lk['note']}" if lk.get("note") else "")] if lk else []) + ([f"{unchecked}: the map says it repeats {e['same_as']}; counted on its own"] if e.get("same_as") else []) \
-            + [f"{c['check']}: {c['says']}" for c in failed] + ([] if has_clues or z["kind"] == "diagramless" or not inscope
+            + [f"{c['check']}: {c['says']}" for c in failed] + ([] if has_clues or z["kind"] in ("diagramless", *R.SHAPE_HELD) or not inscope
                                                                      else ["clues: the map names no clue blocks"])
         pz_pages = []
         if g:
@@ -163,9 +172,10 @@ def build(rules: dict, issue: str, repo: Path) -> tuple[dict, list[dict]]:
         rec = {"pid": pid, "kind": z["kind"], "in_scope": inscope, "scope_why": why, "title": e.get("title", ""),
                "grid": g["id"] if g else None, "page": p["id"], "twins": twins.get(g["id"], []) if g else [],
                "size": f"{g['rows']}x{g['cols']}" if g else None, "state": state, "held": held, "doubts": doubts,
+               **({"kind_from": kind_from} if kind_from else {}), **({"map_kind": e["map_kind"]} if e.get("map_kind") else {}),
                "solution_pointer": e.get("solution") or {}, "notes": e.get("notes", ""),
                # the owner's count rule (2026-12-07): every letter-grid puzzle counts; map rules v3 say so of a variety
-               "letter_grid": z["kind"] in ("crossword", "cryptic", "diagramless") or (z["kind"] == "variety" and e.get("letters") is True),
+               "letter_grid": z["kind"] in ("crossword", "cryptic", "diagramless", "arrowword") or (z["kind"] == "variety" and e.get("letters") is True),
                **({"letters": e.get("letters")} if z["kind"] == "variety" else {})}
         records.append(rec)
         folders.append({"format": F.FORMAT, "id": pid, "publication": rules["publication"], "issue": issue,
@@ -178,13 +188,16 @@ def build(rules: dict, issue: str, repo: Path) -> tuple[dict, list[dict]]:
                                        "map_model": mp.get("model"), "map_rules": mp.get("rules"),
                                        "solution_pointer": e.get("solution") or {}, "doubts": doubts,
                                        **({"link_confirmed": {"by": lk["by"], "at": lk["at"]}} if lk else {}),
+                                       **({"kind_from": kind_from} if kind_from else {}),
                                        **({"held": held} if held else {})},
                         "batches": [], "state": state, "log": []})
     count = {"format": FORMAT, "version": VERSION, "issue": issue, "publication": rules["publication"],
              "made": F.now(), "tool": F.TOOL,
              "inputs": {"pages.json": P.pages_hash(((F.load(idir, "count.json") or {}).get("inputs") or {}).get("pages.json"),
                                                     idir / "pages.json"), "map.json": F.text_sha(idir / "map.json"),
-                        **({"decisions.jsonl": F.text_sha(idir / V.DECISIONS)} if confirmed or unchecked_out or parts or links else {})},
+                        **({"decisions.jsonl": F.text_sha(idir / V.DECISIONS)} if confirmed or unchecked_out or parts or links else {}),
+                        **({"rules features": F.sha(json.dumps(rules["features"], sort_keys=True).encode())[:19]}
+                           if rules.get("features") else {})},
              "repeats_confirmed": [{"grid": g, "same_as": d["same_as"], "by": d["by"], "at": d["at"]} for g, d in sorted(confirmed.items())],
              "parts_confirmed": [{"grid": g, "part_of": d["part_of"], "whole_pid": d.get("whole_pid", ""), "by": d["by"], "at": d["at"],
                                   "source": d.get("source", "")} for g, d in sorted(parts.items())],
@@ -220,6 +233,7 @@ def write(rules: dict, issue: str, repo: Path, dry: bool = False) -> dict:
             back = old.get("state") == "out" and bool(old.get("out_from"))
             if not back and P.pages_fresh(lb.get("pages_json"), idir / "pages.json") and lb.get("map_json") == pz["located_by"]["map_json"] \
                     and lb.get("link_confirmed") == pz["located_by"].get("link_confirmed") \
+                    and lb.get("kind_from") == pz["located_by"].get("kind_from") \
                     and lb.get("doubts") == pz["located_by"]["doubts"]:   # (a decision's doubt: an unchecked reprint)
                 rec["kept"] = "written before from the same inputs"
                 continue

@@ -48,7 +48,11 @@ What holds for the publication as a rule (`src/blitz/harvest/rules.py`):
   main-scan page of every issue in the window, whatever OCR read there (the Collegian 1980-81: keys white on black
   with no heading or pointer OCR reads; about 3.5 s a page and puzzle); false: never, keys
   only from the finder's answer grids.
-- `scope`: per kind, `{"in": bool, "why"}`; kinds are `crossword`, `cryptic`, `variety`, `diagramless`.
+- `scope`: per kind, `{"in": bool, "why"}`; kinds are `crossword`, `cryptic`, `variety`, `diagramless`, `arrowword`.
+- `features` (optional): `[{title, kind, why}]`, a recurring feature's kind by its printed title (normalised), over
+  what the map said of each printing (GAMES's Pencil Pointers: an `arrowword`). Count records it as `kind_from` (and
+  `map_kind`); an `arrowword` in scope is counted and held for shape (its clues are printed in the squares: no reader
+  rule or trace holds it yet) and not paired. A feature's kind is a count input (`inputs["rules features"]`).
 - `pointers` (optional): extra pointer phrasings, `[{"kind", "pattern"}]`.
 - `map_note`: what the mapping model should know about the publication.
 - `count_issues`: the issues a person counts on the count page.
