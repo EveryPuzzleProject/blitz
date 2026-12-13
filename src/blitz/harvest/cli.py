@@ -98,7 +98,8 @@ def note_tiles(scans: list[str], pages: Path, tiles: int) -> None:
 def pages_stand(old: dict | None, rec: dict) -> bool:
     """Whether an issue's pages.json stands: the same page scans, version and the rules that shape it (the clue
     number dash, column and headings, the grids drawn by hand, the finder grids they cover, and every grid's `from`, so
-    a changed provenance (who drew a grid, when) is written, not left stale)."""
+    a changed provenance (who drew a grid, when) is written, not left stale), and every grid's squares: a drawn grid's
+    are read by the pinned xword-ocr (drawn.py), so a new release that reads them differently is written too."""
     return bool(old) and [s["page_scan"] for s in old["scans"]] == [s["page_scan"] for s in rec["scans"]] \
         and old.get("version") == rec["version"] and old.get("clue_number_dash") == rec.get("clue_number_dash") \
         and old.get("clue_number_column") == rec.get("clue_number_column") \
@@ -106,8 +107,8 @@ def pages_stand(old: dict | None, rec: dict) -> bool:
         and old.get("drawn") == rec.get("drawn") \
         and [p.get("covered_by_drawn") for p in old.get("pages", [])] \
         == [p.get("covered_by_drawn") for p in rec.get("pages", [])] \
-        and [[g.get("from") for g in p["grids"]] for p in old.get("pages", [])] \
-        == [[g.get("from") for g in p["grids"]] for p in rec.get("pages", [])]
+        and [[(g.get("from"), g.get("cells"), g.get("filled")) for g in p["grids"]] for p in old.get("pages", [])] \
+        == [[(g.get("from"), g.get("cells"), g.get("filled")) for g in p["grids"]] for p in rec.get("pages", [])]
 
 
 def scan_env(rules: dict) -> dict:

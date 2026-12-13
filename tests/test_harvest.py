@@ -702,6 +702,11 @@ def test_pages_stand_only_while_dash_and_drawn_are_the_same():
     assert not HC.pages_stand(dict(rec), {**rec, "clue_headings": ["ACROSS"]})
     pg = {**rec, "pages": [{"id": "s0-L000"}]}
     assert not HC.pages_stand(pg, {**rec, "pages": [{"id": "s0-L000", "covered_by_drawn": ["g1"]}]})
+    # a drawn grid read again by a new xword-ocr: same row, same from, other squares
+    drawn = {"from": "drawn by owner (rules/grids.tsv: hand-ruled)", "cells": [".#", "#."], "filled": False}
+    pg = {**rec, "pages": [{"id": "s0-L000", "grids": [drawn]}]}
+    assert HC.pages_stand(pg, {**rec, "pages": [{"id": "s0-L000", "grids": [dict(drawn)]}]})
+    assert not HC.pages_stand(pg, {**rec, "pages": [{"id": "s0-L000", "grids": [{**drawn, "cells": ["##", "##"]}]}]})
     assert not HC.pages_stand(None, rec)
 
 
