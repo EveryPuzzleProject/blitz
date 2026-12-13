@@ -92,6 +92,24 @@ def era_rank(rule: dict, rel: str) -> int:
     return len(where)
 
 
+def _issue_after(issue: str, n: int, order: list[str]) -> str | None:
+    """The issue n issues after this one, counted by date where the issues are dates: n times the run's usual gap
+    (the commonest gap between neighbouring issues), so a missing issue in the list does not put the key an issue
+    late; None when no issue has that date. By place in the list otherwise."""
+    from collections import Counter
+    from datetime import date, timedelta
+    try:
+        ds = [date.fromisoformat(i) for i in order]
+    except ValueError:
+        j = order.index(issue) + n
+        return order[j] if j < len(order) else None
+    gaps = Counter((b - a).days for a, b in zip(ds, ds[1:]) if b > a)
+    if not gaps:
+        return None
+    want = (date.fromisoformat(issue) + timedelta(days=n * gaps.most_common(1)[0][0])).isoformat()
+    return want if want in order else None
+
+
 def word_list(rule: dict, issue: str, order: list[str], pagess: dict) -> dict | None:
     """An era whose answers ran as a list of words, not a solved grid (rules.json `keys`: `"form": "word list"`,
     `"at"`: how many issues later; the Afro-American's own puzzles of 1924-25, answered two weeks later in a puzzle
@@ -101,10 +119,9 @@ def word_list(rule: dict, issue: str, order: list[str], pagess: dict) -> dict | 
     issue list, or that issue has not one main-scan page (or one with an answers heading) to name."""
     if rule.get("form") != "word list":
         return None
-    j = order.index(issue) + int(rule.get("at", rule.get("window", 1)))
-    if j >= len(order) or order[j] not in pagess:
+    ki = _issue_after(issue, int(rule.get("at", rule.get("window", 1))), order)
+    if ki is None or ki not in pagess:
         return None
-    ki = order[j]
     main = [p for p in pagess[ki]["pages"] if p["s"] == 0]
     if len(main) > 1:
         main = [p for p in main if any(ptr["kind"] == "answer-heading" for ptr in p.get("pointers") or [])]

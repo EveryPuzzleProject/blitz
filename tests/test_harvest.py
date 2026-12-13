@@ -643,3 +643,30 @@ def test_pairing_lifts_only_its_own_hold(tmp_path):
     PR.apply(tmp_path, {"issue": "1925-02-21", "puzzles": [
         {"pid": "afro1925-02-21", "decision": "unsolved", "pinned_unsolved": "a person said to read it unsolved (owner)"}]})
     assert json.loads((d / "puzzle.json").read_text(encoding="utf-8"))["state"] == "held"
+
+
+def test_word_list_key_issue_is_counted_by_date_across_a_gap():
+    order = ["1924-12-13", "1924-12-20", "1925-01-03", "1925-01-10"]   # 1924-12-27 missing from the list
+    page = {"id": "s0-L000", "s": 0, "scan": "x", "leaf": 0, "pointers": []}
+    pagess = {i: {"scans": [{"n": 0, "source": "folder"}], "pages": [dict(page, scan=f"afro-american-{i}")]} for i in order}
+    rule = {"where": ["later issue"], "window": 2, "form": "word list", "at": 2}
+    assert PR.word_list(rule, "1924-12-20", order, pagess)["issue"] == "1925-01-03"   # 14 days on, not 2 places on
+    assert PR.word_list(rule, "1924-12-13", order, pagess) is None                  # its key issue (12-27) is missing
+
+
+def test_pages_stand_only_while_dash_and_drawn_are_the_same():
+    from blitz.harvest import cli as HC
+    rec = {"scans": [{"page_scan": "sha256:a"}], "version": "issue-pages/5"}
+    assert HC.pages_stand(dict(rec), dict(rec))
+    assert not HC.pages_stand(dict(rec), {**rec, "clue_number_dash": True})
+    assert not HC.pages_stand(dict(rec), {**rec, "drawn": ["afro/0/[[0,0]]/7x7"]})
+    assert not HC.pages_stand(None, rec)
+
+
+def test_a_scan_is_done_again_when_the_tiles_change(tmp_path):
+    from blitz.harvest import cli as HC
+    (tmp_path / "a.json").write_text("{}", encoding="utf-8")
+    assert HC.scans_to_do(["a", "b"], tmp_path, 1) == ["b"]
+    assert HC.scans_to_do(["a"], tmp_path, 2) == ["a"]        # scanned before the note: taken as 1
+    HC.note_tiles(["a"], tmp_path, 2)
+    assert HC.scans_to_do(["a"], tmp_path, 2) == [] and HC.scans_to_do(["a"], tmp_path, 1) == ["a"]

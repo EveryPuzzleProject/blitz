@@ -60,13 +60,40 @@ def same_content(old: dict | None, new: dict) -> bool:
     return old is not None and strip(old) == strip(new)
 
 
+def tiles_of(rules: dict) -> int:
+    return int((rules.get("ocr") or {}).get("tiles", 1) or 1)
+
+
+def scans_to_do(scans: list[str], pages: Path, tiles: int, force: bool = False) -> list[str]:
+    """The scans to scan: those with no page scan yet, or scanned with other OCR tiles than the rules give now
+    (pages/scan-tiles.json, written by the scan step; a scan from before it was kept is taken as 1)."""
+    f = Path(pages) / "scan-tiles.json"
+    was = json.loads(f.read_text(encoding="utf-8")) if f.exists() else {}
+    return [s for s in dict.fromkeys(scans)
+            if force or not (Path(pages) / f"{s}.json").exists() or int(was.get(s, 1)) != tiles]
+
+
+def note_tiles(scans: list[str], pages: Path, tiles: int) -> None:
+    f = Path(pages) / "scan-tiles.json"
+    was = json.loads(f.read_text(encoding="utf-8")) if f.exists() else {}
+    f.write_text(json.dumps({**was, **{s: tiles for s in scans}}, indent=1, sort_keys=True), encoding="utf-8", newline="\n")
+
+
+def pages_stand(old: dict | None, rec: dict) -> bool:
+    """Whether an issue's pages.json stands: the same page scans, version and the rules that shape it (the clue
+    number dash, the grids a person drew)."""
+    return bool(old) and [s["page_scan"] for s in old["scans"]] == [s["page_scan"] for s in rec["scans"]] \
+        and old.get("version") == rec["version"] and old.get("clue_number_dash") == rec.get("clue_number_dash") \
+        and old.get("drawn") == rec.get("drawn")
+
+
 def scan_env(rules: dict) -> dict:
     """The environment for the pinned `xword-ocr pages`: the publication's `ocr.tiles` (rules/harvest.json) as
     XWORD_OCR_TILES, which xword-ocr 1.0.1 reads (the setting goes into each page's ocr record). Small newspaper type
     on a whole page needs the tiles (the World's pages, nyw-1914-s2); `blitz world pages` already passed them, and
     harvest scan did not, so a publication harvested from a page folder was read whole whatever its rules said."""
     env = {**os.environ, "PYTHONUTF8": "1"}
-    tiles = int((rules.get("ocr") or {}).get("tiles", 1) or 1)
+    tiles = tiles_of(rules)
     if tiles > 1:
         env["XWORD_OCR_TILES"] = str(tiles)
     else:
@@ -132,7 +159,7 @@ def main(a) -> None:
     t0 = time.time()
     if a.step == "scan":
         scans = [s["scan"] for i in issues for s in R.scans(rules, i)]
-        todo = [s for s in dict.fromkeys(scans) if a.force or not (run / "pages" / f"{s}.json").exists()]
+        todo = scans_to_do(scans, run / "pages", tiles_of(rules), a.force)
         print(f"{len(scans)} scan(s), {len(todo)} to scan", flush=True)
         if todo:
             args = toolset.command(toolset.pinned(a.xword_ocr), "--records", str(repo / "pipeline"), "pages", *todo,
@@ -141,6 +168,7 @@ def main(a) -> None:
             if folder:
                 args += ["--folder", str(folder)]
             subprocess.run(args, check=True, env=scan_env(rules))
+            note_tiles(todo, run / "pages", tiles_of(rules))
     elif a.step == "pages":
         keep, held = guarded(a, repo), []
         from . import drawn as D
@@ -156,9 +184,7 @@ def main(a) -> None:
             if mine:
                 rec["drawn"] = sorted(D.key(r) for r in mine)
             old = F.load(repo / "issues" / i, "pages.json")
-            if old and [s["page_scan"] for s in old["scans"]] == [s["page_scan"] for s in rec["scans"]] \
-                    and old.get("version") == rec["version"] and old.get("clue_number_dash") == rec.get("clue_number_dash") \
-                    and old.get("drawn") == rec.get("drawn"):
+            if pages_stand(old, rec):
                 print(f"{i}: pages.json stands (same page scans)")
                 continue
             if same_content(old, rec):   # a new VERSION that changes nothing here: the old file stands
