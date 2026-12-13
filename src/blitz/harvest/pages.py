@@ -380,8 +380,9 @@ def duplicates(pages: list[dict]) -> list[list[str]]:
     return dups
 
 
-def build(rules: dict, issue: str, scans_dir: Path) -> dict:
-    """issues/<issue>/pages.json from the scans' page-scan JSONs (see the module doc)."""
+def build(rules: dict, issue: str, scans_dir: Path, drawn: dict | None = None) -> dict:
+    """issues/<issue>/pages.json from the scans' page-scan JSONs (see the module doc). drawn: {(scan, leaf): [grid
+    record]} a person drew (drawn.py), added to their pages' grids after the finder's."""
     scans = R.scans(rules, issue)
     out_scans, pages = [], []
     extra = rules.get("pointers", [])
@@ -396,6 +397,10 @@ def build(rules: dict, issue: str, scans_dir: Path) -> dict:
                           "failed": data.get("failed", []), "folios_from": how, "page_scan": F.sha(f),
                           "versions": data.get("versions")})
         for p in data["pages"]:
+            extra_g = (drawn or {}).get((sc["scan"], p["leaf"]), [])
+            if extra_g:
+                n = len(p["grids"])
+                p = {**p, "grids": p["grids"] + [{**g, "k": n + j} for j, g in enumerate(extra_g)]}
             # text blocks from the lines outside the grids (a grid's printed numbers are OCR lines too)
             boxes = [g["box"] for g in p["grids"]]
             outside = [l for l in p["lines"] if not any(b[0] <= (l[1] + l[3]) / 2 <= b[2] and b[1] <= (l[2] + l[4]) / 2 <= b[3]

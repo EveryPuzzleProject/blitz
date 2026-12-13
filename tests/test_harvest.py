@@ -582,3 +582,37 @@ def test_clue_number_dash_is_a_rule():
     dash = P.blocks(lines, dash=True)
     assert sum(b["clue_lines"] for b in dash) == 4
     assert sorted(n for b in dash for n in b["numbers"]) == [1, 12, 17, 20]
+
+
+def test_an_unsolved_pin_sends_a_keyless_puzzle_to_the_readers(tmp_path):
+    (tmp_path / "rules").mkdir()
+    (tmp_path / "rules" / "pins.tsv").write_text(
+        "issue\tleaf\tkey_issue\tkey_scan\tkey_leaf\tkey_box\tby\tnote\n"
+        "1925-03-21\t0\tunsolved\t\t\t\towner\tkey on an April page not saved yet\n", encoding="utf-8")
+    pin = PR.pins({"_repo": str(tmp_path)})[("1925-03-21", 0)]
+    assert pin["key_issue"] == "unsolved" and pin["key_leaf"] == -1
+    d = tmp_path / "puzzles" / "afro1925-03-21"
+    d.mkdir(parents=True)
+    held = {"state": "held", "pages": [{"scan": "a", "leaf": 0, "role": "grid", "area": [0, 0, 1, 1]}],
+            "located_by": {"held": ["pages (solution): no printed key in the window fits the puzzle's black squares"]}, "log": []}
+    (d / "puzzle.json").write_text(json.dumps(held), encoding="utf-8")
+    PR.apply(tmp_path, {"issue": "1925-03-21", "puzzles": [
+        {"pid": "afro1925-03-21", "decision": "unsolved", "pinned_unsolved": "a person said to read it unsolved (owner): later"}]})
+    p = json.loads((d / "puzzle.json").read_text(encoding="utf-8"))
+    assert p["state"] == "located" and "held" not in p["located_by"]
+    assert not any(pg["role"] == "solution" for pg in p["pages"]) and "unsolved" in p["located_by"]["unsolved"]
+
+
+def test_drawn_grids_are_added_to_their_page_and_named(tmp_path):
+    from blitz.harvest import drawn as D
+    (tmp_path / "rules").mkdir()
+    (tmp_path / "rules" / "grids.tsv").write_text(
+        "issue\tscan\tleaf\tcorners\trows\tcols\tby\tnote\n"
+        "1925-01-10\tafro-american-1925-01-10\t0\t[[0,0],[70,0],[70,70],[0,70]]\t7\t7\towner\thand-ruled\n", encoding="utf-8")
+    rows = D.rows_of(tmp_path)
+    assert rows[0]["corners"] == [[0, 0], [70, 0], [70, 70], [0, 70]] and rows[0]["rows"] == 7
+    made = {D.key(rows[0]): {"rows": 7, "cols": 7, "quad": [], "box": [0, 0, 70, 70], "cells": ["." * 7] * 7,
+                             "filled": False, "pitch": 10.0}}
+    got = D.for_page(rows, made, "afro-american-1925-01-10", 0)
+    assert len(got) == 1 and got[0]["from"].startswith("drawn by a person (rules/grids.tsv, owner")
+    assert D.for_page(rows, made, "afro-american-1925-01-10", 1) == []

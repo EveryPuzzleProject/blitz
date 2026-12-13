@@ -134,11 +134,22 @@ def main(a) -> None:
             subprocess.run(args, check=True, env=scan_env(rules))
     elif a.step == "pages":
         keep, held = guarded(a, repo), []
+        from . import drawn as D
+        d_rows = D.rows_of(repo)
+        d_made = D.cells(repo, run, folder, toolset.pinned(a.xword_ocr)) if d_rows else {}
         for i in issues:
-            rec = P.build(rules, i, run / "pages")
+            scans_i = {s["scan"] for s in R.scans(rules, i)}
+            mine = [r for r in d_rows if r["scan"] in scans_i]
+            by_page: dict = {}
+            for r in mine:
+                by_page.setdefault((r["scan"], r["leaf"]), []).extend(D.for_page([r], d_made, r["scan"], r["leaf"]))
+            rec = P.build(rules, i, run / "pages", by_page)
+            if mine:
+                rec["drawn"] = sorted(D.key(r) for r in mine)
             old = F.load(repo / "issues" / i, "pages.json")
             if old and [s["page_scan"] for s in old["scans"]] == [s["page_scan"] for s in rec["scans"]] \
-                    and old.get("version") == rec["version"] and old.get("clue_number_dash") == rec.get("clue_number_dash"):
+                    and old.get("version") == rec["version"] and old.get("clue_number_dash") == rec.get("clue_number_dash") \
+                    and old.get("drawn") == rec.get("drawn"):
                 print(f"{i}: pages.json stands (same page scans)")
                 continue
             if same_content(old, rec):   # a new VERSION that changes nothing here: the old file stands

@@ -445,7 +445,7 @@ class Drive:
                 raise StageError(f"harvest scan --force failed (see {self.log_path})")
         for i, leaves in ({} if self.o.dry_run else self.failed_leaves()).items():
             self.exceptions.append(f"scan {i}: leaves {leaves} could not be fetched; the issue goes on without them")
-        if self.blitz(["harvest", "pages", *base]):
+        if self.blitz(["harvest", "pages", *base, *x]):
             raise StageError(f"harvest pages failed (see {self.log_path})")
         self._map_tasks()
 
