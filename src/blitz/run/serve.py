@@ -173,7 +173,8 @@ THUMB = re.compile(r"/files/thumb/([\w.-]+)/leaf(\d{4})\.jpg")
 CROP = re.compile(r"/files/crop/([\w.-]+)/leaf(\d{4})\.jpg")
 
 
-def serve(dirs: dict[str, Path], cache: Path, calls_file: Path, port: int = 8765, harvest: list[Path] = ()) -> None:
+def serve(dirs: dict[str, Path], cache: Path, calls_file: Path, port: int = 8765, harvest: list[Path] = (),
+          ready=None) -> None:
     """harvest: publication repos whose count page and harvest results are served too (/review/count/,
     /review/results/; blitz.harvest.views). The count page's marks are the one thing this server writes:
     issues/<issue>/marks.jsonl and issues/<issue>/decisions.jsonl (outs confirmed) in that repo, and
@@ -296,6 +297,9 @@ def serve(dirs: dict[str, Path], cache: Path, calls_file: Path, port: int = 8765
             return self.json(calls.insert(row), 201)
 
     srv = ThreadingHTTPServer(("127.0.0.1", port), H)
+    port = srv.server_address[1]   # port 0: the one the system gave (the tests: a fixed port is shared with other runs)
+    if ready:
+        ready(port)
     print(f"http://127.0.0.1:{port}/review/puzzle/  ({len(dirs)} puzzles; calls go to {calls_file})", flush=True)
     if repos:
         print(f"http://127.0.0.1:{port}/review/count/  and  /review/results/  ({', '.join(repos)}; marks go to "

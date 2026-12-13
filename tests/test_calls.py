@@ -1,6 +1,7 @@
 """Slice 2 of design/rethink.md: a person's call from the site into calls.jsonl, and decide remaking the puzzle from
 it; the local server's stand-in for the calls table; and the three minor items the review of #140 left."""
 import json
+import queue
 import threading
 import urllib.request
 from pathlib import Path
@@ -170,22 +171,19 @@ def test_local_server_serves_the_folder_and_stands_in_for_the_calls_table(tmp_pa
     idx = serve.index(dirs)["puzzles"][0]
     assert idx["title"] == "Tiny" and idx["state"] == "settled" and "readings/1.xd" in idx["files"]
     store = tmp_path / "site-calls.jsonl"
-    srv_thread = threading.Thread(target=serve.serve, args=(dirs, tmp_path / "cache", store, 8799), daemon=True)
+    # port 0: the system's free port. A fixed one (8799) is shared with any other test run on the machine, and on
+    # Windows two servers can bind it at once (SO_REUSEADDR), so a request could reach another run's folder
+    got = queue.Queue()
+    srv_thread = threading.Thread(target=serve.serve, args=(dirs, tmp_path / "cache", store, 0), kwargs={"ready": got.put}, daemon=True)
     srv_thread.start()
-    import time
-    for _ in range(50):
-        try:
-            urllib.request.urlopen("http://127.0.0.1:8799/api/version", timeout=1)
-            break
-        except OSError:
-            time.sleep(0.05)
-    get = lambda p: urllib.request.urlopen("http://127.0.0.1:8799" + p, timeout=5).read()
+    base = f"http://127.0.0.1:{got.get(timeout=10)}"
+    get = lambda p: urllib.request.urlopen(base + p, timeout=5).read()
     assert b"const SITE" in get("/review/puzzle/")
     assert json.loads(get("/files/index.json"))["puzzles"][0]["id"] == "p1"
     assert get("/files/p1/transcription.xd").startswith(b"Title: Tiny")
     with pytest.raises(urllib.error.HTTPError):
         get("/files/p1/../../secret.txt")
-    req = urllib.request.Request("http://127.0.0.1:8799/api/calls", method="POST", headers={"Content-Type": "application/json"},
+    req = urllib.request.Request(base + "/api/calls", method="POST", headers={"Content-Type": "application/json"},
                                  data=json.dumps({"pid": "p1", "value": "clue:A3", "choice": "reading", "reading": 1,
                                                   "who": "Pat", "shown": {"chosen": "Buzzer"}}).encode())
     r = json.loads(urllib.request.urlopen(req, timeout=5).read())
