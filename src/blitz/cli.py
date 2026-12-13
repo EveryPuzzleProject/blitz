@@ -1081,7 +1081,7 @@ def main(argv=None) -> None:
     W.add_parser(sub, cmd_world)
     q = sub.add_parser("harvest", help="the harvest (design/rethink.md 2b; formats/issue-folder.md): scan, pages, map-task, "
                                        "map-collect, count, pair, results")
-    q.add_argument("step", choices=["scan", "pages", "map-task", "map-collect", "count", "pair", "results", "confirm-part", "confirm-link", "confirm-repeat"])
+    q.add_argument("step", choices=["scan", "pages", "map-task", "map-collect", "count", "pair", "results", "confirm-part", "confirm-link", "confirm-repeat", "confirm-kind"])
     q.add_argument("repo", help="the publication repo (its rules/harvest.json)")
     q.add_argument("--issues", nargs="*", default=[], help="issue dates (default: --issues-file, else every issue with a page scan)")
     q.add_argument("--issues-file", help="a TSV whose first column is the issue date")
@@ -1104,6 +1104,7 @@ def main(argv=None) -> None:
     q.add_argument("--grid", help="confirm-part: the grid that is a part of another (the finder split one printed grid)")
     q.add_argument("--part-of", help="confirm-part: the grid it is a part of")
     q.add_argument("--same-as", help="confirm-repeat: the grid it repeats (this issue's), or <issue>/<grid> for a reprint")
+    q.add_argument("--kind", help="confirm-kind: the grid's kind of puzzle (diagramless: a blank printed grid; the map said crossword)")
     q.add_argument("--by", help="confirm-part: the person whose decision it is")
     q.add_argument("--source", help="confirm-part: where the decision was given (a relayed decision says by whom)")
     q.add_argument("--note", help="confirm-part: a note kept with the decision")

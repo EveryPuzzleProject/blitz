@@ -9,6 +9,11 @@ A puzzle's folder is written with:
 - `counted`: in the count, but a clue link is missing or failed its check (the failed checks are its `doubts`,
   for a person);
 - `held` (`shape`): a puzzle printed with no grid (diagramless), counted;
+A diagramless printed with a blank grid (GAMES's 19x19s) is located like a crossword: its grid is the blank lattice,
+and pair takes its black squares from its answer key (pair.py, the key headed with its title). Its clue numbers are
+not checked against the blank grid's numbering (they fit only the key's). The kind is the map's, or a person's
+`kind confirmed` decision (views.confirm_kind: a map made before map rules v4 had no grid kind `diagramless`); a
+crossword whose printed grid is blank and whose numbers do not fit it gets a `blank grid` doubt, the sign to look.
 - `out`: a kind the publication's scope rule leaves out (confirmed in bulk on the results page).
 A folder a later step has already worked on (read or beyond) is left as it is; count.json says so.
 """
@@ -63,6 +68,8 @@ def build(rules: dict, issue: str, repo: Path) -> tuple[dict, list[dict]]:
     parts = {g: d for g, d in V.confirmed_parts(repo, issue).items() if d.get("agree", True)}
     # a grid whose clue link a person confirmed over failed checks: located, the checks kept as doubts
     links = {g: d for g, d in V.confirmed_links(repo, issue).items() if d.get("agree", True)}
+    # a grid whose kind a person (or an agent, named) said the map got wrong: the decision's kind
+    kinds = {g: d for g, d in V.confirmed_kinds(repo, issue).items() if d.get("agree", True) and d.get("kind") in PUZZLE_KINDS}
 
     def repeat(e: dict) -> str | None:
         """The grid this one repeats, when map-collect's check passed or a person confirmed it (decisions.jsonl,
@@ -96,6 +103,9 @@ def build(rules: dict, issue: str, repo: Path) -> tuple[dict, list[dict]]:
             continue
         if repeat(e) or e["grid"] in parts:
             continue
+        kd = kinds.get(e["grid"])
+        if kd:
+            e = {**e, "kind": kd["kind"], "map_kind": e["kind"]}
         if e["kind"] not in PUZZLE_KINDS:
             not_puzzles.append({"id": g["id"], "page": p["id"], "kind": e["kind"], "notes": e.get("notes", ""),
                                 "box": g["box"], "rows": g["rows"], "cols": g["cols"]})
@@ -123,9 +133,16 @@ def build(rules: dict, issue: str, repo: Path) -> tuple[dict, list[dict]]:
         inscope, why = R.scope(rules, z["kind"])
         checks = e.get("checks") or []
         failed = [c for c in checks if c["ok"] is False]
-        clue_failed = [c for c in failed if not c["check"].startswith(("solution", "repeat"))]
+        # a diagramless's printed grid is blank: its clue numbers fit only its key's numbering, so numbers-fit is not
+        # its check (the clue blocks still must hold clue lines)
+        clue_failed = [c for c in failed if not c["check"].startswith(("solution", "repeat"))
+                       and not (z["kind"] == "diagramless" and c["check"] == "numbers-fit")]
         has_clues = bool(e.get("clues"))
-        if z["kind"] == "diagramless":
+        blank = bool(g) and not g["filled"] and not any(ch in "#_" for row in g["cells"] for ch in row)
+        kd = kinds.get(e["grid"]) if g else None
+        kind_from = (f"kind {kd['kind']} (the map said {e.get('map_kind') or '?'}): decided by {kd['by']} {kd['at'][:10]} "
+                     f"(issues/{issue}/decisions.jsonl)" + (f": {kd['note']}" if kd.get("note") else "")) if kd else ""
+        if z["kind"] == "diagramless" and not g:
             state, held = "held", ["shape: printed with no grid (diagramless); counted, xd form decided later"]
         elif not inscope:
             state, held = "out", []
@@ -135,7 +152,10 @@ def build(rules: dict, issue: str, repo: Path) -> tuple[dict, list[dict]]:
             state, held = "located", []
         unchecked = "repeat unchecked" + ("" if "repeat_ok" in e else " (map collected before the check)")
         lk = links.get(e["grid"]) if clue_failed and g and has_clues else None
-        doubts = ([f"link confirmed by {lk['by']} {lk['at'][:10]} over the failed checks below (issues/{issue}/decisions.jsonl)"
+        blank_doubt = ["blank grid: the printed grid has no black square and its clue numbers do not fit it: a diagramless? "
+                       "(`blitz harvest confirm-kind --kind diagramless`, from the map's notes and the page)"] \
+            if z["kind"] == "crossword" and blank and any(c["check"] == "numbers-fit" for c in failed) else []
+        doubts = ([kind_from] if kind_from else []) + blank_doubt + ([f"link confirmed by {lk['by']} {lk['at'][:10]} over the failed checks below (issues/{issue}/decisions.jsonl)"
                    + (f": {lk['note']}" if lk.get("note") else "")] if lk else []) + ([f"{unchecked}: the map says it repeats {e['same_as']}; counted on its own"] if e.get("same_as") else []) \
             + [f"{c['check']}: {c['says']}" for c in failed] + ([] if has_clues or z["kind"] == "diagramless" or not inscope
                                                                      else ["clues: the map names no clue blocks"])
@@ -152,6 +172,7 @@ def build(rules: dict, issue: str, repo: Path) -> tuple[dict, list[dict]]:
         rec = {"pid": pid, "kind": z["kind"], "in_scope": inscope, "scope_why": why, "title": e.get("title", ""),
                "grid": g["id"] if g else None, "page": p["id"], "twins": twins.get(g["id"], []) if g else [],
                "size": f"{g['rows']}x{g['cols']}" if g else None, "state": state, "held": held, "doubts": doubts,
+               **({"map_kind": e["map_kind"], "kind_from": kind_from} if kind_from else {}),
                "solution_pointer": e.get("solution") or {}, "notes": e.get("notes", ""),
                # the owner's count rule (2026-12-07): every letter-grid puzzle counts; map rules v3 say so of a variety
                "letter_grid": z["kind"] in ("crossword", "cryptic", "diagramless") or (z["kind"] == "variety" and e.get("letters") is True),
@@ -167,13 +188,14 @@ def build(rules: dict, issue: str, repo: Path) -> tuple[dict, list[dict]]:
                                        "map_model": mp.get("model"), "map_rules": mp.get("rules"),
                                        "solution_pointer": e.get("solution") or {}, "doubts": doubts,
                                        **({"link_confirmed": {"by": lk["by"], "at": lk["at"]}} if lk else {}),
+                                       **({"kind_from": kind_from} if kind_from else {}),
                                        **({"held": held} if held else {})},
                         "batches": [], "state": state, "log": []})
     count = {"format": FORMAT, "version": VERSION, "issue": issue, "publication": rules["publication"],
              "made": F.now(), "tool": F.TOOL,
              "inputs": {"pages.json": P.pages_hash(((F.load(idir, "count.json") or {}).get("inputs") or {}).get("pages.json"),
                                                     idir / "pages.json"), "map.json": F.text_sha(idir / "map.json"),
-                        **({"decisions.jsonl": F.text_sha(idir / V.DECISIONS)} if confirmed or parts or links else {})},
+                        **({"decisions.jsonl": F.text_sha(idir / V.DECISIONS)} if confirmed or parts or links or kinds else {})},
              "repeats_confirmed": [{"grid": g, "same_as": d["same_as"], "by": d["by"], "at": d["at"]} for g, d in sorted(confirmed.items())],
              "parts_confirmed": [{"grid": g, "part_of": d["part_of"], "whole_pid": d.get("whole_pid", ""), "by": d["by"], "at": d["at"],
                                   "source": d.get("source", "")} for g, d in sorted(parts.items())],
@@ -208,7 +230,8 @@ def write(rules: dict, issue: str, repo: Path, dry: bool = False) -> dict:
             # a folder sent out as a confirmed repeat is back in the count once the latest decision undoes it
             back = old.get("state") == "out" and bool(old.get("out_from"))
             if not back and P.pages_fresh(lb.get("pages_json"), idir / "pages.json") and lb.get("map_json") == pz["located_by"]["map_json"] \
-                    and lb.get("link_confirmed") == pz["located_by"].get("link_confirmed"):
+                    and lb.get("link_confirmed") == pz["located_by"].get("link_confirmed") \
+                    and lb.get("kind_from") == pz["located_by"].get("kind_from"):
                 rec["kept"] = "written before from the same inputs"
                 continue
             pz["log"] = old.get("log", [])

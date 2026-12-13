@@ -90,6 +90,12 @@ def task_text(p: dict, names: dict[str, str]) -> str:
         where = f" (outlined in {names[grid['scan'] + '/' + str(grid['leaf'])]}_where.jpg)" if grid.get("area") else ""
         lines.append(f"  The crossword whose grid is on {names[grid['scan'] + '/' + str(grid['leaf'])]}{where}. "
                      "Count its squares yourself and give your count in notes.md.")
+        if p.get("kind") == "diagramless":
+            # GAMES prints its diagramlesses with a blank grid: the black squares are only in the key (pair: grid_from)
+            lines.append("  It is a diagramless crossword: its printed grid is blank by design (the solver places the black "
+                         "squares). Its grid is its answer key's: take every black square, and the grid's size, from the key "
+                         "named below, and count the squares there. This is the puzzle's form, not a shape problem: add no "
+                         "`shape` doubt for it.")
     others = [pg for pg in p["pages"] if pg["role"] in ("clues", "continuation")]
     if others:
         lines.append("  Its clues may also be on " + ", ".join(names[f"{pg['scan']}/{pg['leaf']}"] for pg in others)

@@ -33,6 +33,12 @@ def rules_version() -> str:
     return F.rules_version(RULES)
 
 
+def rules_number() -> int:
+    """The map rules' version number (MAP.md's first line): 4 for 'map/4 sha256:...'."""
+    v = rules_version().split()[0].split("/")[-1]
+    return int(v) if v.isdigit() else 0
+
+
 # ---- what the model is shown -----------------------------------------------------------------------
 
 
@@ -378,9 +384,10 @@ def collect(rules: dict, issue: str, repo: Path, task_dir: Path, scans_dir: Path
             problems.append(f"an entry names {gid!r}, which is not a grid listed (the model may not add a grid)")
     by_id = {e.get("grid"): e for e in entries}
     for e in entries:
-        if e.get("kind") not in R.KINDS or e.get("kind") == "diagramless":
+        # a diagramless is a grid kind since map rules v4 (GAMES prints its diagramlesses with a blank grid)
+        if e.get("kind") not in R.KINDS or (e.get("kind") == "diagramless" and rules_number() < 4):
             problems.append(f"{e.get('grid')}: kind {e.get('kind')!r} is not one of the grid kinds")
-        if e.get("kind") == "variety" and not e.get("same_as") and "version 3" in RULES.read_text(encoding="utf-8").splitlines()[0]                 and not isinstance(e.get("letters"), bool):
+        if e.get("kind") == "variety" and not e.get("same_as") and rules_number() >= 3 and not isinstance(e.get("letters"), bool):
             problems.append(f"{e.get('grid')}: a variety needs letters: true or false (map rules v3: the count of letter-grid puzzles)")
         if e.get("same_as"):  # the same printed grid photographed twice: it must name another grid, not a repeat
             t = by_id.get(e["same_as"])
