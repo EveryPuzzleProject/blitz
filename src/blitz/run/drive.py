@@ -459,7 +459,7 @@ class Drive:
             raise StageError(f"harvest map-task failed (see {self.log_path})")
 
     def map(self) -> None:
-        from ..harvest import count as C, map as M
+        from ..harvest import count as C, map as M, pages as P
         jobs = []
         for i in self.o.issues:
             pj = self.repo / "issues" / i / "pages.json"
@@ -472,14 +472,14 @@ class Drive:
             # a map stands while it was made from the current pages.json and shown what a task shows now (a change to
             # which pages a task gives, harvest map.task_pages, invalidates it)
             same_shown = not meta or set((old or {}).get("shown") or {}) == set(meta.get("shown") or {})
-            if old and (old.get("inputs") or {}).get("pages.json") == F.text_sha(pj) and same_shown:
+            if old and P.pages_fresh((old.get("inputs") or {}).get("pages.json"), pj) and same_shown:
                 if not (self.repo / "issues" / i / "count.json").exists():
                     self.counted.add(i)
                 continue
             if old and not same_shown:
                 self.say(f"map {i}: a task now shows {sorted(set(meta['shown']) - set(old.get('shown') or {}))} more, "
                          f"{sorted(set(old.get('shown') or {}) - set(meta['shown']))} fewer: mapped again")
-            if not meta or meta.get("pages_json") != F.text_sha(pj):
+            if not meta or not P.pages_fresh(meta.get("pages_json"), pj):
                 self.exceptions.append(f"map {i}: its task folder was not made from the current pages.json (run the harvest stage)")
                 continue
             jobs.append((i, task))

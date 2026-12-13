@@ -17,6 +17,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from ..run import folder as F
+from . import pages as P
 from . import rules as R
 
 FORMAT = "issue-count/1"
@@ -158,7 +159,7 @@ def build(rules: dict, issue: str, repo: Path) -> tuple[dict, list[dict]]:
                         "grid_size": {"cols": g["cols"], "rows": g["rows"]} if g else None,
                         "title_printed": e.get("title", ""), "pages": pz_pages,
                         "located_by": {"how": "the harvest's issue map (blitz harvest count)", "version": VERSION,
-                                       "pages_json": F.text_sha(idir / "pages.json"), "map_json": F.text_sha(idir / "map.json"),
+                                       "pages_json": P.pages_sha(idir / "pages.json"), "map_json": F.text_sha(idir / "map.json"),
                                        "map_model": mp.get("model"), "map_rules": mp.get("rules"),
                                        "solution_pointer": e.get("solution") or {}, "doubts": doubts,
                                        **({"link_confirmed": {"by": lk["by"], "at": lk["at"]}} if lk else {}),
@@ -201,7 +202,7 @@ def write(rules: dict, issue: str, repo: Path, dry: bool = False) -> dict:
                 continue
             # a folder sent out as a confirmed repeat is back in the count once the latest decision undoes it
             back = old.get("state") == "out" and bool(old.get("out_from"))
-            if not back and lb.get("pages_json") == pz["located_by"]["pages_json"] and lb.get("map_json") == pz["located_by"]["map_json"] \
+            if not back and P.pages_fresh(lb.get("pages_json"), idir / "pages.json") and lb.get("map_json") == pz["located_by"]["map_json"] \
                     and lb.get("link_confirmed") == pz["located_by"].get("link_confirmed"):
                 rec["kept"] = "written before from the same inputs"
                 continue

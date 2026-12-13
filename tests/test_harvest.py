@@ -729,14 +729,10 @@ def test_a_drawn_grid_replaces_the_finder_grids_it_covers():
     # a finder grid only touching a drawn one stays
     edge = {"k": 2, "box": [2300, 3500, 2700, 4095], "rows": 5, "cols": 5, "from": "answer-layout"}
     assert P.covered_by_drawn([edge], drawn) == ([edge], [])
-    # mostly inside, but not a piece of it: more rows than the drawn grid, or squares of another size, stays
-    bigger = {**short, "k": 3, "rows": 15}
-    assert P.covered_by_drawn([bigger], drawn) == ([bigger], [])
-    d_pitch = [{**drawn[0], "pitch": 60.0}]
-    small_squares = {**short, "k": 4, "rows": 11, "cols": 13, "pitch": 30.0}
-    assert P.covered_by_drawn([small_squares], d_pitch) == ([small_squares], [])
-    same_squares = {**short, "k": 5, "pitch": 58.0}
-    assert P.covered_by_drawn([same_squares], d_pitch)[1][0]["k"] == 5
+    # the finder's size and pitch are its misreading of the same lattice, not compared: the Planet's 1925-02-28
+    # figure, drawn 13x13, was found 14x20 (99% inside); it is a duplicate all the same
+    misread = {**short, "k": 3, "rows": 14, "cols": 20, "pitch": 30.0}
+    assert P.covered_by_drawn([misread], [{**drawn[0], "pitch": 60.0}])[1][0]["k"] == 3
     # under the share (0.8): 70% inside stays
     part = {"k": 6, "box": [1575, 3500, 2352, 3500 + 595 * 10 // 7], "rows": 5, "cols": 13, "from": "answer-layout"}
     assert P.covered_by_drawn([part], drawn)[0] == [part]
@@ -762,3 +758,28 @@ def test_clue_number_column_is_a_rule():
     bl = P.blocks(j, headings=["horizontal", "vertical"])
     assert sum(b["clue_lines"] for b in bl) == 6 and any(b["heading"] == "HORIZ" for b in bl)
     assert sorted(n for b in bl for n in b["numbers"]) == [2, 6, 9, 11, 14, 16]
+
+
+def test_a_from_only_change_to_pages_json_leaves_maps_fresh(tmp_path):
+    # blitz #181: "drawn by a person" became "drawn by <by>"; the views must say so without re-mapping anything
+    import json as J
+    from blitz.harvest import pages as P
+    from blitz.run import folder as F
+    rec = {"version": "pages/9", "made": "2026-12-13T00:00:00Z", "tool": "blitz 0.1.0",
+           "pages": [{"id": "p0", "grids": [{"id": "g1", "box": [0, 0, 10, 10], "from": "drawn by a person (rules/grids.tsv, x: n)"}]}]}
+    f = tmp_path / "pages.json"
+    f.write_text(J.dumps(rec), encoding="utf-8")
+    legacy, content = F.text_sha(f), P.pages_sha(f)   # a map task from before content hashes stored the text's
+    reworded = J.loads(J.dumps(rec))
+    reworded["pages"][0]["grids"][0]["from"] = "drawn by Claude for the owner (rules/grids.tsv, 2026-12-13: n)"
+    reworded["made"] = "2026-12-14T00:00:00Z"
+    assert P.content_sha(reworded) == P.content_sha(rec)
+    # the pages step marks the old text as stood for when only provenance changed
+    reworded["provenance_only_since"] = [legacy]
+    f.write_text(J.dumps(reworded), encoding="utf-8")
+    assert P.pages_fresh(content, f) and P.pages_fresh(legacy, f)
+    # a change of content (a grid's box) is stale under either hash
+    moved = J.loads(J.dumps(rec))
+    moved["pages"][0]["grids"][0]["box"] = [0, 0, 12, 10]
+    f.write_text(J.dumps(moved), encoding="utf-8")
+    assert not P.pages_fresh(content, f) and not P.pages_fresh(legacy, f)

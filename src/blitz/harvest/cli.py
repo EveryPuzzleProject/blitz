@@ -202,8 +202,11 @@ def main(a) -> None:
                 print(f"{i}: NOT rewritten: it has shipped puzzles and its pages would change under {rec['version']} "
                       f"({old['counts'] if old else None} -> {rec['counts']}); name it with --issues, or --force", file=sys.stderr)
                 continue
+            if old and P.content_sha(old) == P.content_sha(rec):
+                # provenance only (a grid's `from`): records made from the old text stay fresh (P.pages_fresh)
+                rec["provenance_only_since"] = [*old.get("provenance_only_since", []), F.text_sha(repo / "issues" / i / "pages.json")]
             F.save(repo / "issues" / i, "pages.json", rec)
-            print(f"{i}: {rec['counts']}")
+            print(f"{i}: {rec['counts']}" + (" (provenance only: its maps stand)" if rec.get("provenance_only_since") else ""))
         if held:
             print(f"{len(held)} issue(s) with shipped puzzles would change and were left: {' '.join(held)}", file=sys.stderr)
     elif a.step == "map-task":
@@ -211,7 +214,7 @@ def main(a) -> None:
             out = run / "map" / i
             old = F.load(out, "task.json")
             pg = F.load(repo / "issues" / i, "pages.json") or {"pages": []}
-            if old and old.get("pages_json") == F.text_sha(repo / "issues" / i / "pages.json") and old.get("rules") == M.rules_version() \
+            if old and P.pages_fresh(old.get("pages_json"), repo / "issues" / i / "pages.json") and old.get("rules") == M.rules_version() \
                     and set(old.get("shown") or {}) == {p["id"] for p in M.task_pages(pg, rules)}:
                 print(f"{i}: task stands ({out})")
                 continue

@@ -273,14 +273,44 @@ def _lined_up(a: dict, b: dict) -> str | None:
     return None
 
 
+PROVENANCE = ("made", "version", "tool", "provenance_only_since")   # a pages.json's own provenance, top level
+
+
+def content_sha(rec: dict) -> str:
+    """A pages.json record's hash without its provenance: when and by what it was made (PROVENANCE) and each grid's
+    `from` (where it came from, who drew it). What a map is made from is the content; a wording change in `from`
+    (blitz #181: "drawn by a person" became "drawn by <by>") must reach the views without re-mapping anything."""
+    body = {k: v for k, v in rec.items() if k not in PROVENANCE}
+    body["pages"] = [{**p, "grids": [{k: v for k, v in g.items() if k != "from"} for g in p.get("grids", [])]}
+                     for p in rec.get("pages", [])]
+    return F.sha(json.dumps(body, sort_keys=True, ensure_ascii=False).encode("utf-8"))
+
+
+def pages_sha(path: Path) -> str:
+    """content_sha of an issue's pages.json file: what map tasks, maps and counts record as made from it."""
+    return content_sha(json.loads(Path(path).read_text(encoding="utf-8")))
+
+
+def pages_fresh(stored: str | None, path: Path) -> bool:
+    """Whether a record made from a pages.json (its stored hash) still stands for the file now: the same content
+    (pages_sha), the same text (a record from before content hashes), or a text this file replaced with a change of
+    provenance only (`provenance_only_since`, written by the pages step)."""
+    if not stored or not Path(path).exists():
+        return False
+    rec = json.loads(Path(path).read_text(encoding="utf-8"))
+    return stored in {content_sha(rec), F.text_sha(path), *rec.get("provenance_only_since", [])}
+
+
 def covered_by_drawn(found: list[dict], drawn: list[dict], share: float = 0.8) -> tuple[list[dict], list[dict]]:
     """(the finder's grids a drawn grid does not cover, a record of those it does). A grid is drawn where the finder
     missed it or found it only in part (a row short, split in pieces); the drawn grid stands for the printed grid,
     so a finder grid that is a piece of it is dropped, not kept beside it as a second copy (the Richmond Planet,
-    1924-25: 30 grids found a row short or split, each drawn whole). A piece: at least `share` of its box inside the
-    drawn grid's box, no more rows or columns than the drawn grid, and squares of about the same size (within
-    JOIN_PITCH, where both record a pitch), so a different grid that merely overlaps a drawn box stays. The record
-    keeps what was dropped (box, size, which drawn grid) for the page's views."""
+    1924-25: 30 grids found a row short or split, each drawn whole). A piece: at least `share` (0.8) of its box
+    inside the drawn grid's box; two printed grids never overlap that much, so a different grid that merely
+    touches or overlaps a drawn box stays. Its rows, columns and pitch are not compared: they are the finder's
+    misreading of the very lattice that was drawn (the Planet's 1925-02-28 "1925" figure, drawn 13x13, was found
+    as 14x20; 12-06 as 13x14; pieces of 02-07 and 04-18 with another pitch), and a size check kept 9 of the
+    Planet's duplicates. The record keeps what was dropped (box, size, which drawn grid) for the page's views."""
     def inside(a, b):
         w = max(0, min(a[2], b[2]) - max(a[0], b[0]))
         h = max(0, min(a[3], b[3]) - max(a[1], b[1]))
@@ -288,10 +318,7 @@ def covered_by_drawn(found: list[dict], drawn: list[dict], share: float = 0.8) -
         return w * h / area
 
     def piece(g, d):
-        if inside(g["box"], d["box"]) < share or g["rows"] > d["rows"] or g["cols"] > d["cols"]:
-            return False
-        gp, dp = g.get("pitch"), d.get("pitch")
-        return not (gp and dp) or abs(gp - dp) <= JOIN_PITCH * (gp + dp) / 2
+        return inside(g["box"], d["box"]) >= share
 
     kept, covered = [], []
     for g in found:
