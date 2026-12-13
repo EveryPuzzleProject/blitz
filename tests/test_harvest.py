@@ -793,3 +793,53 @@ def test_a_pins_reason_names_who_said_it():
         "said to read it unsolved by Claude for the owner: 2026-12-13: read it unsolved; its key is added when found"
     assert PR.pin_said("that no key was printed", {"by": "owner", "note": ""}) == "said that no key was printed by owner"
     assert "person" not in PR.pin_said("to read it unsolved", {"by": "", "note": ""})
+
+
+def test_a_from_only_change_keeps_a_shipped_puzzles_pairing(tmp_path: Path, monkeypatch):
+    """Afro-American 1925-01-24 (shipped) and 02-07 (waiting): pages.json changed only in a drawn grid's `from`
+    (blitz #181's wording), count re-marked the worked-on folders and pair wrote their pairing.json empty. Now
+    count's inputs hash pages.json without provenance (nothing to rewrite), and a re-count that does happen leaves
+    the shipped puzzle's standing pairing in pairing.json, carried forward."""
+    from blitz.harvest import count as C
+    (tmp_path / "rules").mkdir()
+    (tmp_path / "rules" / "issues.tsv").write_text("date\n1980-03-01\n", encoding="utf-8")
+    rules = dict(RULES, _repo=str(tmp_path), issue_list="rules/issues.tsv")
+    (tmp_path / "rules" / "harvest.json").write_text(json.dumps(rules), encoding="utf-8")
+    idir = tmp_path / "issues" / "1980-03-01"
+    idir.mkdir(parents=True)
+    cells = ["..#..", ".....", "#...#", ".....", "..#.."]
+
+    def write_pages(frm):
+        pages = [{"id": "s0-L010", "s": 0, "scan": "x", "leaf": 10, "folio": 10, "records": {}, "blocks": [], "pointers": [],
+                  "grids": [{"id": "s0-L010-g1", "box": [0, 0, 50, 50], "rows": 5, "cols": 5, "cells": cells,
+                             "filled": False, "from": frm}]}]
+        (idir / "pages.json").write_text(json.dumps({"version": "pages/1", "made": frm, "scans": [{"n": 0, "scan": "x"}],
+                                                     "pages": pages}), encoding="utf-8")
+    write_pages("drawn by a person (rules/grids.tsv, Claude for the owner: x)")
+    (idir / "map.json").write_text(json.dumps({"grids": [{"grid": "s0-L010-g1", "page": "s0-L010", "kind": "crossword",
+                                                          "checks": []}], "doubts": []}), encoding="utf-8")
+    monkeypatch.setattr(PR, "run_fits", lambda jobs, *a: {})
+    C.write(rules, "1980-03-01", tmp_path)
+    PR.pair(rules, tmp_path, ["1980-03-01"], Path("."), Path("."))
+    pid = "games1980-03-01-L010"
+    before = json.loads((idir / "pairing.json").read_text(encoding="utf-8"))
+    assert [r["pid"] for r in before["puzzles"]] == [pid]
+    pf = tmp_path / "puzzles" / pid / "puzzle.json"
+    p = json.loads(pf.read_text(encoding="utf-8"))
+    pf.write_text(json.dumps({**p, "state": "shipped"}), encoding="utf-8")
+    # a: a from-only change: count.json is not written again, so pairing stands as it was
+    write_pages("drawn by Claude for the owner (rules/grids.tsv, 2026-12-13: x)")
+    count_text = (idir / "count.json").read_text(encoding="utf-8")
+    assert C.write(rules, "1980-03-01", tmp_path).get("unchanged")
+    assert (idir / "count.json").read_text(encoding="utf-8") == count_text
+    PR.pair(rules, tmp_path, ["1980-03-01"], Path("."), Path("."))
+    assert json.loads((idir / "pairing.json").read_text(encoding="utf-8")) == before
+    # b: a re-count that is written (here: count.json made afresh) marks the folder kept; pair carries its record
+    (idir / "count.json").unlink()
+    ct = C.write(rules, "1980-03-01", tmp_path)
+    assert ct["puzzles"][0]["kept"].startswith("a folder already worked on")
+    PR.pair(rules, tmp_path, ["1980-03-01"], Path("."), Path("."))
+    after = json.loads((idir / "pairing.json").read_text(encoding="utf-8"))
+    assert [r["pid"] for r in after["puzzles"]] == [pid] and "carried" in after["puzzles"][0]
+    assert {k: v for k, v in after["puzzles"][0].items() if k != "carried"} == before["puzzles"][0]
+    assert after["counts"] == before["counts"]
