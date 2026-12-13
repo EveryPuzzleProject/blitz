@@ -185,7 +185,7 @@ def outside(same: str) -> bool:
     """A same_as naming a puzzle outside this publication's issues: "gxd:<xdid>", a puzzle in the gxd corpus (GAMES
     1988-11's FUN's Word-Cross Puzzle is Arthur Wynne's of the New York World, 1913-12-21: gxd nyw1913-12-21)."""
     src, _, ident = (same or "").partition(":")
-    return src in OUTSIDE and bool(ident) and "/" not in ident
+    return src in OUTSIDE and bool(ident) and not any(ch in ident for ch in "/\\*?[]")
 
 
 def gxd_root() -> Path:
@@ -198,13 +198,18 @@ def outside_check(repo: Path, issue: str, z: dict, same: str, root: Path | None 
     Two numbers, evidence with the decision as reprint_check's, not a gate: `shape_differ`, squares inside the grid in
     one and outside it in the other (`_` in xd), and `black_differ`, squares inside both that are black in one only
     (a reprint may shade squares the original left white: GAMES's Word-Cross reads its numbered border squares black).
-    Another size is no reprint ({error}); the corpus not on this machine is recorded as not checked."""
+    Another size is no reprint ({error}), and so is an xdid the corpus does not hold (a typo: {error}). Only the corpus
+    not on this machine is recorded as not checked (ok None): count keeps the puzzle counted, with a doubt, until the
+    decision is made again where the corpus is."""
     import re
     xdid = same.partition(":")[2]
     root = Path(root) if root else gxd_root()
-    found = sorted(root.glob(f"*/*/{xdid}.xd")) if root.exists() else []
+    if not root.is_dir():
+        return {"source": "gxd", "xdid": xdid, "ok": None,
+                "says": f"not checked: no gxd corpus at {root} on this machine (set $GXD to its checkout)"}
+    found = sorted(root.glob(f"*/*/{xdid}.xd"))
     if not found:
-        return {"source": "gxd", "xdid": xdid, "ok": None, "says": f"not checked: no {xdid}.xd in the gxd corpus at {root}"}
+        return {"error": f"no such xdid in gxd: no {xdid}.xd under {root} (a typo?)"}
     text = found[0].read_text(encoding="utf-8").replace("\r", "")
     parts = re.split(r"\n\s*\n\s*\n", text.strip())
     xgrid = parts[1].splitlines() if len(parts) > 1 else []
@@ -238,6 +243,8 @@ def confirm_repeat(repo: Path, row: dict) -> dict:
     ct = F.load(Path(repo) / "issues" / issue, "count.json")
     z = next((z for z in (ct or {}).get("puzzles", []) if z.get("grid") == grid), None)
     named = z is not None and any(d.startswith("repeat unchecked") and f"repeats {same};" in d for d in z.get("doubts") or [])
+    if same.partition(":")[0] in OUTSIDE and not outside(same):
+        raise ValueError(f"{same!r} names no puzzle: an outside reprint is gxd:<xdid>, an xdid as gxd files it (no / or * ? [ ])")
     before = confirmed_repeats(repo, issue).get(grid)   # a grid decided before (count no longer lists a confirmed repeat)
     check = (reprint_check(repo, issue, z, same) if "/" in same else
              outside_check(repo, issue, z, same, row.get("gxd")) if outside(same) else None) if z is not None else None

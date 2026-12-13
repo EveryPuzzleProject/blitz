@@ -155,8 +155,10 @@ Only appended to, each line with `at`, `what`, `by`, `source`:
   page photographed twice (a grid of this issue), a reprint of an earlier issue's puzzle (`<issue>/<grid>`), or a
   reprint of a puzzle outside the publication (`gxd:<xdid>`, a puzzle in the gxd corpus). A reprint carries its
   check in `reprint`: for an outside one, `shape_differ` (squares in the grid in one, outside it in the other) and
-  `black_differ` against the gxd file (`file`, `title`), or `ok` null when the corpus is not on the machine. Count
-  leaves it out (the folder goes `out`, saying what it reprints); agree false undoes it.
+  `black_differ` against the gxd file (`file`, `title`); an xdid the corpus does not hold (a typo) is refused. Count
+  leaves it out (the folder goes `out`, saying what it reprints); agree false undoes it. An outside reprint decided
+  where the corpus is not (`ok` null, "not checked") stays counted, with a `reprint unchecked` doubt, until the
+  decision is made again where it is.
 - `harvest/decisions.jsonl`, `what` `truth correction confirmed`: a person checked a scoring truth correction
   (`pid`, `field`, `value`) on the puzzle's proof page and agrees (`agree` true) or not, on the results page.
 

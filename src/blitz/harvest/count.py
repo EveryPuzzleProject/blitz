@@ -59,6 +59,11 @@ def build(rules: dict, issue: str, repo: Path) -> tuple[dict, list[dict]]:
         twins.setdefault(b, []).append(a)
     from . import views as V
     confirmed = {g: d for g, d in V.confirmed_repeats(repo, issue).items() if d.get("agree", True)}
+    # a reprint of an outside puzzle whose check could not run (no gxd corpus on the machine that decided it): kept in
+    # the count, with a doubt, until the decision is made again where the corpus is (views.outside_check)
+    unchecked_out = {g: d for g, d in confirmed.items()
+                     if V.outside(d.get("same_as", "")) and (d.get("reprint") or {}).get("ok") is None}
+    confirmed = {g: d for g, d in confirmed.items() if g not in unchecked_out}
     # a grid a person said is part of another (the finder split one printed grid in two): no puzzle of its own
     parts = {g: d for g, d in V.confirmed_parts(repo, issue).items() if d.get("agree", True)}
     # a grid whose clue link a person confirmed over failed checks: located, the checks kept as doubts
@@ -137,7 +142,11 @@ def build(rules: dict, issue: str, repo: Path) -> tuple[dict, list[dict]]:
             state, held = "located", []
         unchecked = "repeat unchecked" + ("" if "repeat_ok" in e else " (map collected before the check)")
         lk = links.get(e["grid"]) if clue_failed and g and has_clues else None
-        doubts = ([f"link confirmed by {lk['by']} {lk['at'][:10]} over the failed checks below (issues/{issue}/decisions.jsonl)"
+        uo = unchecked_out.get(e.get("grid"))
+        out_doubt = [f"reprint unchecked: {uo['by']} {uo['at'][:10]} said it is a reprint of {uo['same_as']} (issues/{issue}/decisions.jsonl), "
+                     f"but {(uo.get('reprint') or {}).get('says') or 'it was not checked'}; counted until the decision is made again "
+                     "where the gxd corpus is (`blitz harvest confirm-repeat`), which checks the shape"] if uo else []
+        doubts = out_doubt + ([f"link confirmed by {lk['by']} {lk['at'][:10]} over the failed checks below (issues/{issue}/decisions.jsonl)"
                    + (f": {lk['note']}" if lk.get("note") else "")] if lk else []) + ([f"{unchecked}: the map says it repeats {e['same_as']}; counted on its own"] if e.get("same_as") else []) \
             + [f"{c['check']}: {c['says']}" for c in failed] + ([] if has_clues or z["kind"] == "diagramless" or not inscope
                                                                      else ["clues: the map names no clue blocks"])
@@ -175,7 +184,7 @@ def build(rules: dict, issue: str, repo: Path) -> tuple[dict, list[dict]]:
              "made": F.now(), "tool": F.TOOL,
              "inputs": {"pages.json": P.pages_hash(((F.load(idir, "count.json") or {}).get("inputs") or {}).get("pages.json"),
                                                     idir / "pages.json"), "map.json": F.text_sha(idir / "map.json"),
-                        **({"decisions.jsonl": F.text_sha(idir / V.DECISIONS)} if confirmed or parts or links else {})},
+                        **({"decisions.jsonl": F.text_sha(idir / V.DECISIONS)} if confirmed or unchecked_out or parts or links else {})},
              "repeats_confirmed": [{"grid": g, "same_as": d["same_as"], "by": d["by"], "at": d["at"]} for g, d in sorted(confirmed.items())],
              "parts_confirmed": [{"grid": g, "part_of": d["part_of"], "whole_pid": d.get("whole_pid", ""), "by": d["by"], "at": d["at"],
                                   "source": d.get("source", "")} for g, d in sorted(parts.items())],
@@ -210,7 +219,8 @@ def write(rules: dict, issue: str, repo: Path, dry: bool = False) -> dict:
             # a folder sent out as a confirmed repeat is back in the count once the latest decision undoes it
             back = old.get("state") == "out" and bool(old.get("out_from"))
             if not back and P.pages_fresh(lb.get("pages_json"), idir / "pages.json") and lb.get("map_json") == pz["located_by"]["map_json"] \
-                    and lb.get("link_confirmed") == pz["located_by"].get("link_confirmed"):
+                    and lb.get("link_confirmed") == pz["located_by"].get("link_confirmed") \
+                    and lb.get("doubts") == pz["located_by"]["doubts"]:   # (a decision's doubt: an unchecked reprint)
                 rec["kept"] = "written before from the same inputs"
                 continue
             pz["log"] = old.get("log", [])
