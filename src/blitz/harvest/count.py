@@ -171,7 +171,8 @@ def build(rules: dict, issue: str, repo: Path) -> tuple[dict, list[dict]]:
                         "batches": [], "state": state, "log": []})
     count = {"format": FORMAT, "version": VERSION, "issue": issue, "publication": rules["publication"],
              "made": F.now(), "tool": F.TOOL,
-             "inputs": {"pages.json": F.text_sha(idir / "pages.json"), "map.json": F.text_sha(idir / "map.json"),
+             "inputs": {"pages.json": P.pages_hash(((F.load(idir, "count.json") or {}).get("inputs") or {}).get("pages.json"),
+                                                    idir / "pages.json"), "map.json": F.text_sha(idir / "map.json"),
                         **({"decisions.jsonl": F.text_sha(idir / V.DECISIONS)} if confirmed or parts or links else {})},
              "repeats_confirmed": [{"grid": g, "same_as": d["same_as"], "by": d["by"], "at": d["at"]} for g, d in sorted(confirmed.items())],
              "parts_confirmed": [{"grid": g, "part_of": d["part_of"], "whole_pid": d.get("whole_pid", ""), "by": d["by"], "at": d["at"],
