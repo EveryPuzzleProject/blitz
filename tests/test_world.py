@@ -325,3 +325,10 @@ def test_a_pairing_hold_stands_through_decide(tmp_path):
     F.save(d, "puzzle.json", p)
     out = settle(d, tmp_path)
     assert out["decision"] == "hold" and any(h.startswith("pages (solution)") for h in out["held"])
+
+
+def test_a_title_numbers_rule_with_no_number_to_give_is_passed_over():
+    from blitz.run.decide import title_number
+    for bad in ("CROSS WORD PUZZLE.*", "(unclosed", ""):
+        h = {"Title": "CROSS WORD PUZZLE--NO. 1"}
+        assert title_number(h, {"title_numbers": [{"pattern": bad}]}) is None and h == {"Title": "CROSS WORD PUZZLE--NO. 1"}

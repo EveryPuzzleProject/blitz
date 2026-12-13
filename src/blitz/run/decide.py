@@ -227,9 +227,15 @@ def title_number(headers: dict, rules: dict) -> dict | None:
     only the series heading and its number ("CROSS WORD PUZZLE—NO. 1", the Pittsburgh Courier 1925) becomes
     Number: n, and the heading is dropped. Changes `headers` in place; the record of what it did, or None."""
     for r in rules.get("title_numbers") or []:
+        try:
+            pat = re.compile(r.get("pattern") or "", flags=re.I)
+        except re.error:
+            continue
+        if pat.groups < 1 or not r.get("pattern"):
+            continue   # a rule that cannot say the number answers nothing: the puzzle decides as if it were not there
         for h in ("Title", "Feature"):
             v = headers.get(h)
-            mt = re.fullmatch(r["pattern"], v.strip(), flags=re.I) if v else None
+            mt = pat.fullmatch(v.strip()) if v else None
             if mt and not headers.get("Number"):
                 del headers[h]
                 headers["Number"] = mt.group(1)
