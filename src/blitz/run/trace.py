@@ -11,6 +11,13 @@ as letters (it reads them as `*`, or not at all). So Difficulty is asked for `wi
 Byline. When the tool gives it no box of its own, this step gives it the Title's box (difficulty()), and says so in
 the value's `from`: `tight` when the Title's OCR line holds marks after the title's own text, else `loose` (the marks
 are near the title but were not seen in its line). Never nothing, while the Title has a box.
+
+The key's place (trace/4): a solution page with no area recorded (puzzle.json pages[].area: the World's keys, printed a
+week later in another paper, are located by page, not by box) gets the key finder's pattern fit (xword-ocr fit-keys:
+the readings' black squares fitted onto the whole page). A fit within the finder's near-miss limit is given to the
+tool as the page's area, so the key's squares get boxes (loose: the area divided evenly), and trace.json's
+squares.solution records the fit (its box, the squares it gets wrong, the limit, the record). A fit beyond the limit, or
+none, is recorded with why, and the squares stay page only: the page shows the whole solution page then.
 """
 from __future__ import annotations
 
@@ -25,7 +32,8 @@ from pathlib import Path
 from .. import toolset
 from . import folder as F
 
-VERSION = "trace/3"  # 3: Difficulty asked within the Title, with the Title's box when it has none. Not bumped for ^Printed labels
+VERSION = "trace/4"  # 4: a solution page with no area gets the key finder's pattern fit (key_fit()).
+# 3: 3: Difficulty asked within the Title, with the Title's box when it has none. Not bumped for ^Printed labels
 # (traced with their clue and given its box): a request without them is unchanged, so no earlier trace is stale. The tool's own
 # version string is in trace.json's `version`; this one is `request`
 
@@ -115,6 +123,77 @@ def _end_of(text: str, said: str) -> int | None:
     return None
 
 
+def pattern(grid: list[str]) -> list[str]:
+    """A reading's grid as fit-keys takes it: '#' for a black square, '.' for any other (a letter, '?', or a square
+    outside the shape: a World diamond's corners are blank paper, as a white square's is in the fit)."""
+    return ["".join("#" if ch == "#" else "." for ch in row) for row in grid]
+
+
+FIT_PITCH = (12, 80)   # the cell sizes, in full-scan pixels, the fit tries (xword-ocr fit-keys' own defaults)
+
+
+def key_fit(req: dict, records: Path, cache: Path, xword_ocr: Path, fit=None) -> dict:
+    """The pattern fit for the request's solution page when it has no area, in place: the page gets the fit's box as
+    its area when the fit is within the limit. Returns {"solution": the fit as recorded}, or {} when there is nothing
+    to fit (no solution page, an area already, no black square to fit). fit: stands in for run_fit (tests)."""
+    pg = next((x for x in req["squares"]["pages"] if x["role"] == "solution"), None)
+    cells = pattern(req["squares"]["grid"])
+    if not pg or pg.get("area") or not any("#" in r for r in cells):
+        return {}
+    job = {"id": "solution", "item": pg["scan"], "leaf": pg["leaf"], "cells": cells,
+           "min_pitch": FIT_PITCH[0], "max_pitch": FIT_PITCH[1]}
+    f = (fit or run_fit)([job], records, cache, xword_ocr)["solution"]
+    rec = {k: f.get(k) for k in ("found", "mismatches", "near_limit", "box", "pitch", "lettered", "record", "version")
+           if f.get(k) is not None}
+    rec["squares"] = sum(len(r) for r in cells)
+    if f.get("error"):
+        rec["why"] = f"the fit failed: {f['error']}"
+    elif not f.get("found"):
+        rec["why"] = "the fit placed the black squares nowhere on the page"
+    elif f["mismatches"] > f["near_limit"]:
+        rec["why"] = (f"the best place the fit found gets {f['mismatches']} of {rec['squares']} squares wrong, more than "
+                      f"the finder's limit of {f['near_limit']}: not the key")
+    else:
+        pg["area"] = list(f["box"])
+        rec["used"] = True
+    return {"solution": rec}
+
+
+def run_fit(jobs: list[dict], records: Path, cache: Path, xword_ocr: Path) -> dict:
+    """xword-ocr fit-keys over jobs with the pinned release's code, on a CUDA GPU when it has its gpu extra
+    (harvest/pair.py): {job id: fit}."""
+    from ..harvest.pair import gpu_extra
+    xo = Path(xword_ocr) if xword_ocr else toolset.pinned(None)
+    extra = ("--extra", "gpu") if gpu_extra(xo) else ()
+    with tempfile.TemporaryDirectory() as td:
+        jf, out = Path(td) / "jobs.json", Path(td) / "fits.json"
+        jf.write_text(json.dumps(jobs), encoding="utf-8")
+        args = toolset.command(xo, "--records", str(records), "fit-keys", str(jf), "--out", str(out), "--cache", str(cache),
+                               extra=extra)
+        p = subprocess.run(args, check=False, capture_output=True, text=True, encoding="utf-8", errors="replace",
+                           env={**os.environ, "PYTHONIOENCODING": "utf-8"})
+        if p.returncode != 0 or not out.exists():
+            raise RuntimeError(f"xword-ocr fit-keys failed: {(p.stderr or p.stdout)[-2000:]}")
+        return {f["id"]: f for f in json.loads(out.read_text(encoding="utf-8"))["fits"]}
+
+
+def fitted(squares: dict, fits: dict) -> None:
+    """Record each fit on its squares entry, in place: what the fit found, and, where its box was used, the area and
+    where the squares' boxes came from (the tool names puzzle.json's area, which this was not)."""
+    for role, f in fits.items():
+        sq = squares.get(role)
+        if sq is None:
+            continue
+        sq["fit"] = f
+        said = (f"the key finder's pattern fit ({f.get('version', 'keyfit')}): the readings' black squares fitted onto the "
+                f"page, {f.get('mismatches')} of {f.get('squares')} squares wrong (limit {f.get('near_limit')})")
+        if f.get("used") and sq.get("tightness") == "loose":
+            sq["area"] = f["box"]
+            sq["from"] = said + "; its box divided evenly into squares"
+        elif not f.get("used"):
+            sq["why"] = (sq.get("why", "") + "; " if sq.get("why") else "") + f["why"]
+
+
 def run_tool(req: dict, records: Path, store: Path, cache: Path, xword_ocr: Path | None = None) -> dict:
     """xword-ocr trace on a request, with the pinned release's code (xword_ocr: a checkout run() has pinned): its
     trace-result/1."""
@@ -131,9 +210,9 @@ def run_tool(req: dict, records: Path, store: Path, cache: Path, xword_ocr: Path
         return json.loads(out.read_text(encoding="utf-8"))
 
 
-def run(puzzle: Path, records: Path, store: Path, legacy: Path, xword_ocr: Path | None = None, tool=None) -> dict:
+def run(puzzle: Path, records: Path, store: Path, legacy: Path, xword_ocr: Path | None = None, tool=None, fit=None) -> dict:
     """records: the publication repo's pipeline/ folder (its pipeline/ia is taken as it too). tool: stands in for
-    run_tool (tests)."""
+    run_tool, fit for run_fit (tests; with tool and no fit, no fit is run)."""
     t0 = time.perf_counter()
     records = Path(records)
     if records.name in ("ia", "scan"):
@@ -149,8 +228,10 @@ def run(puzzle: Path, records: Path, store: Path, legacy: Path, xword_ocr: Path 
                 and was.get("request") == VERSION):
             return was
         xword_ocr = xo
+    fits = key_fit(req, records, legacy, xword_ocr, fit) if (fit or tool is None) else {}
     res = (tool or run_tool)(req, records, store, legacy, xword_ocr)
     values, squares = res["values"], res["squares"]
+    fitted(squares, fits)
     difficulty(values)
     labels(values, puzzle, ns)
     clue_ids = [f"clue:{k}" for k in order]

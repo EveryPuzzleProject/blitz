@@ -266,6 +266,59 @@ def test_trace_is_not_run_again_by_the_same_release_on_the_same_inputs(tmp_path,
     assert len(calls) == 2          # another release traces again
 
 
+def _with_solution(d: Path, area=None) -> None:
+    p = F.load(d, "puzzle.json")
+    p["pages"].append({"source": "ia:k", "scan": "k", "leaf": 3, "role": "solution", "area": area, "how": "test"})
+    F.save(d, "puzzle.json", p)
+
+
+def _tool_with_squares(rq, records, store, legacy, xo):
+    """The tool's squares as xword-ocr gives them: an area divided evenly (loose), else page only."""
+    pg = next(x for x in rq["squares"]["pages"] if x["role"] == "solution")
+    sol = ({"tightness": "loose", "page": {"scan": "k", "leaf": 3}, "from": "the key finder's outline (puzzle.json pages[].area), divided evenly",
+            "cells": {"r1c1": [0, 0, 10, 10]}} if pg.get("area") else
+           {"tightness": "page", "page": {"scan": "k", "leaf": 3}, "why": "no grid recorded on the page (layout/10)"})
+    return {"tool": "xword-ocr==1.0.1", "version": "trace/2", "pages": {}, "squares": {"solution": sol},
+            "values": {i["id"]: {"tightness": "tight", "boxes": []} for i in rq["items"]}, "asked": pg.get("area")}
+
+
+def test_trace_fits_the_key_on_a_solution_page_with_no_area(tmp_path):
+    """The World's keys are located by page: trace fits the readings' black squares onto it and records the key's box."""
+    d = make(tmp_path, HEAD + GRID + CLUES, HEAD + GRID + CLUES)
+    _with_solution(d)
+    jobs = []
+
+    def fit(js, records, cache, xo):
+        jobs.extend(js)
+        return {"solution": {"id": "solution", "found": True, "mismatches": 1, "near_limit": 8, "box": [100, 200, 160, 260],
+                             "pitch": 20.0, "record": "abc", "version": "keyfit/2"}}
+    out = trace.run(d, tmp_path / "pipeline", tmp_path, tmp_path, tool=_tool_with_squares, fit=fit)
+    assert jobs[0]["item"] == "k" and jobs[0]["leaf"] == 3 and jobs[0]["cells"] == ["...", ".#.", "..."]
+    sol = out["squares"]["solution"]
+    assert sol["tightness"] == "loose" and sol["area"] == [100, 200, 160, 260] and sol["fit"]["used"]
+    assert sol["from"].startswith("the key finder's pattern fit (keyfit/2)") and "1 of 9 squares wrong (limit 8)" in sol["from"]
+    assert out["request"] == "trace/4"
+
+
+def test_trace_records_why_a_key_fit_was_not_used(tmp_path):
+    d = make(tmp_path, HEAD + GRID + CLUES, HEAD + GRID + CLUES)
+    _with_solution(d)
+    fit = lambda js, *a: {"solution": {"id": "solution", "found": True, "mismatches": 88, "near_limit": 45, "box": [1, 2, 3, 4]}}
+    sol = trace.run(d, tmp_path / "pipeline", tmp_path, tmp_path, tool=_tool_with_squares, fit=fit)["squares"]["solution"]
+    assert sol["tightness"] == "page" and "area" not in sol and not sol["fit"].get("used")
+    assert "88 of 9 squares wrong, more than the finder's limit of 45: not the key" in sol["why"]
+
+
+def test_trace_does_not_fit_a_solution_page_with_an_area(tmp_path):
+    d = make(tmp_path, HEAD + GRID + CLUES, HEAD + GRID + CLUES)
+    _with_solution(d, area=[5, 5, 50, 50])
+
+    def fit(*a):
+        raise AssertionError("no fit for a page with an area")
+    sol = trace.run(d, tmp_path / "pipeline", tmp_path, tmp_path, tool=_tool_with_squares, fit=fit)["squares"]["solution"]
+    assert sol["tightness"] == "loose" and "fit" not in sol
+
+
 def test_trace_asks_for_difficulty_within_the_title_and_falls_back_to_its_box(tmp_path):
     """The marks are printed on the title line (GAMES: "Echo Chamber ★★★"); the OCR reads them as * or not at all."""
     head = "Title: Echo Chamber\nDifficulty: ★★★\nAuthor: Ann Bee\nByline: by Ann Bee\n\n\n"

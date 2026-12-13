@@ -46,6 +46,9 @@ unless `--force`, which keeps its log and adds what it replaced.
   or null (the whole page); `area_from` names the milestone it came from; `how` how the page was found.
 - `state`: `counted`, `located`, `read`, `settled`, `shipped`, `waiting`, `held` or `out`. Decide sets `settled`
   (with `decision.decision` = `ship`), `waiting` or `held`; the ship step (slice 5) sets `shipped`.
+- `decision.waits_on`: `[{"value", "why", "kind"}]`, each reason that names a value; `kind` (decide/7) is `differ`,
+  `wrong`, `guess`, `correction` (a proposed misprint fix a person confirms) or `nobox`. The puzzle page groups
+  the waits by it and by the kind of value (key square, printed label, clue, header, grid).
 - `log`: one line per step run, oldest first: `at`, `step`, `tool`, `says`, and `state` when it changed.
 - **Written by the harvest** (`blitz harvest count` and `pair`, slice 3; formats/issue-folder.md): `state`
   `counted` (in the issue's count, its clue lists not linked or a link failed its check), `located`, `held`
@@ -98,6 +101,11 @@ agreed values and their differences. `adjudication`: the adjudicator's model, to
 `[{"page", "scan", "leaf", "box"}]`; `score`, `margin`, `ocr`: the OCR's text there) and `squares`
 (`grid` and `solution`: `tightness`, `page`, `from`, `black_mismatches`, `cells`: `{"r1c1": [x0, y0, x1, y1]}`).
 Squares are tight only when the finder's lattice has every black square where the readings do.
+A solution page with no area in puzzle.json (the World's keys, located by page) gets the key finder's pattern fit
+(trace/4: xword-ocr fit-keys, the readings' black squares fitted onto the whole page), recorded as `squares.solution.fit`
+(`found`, `mismatches`, `near_limit`, `squares`, `box`, `pitch`, `record`, `version`; `used`, or `why` not). A fit within
+the finder's near-miss limit is the key's `area`, divided evenly into `cells` (loose); beyond it the squares stay
+`page` and `why` says so. The puzzle page draws the key from these, or shows the whole solution page.
 A clue ships only with a tight or loose box (a clue with no entry has none). Headers are traced when the
 OCR has them, but decide asks no box of them (design/rethink.md §2): Difficulty marks have none.
 
