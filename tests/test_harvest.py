@@ -561,3 +561,14 @@ def test_a_word_list_solution_tells_the_readers_it_is_a_list():
                    {"scan": "b", "leaf": 0, "role": "solution", "area": None, "form": "word list"}]}
     t = RD.task_text(p, {"a/0": "page1", "b/0": "page2"})
     assert "list of words" in t and "page2" in t and "_where" not in t.split("page2")[1].split("\n")[0]
+
+
+def test_map_clue_pages_shows_a_clue_page_whose_grid_the_finder_missed():
+    from blitz.harvest import map as M
+    clue_page = {"id": "s0-L000", "s": 0, "leaf": 0, "grids": [], "pointers": [],
+                 "blocks": [{"heading": "DOWN", "clue_lines": 10}]}
+    prose = {"id": "s0-L001", "s": 0, "leaf": 1, "grids": [], "pointers": [], "blocks": [{"clue_lines": 1}]}
+    pg = {"pages": [clue_page, prose]}
+    assert M.task_pages(pg) == []                                   # unchanged without the rule (GAMES, the Collegian)
+    shown = M.task_pages(pg, {"map_clue_pages": True})
+    assert [p["id"] for p in shown] == ["s0-L000"] and "may have missed" in shown[0]["why"][0]
