@@ -103,6 +103,9 @@ def run(puzzle: Path) -> dict:
         held.append("shape: " + "; ".join(shape))
     if not any(pg["role"] == "grid" for pg in p["pages"]):
         held.append("pages: no grid page located")
+    # a hold pairing set stands until pairing lifts it (a drawn key that disagrees, no key in the window): a reading
+    # never overrides it (the Courier's 1925-04-04, re-paired with its drawn key after it was read)
+    held += [h for h in (p.get("located_by") or {}).get("held", []) if h not in held]
     for vid in m["unsettled"]:
         wait_on(vid, f"the readings differ ({m['why'].get(vid, 'not adjudicated')})")
     for vid, c in wrong.items():

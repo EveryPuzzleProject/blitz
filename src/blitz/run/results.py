@@ -111,7 +111,7 @@ def puzzle_row(d: Path) -> dict:
     state = p.get("state")
     # a hold's reasons: the decision's, the puzzle's, or the pairing's (pair holds a puzzle with no key in its
     # window on "pages (solution)" in located_by.held)
-    held = dec.get("held") or p.get("held") or (p.get("located_by") or {}).get("held") or []
+    held = list(dict.fromkeys([*(dec.get("held") or p.get("held") or []), *((p.get("located_by") or {}).get("held") or [])]))
     shipped = p.get("shipped") or {}
     return {"pid": p.get("id", d.name), "issue": p.get("issue"), "title": _title(d), "state": state,
             "grade": shipped.get("grade") if state == "shipped" else None, "xdid": shipped.get("xdid", ""),

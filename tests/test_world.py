@@ -299,3 +299,13 @@ def test_a_title_that_is_only_the_series_heading_becomes_its_number(tmp_path):
     assert out["decision"] == "ship" and "Number: 1" in xd and "Title:" not in xd.split("\n\n\n")[0]
     assert any(r["rule"] == "title_numbers" for r in out["rule_applied"])
     assert "is the series heading and its number: Number: 1" in xd
+
+
+def test_a_pairing_hold_stands_through_decide(tmp_path):
+    rule = {"headers_not_printed": [{"header": "Author", "why": "x", "source": "y"}]}
+    d = make(tmp_path, HEAD + GRID + CLUES, rule)
+    p = F.load(d, "puzzle.json")
+    p.setdefault("located_by", {})["held"] = ["pages (solution): the key is a drawn grid (x); 9 squares disagree"]
+    F.save(d, "puzzle.json", p)
+    out = settle(d, tmp_path)
+    assert out["decision"] == "hold" and any(h.startswith("pages (solution)") for h in out["held"])
