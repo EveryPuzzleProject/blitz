@@ -133,6 +133,7 @@ def run(puzzle: Path) -> dict:
                      and final.get(F.doubt_where(d["where"])) is not None and F.doubt_where(d["where"]) not in called})
     by_model = [d["id"] for d in cmp_["differ"] if (d.get("settled") or {}).get("by") == "adjudicator"
                 and d["id"] not in m["unsettled"] and d["id"] not in called]
+    keyed = key_letters_from_sense(final, doubts, called)
     proposed, held_back = [], []
     for x in proposals(final, doubts, called):
         (proposed if x["applies"] else held_back).append(x)
@@ -177,7 +178,7 @@ def run(puzzle: Path) -> dict:
                                    "why": grid_call.get("why", "")}} if overruled else {}),
            "solved_not_read": solved, "settled_by_model": by_model,
            "called_by_person": sorted(called), "typed": sorted(typed), "misprints": sorted(misprints), "misprints_proposed": proposed,
-           "misprints_waiting": held_back,
+           "misprints_waiting": held_back, "key_letters_from_sense": keyed,
            "marked_wrong": sorted(wrong), "unsettled": m["unsettled"], "doubts": doubt_rows, "waits_on": on,
            "numbers": numbers(m["grid"]),
            **({"rule_applied": ([ruled] if ruled else []) + not_printed} if ruled or not_printed else {}),
@@ -326,6 +327,24 @@ def _span(printed: str, meant: str) -> tuple[str, str]:
     while j < min(len(a), len(b)) - i and a[-1 - j] == b[-1 - j]:
         j += 1
     return " ".join(a[i:len(a) - j]), " ".join(b[i:len(b) - j])
+
+
+def key_letters_from_sense(final: dict, doubts: dict, called: dict) -> list[dict]:
+    """The key's letters a reader set from sense over a printed shape that reads as another letter (a `likely` cell
+    doubt, `how` context, its alternative one other letter: "bowl broken, reads like F; RIPE and SPAR fit P"). The
+    grid keeps the letter that fits, as the answer-key misprint rule corrects a misprinted key letter, and the edition
+    notes each one, so none is set silently (review of newyorkworld #42). A person's call on the square stands instead."""
+    out = {}
+    for n, ds in doubts.items():
+        for d in ds:
+            vid = F.doubt_where(d.get("where", "")) or ""
+            wrote, alt = str(d.get("wrote") or "").strip(), str(d.get("alternative") or "").strip()
+            if (not vid.startswith("cell:") or vid in called or vid in out or final.get(vid) != wrote
+                    or d.get("how", "").strip().lower() != "context" or d.get("confidence", "").strip().lower() != "likely"
+                    or len(wrote) != 1 or len(alt) != 1 or not (wrote.isalpha() and alt.isalpha()) or wrote == alt):
+                continue
+            out[vid] = {"value": vid, "printed": alt, "meant": wrote, "by": f"reading {n}", "why": str(d.get("why") or "")}
+    return [out[v] for v in sorted(out)]
 
 
 def proposals(final: dict, doubts: dict, called: dict) -> list[dict]:

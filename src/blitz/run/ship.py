@@ -195,6 +195,8 @@ def blitz_version() -> str:
 # a reader's letter correction applies with a note that no person confirmed it (the owner, 2026-12-08;
 # design/rethink-slice5.md, follow-up 1): the edition step words the note by this kind
 UNCONFIRMED = "proposed by a reader, unconfirmed"
+# a key letter a reader set from sense over a printed shape that reads as another (decide key_letters_from_sense)
+KEY_FROM_SENSE = "a key letter read from sense"
 
 
 def marks(puzzle: Path) -> list[dict]:
@@ -210,7 +212,9 @@ def marks(puzzle: Path) -> list[dict]:
     readers = [{"key": key(x["value"]), "printed": x["printed"], "meant": x["meant"], "by": f"{x['by']}'s doubt: {x['why']}",
                 "kind": UNCONFIRMED if x.get("unconfirmed") else "proposed by a reader"}
                for x in dec.get("misprints_proposed") or []]
-    return people + readers
+    keyed = [{"key": x["value"], "printed": x["printed"], "meant": x["meant"], "by": f"{x['by']}'s doubt: {x['why']}",
+              "kind": KEY_FROM_SENSE} for x in dec.get("key_letters_from_sense") or []]
+    return people + readers + keyed
 
 
 def provenance_row(puzzle: Path, p: dict, xdid: str, batch: str, text: str, at: str, tools: dict, headers: list[dict]) -> dict:
