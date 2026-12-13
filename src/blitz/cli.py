@@ -476,7 +476,7 @@ def cmd_ship(a) -> None:
         grades = list(ship.SHIPS)
     rule = ship.rule_of(repo, a.batch or Path(a.proof).resolve().name, ai_ready=a.ai_ready, ignore=a.ignore or None, ship_grades=grades)
     scope = ship.scope_of(repo, a.batch or Path(a.proof).resolve().name, Path(a.scope)) if a.scope else None  # a rule to try
-    p = ship.plan(repo, Path(a.proof), rule, a.batch or "", site, a.pub, scope=scope)
+    p = ship.plan(repo, Path(a.proof), rule, a.batch or "", site, a.pub, scope=scope, reform=a.reform)
     if a.backfill_records:  # the edit records of puzzles shipped before ship kept them: provenance rows only, no xd touched
         rows = ship.backfill(repo, p) if a.write else ship.unrecorded(repo, p)
         if a.json:
@@ -991,6 +991,9 @@ def main(argv=None) -> None:
                                          "(or all, or off); default: the publication's fixes/ship-rule.json (ship_grades), else off")
     q.add_argument("--scope", help="a scope rule to try, as a file ({\"cryptic\": \"defer\"}); default: the publication's fixes/scope.json")
     q.add_argument("--write", action="store_true", help="write the xd files, ledger records, provenance and the ship record")
+    q.add_argument("--reform", action="store_true",
+                   help="ship again a shipped puzzle whose xd the publication's rules alone change (a printed note a note_line "
+                        "rule places), the reason kept in its provenance row; without it such a puzzle stays as shipped")
     q.add_argument("--backfill-records", action="store_true",
                    help="list the provenance rows that give edit records to puzzles shipped before ship kept them; with "
                         "--write, append them (nothing else is written, no xd is touched)")
