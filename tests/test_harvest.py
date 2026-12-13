@@ -1177,3 +1177,47 @@ def test_a_key_with_the_puzzles_title_read_at_another_size_is_named_not_paired(t
     h = p["located_by"]["held"][0]
     assert p["state"] == "held" and "headed “Quizword Puzzle”" in h and "read 8x14 against the puzzle's 8x15" in h
     assert "0 disagree" in h and "pin it" in h
+
+
+def test_a_features_rule_gives_a_series_one_kind(tmp_path: Path, monkeypatch):
+    """GAMES's Pencil Pointers (an arrow-word: clues printed inside the squares) was mapped crossword in three 1988
+    issues and variety in three, so the in-scope count moved with the map's mood. A publication rule names the
+    feature by title: every printing is an arrowword, counted as a letter grid, in scope where the scope rule says so,
+    and held for shape (no reader rule or trace holds it yet), not paired; kind_from says which rule and what the map said."""
+    from blitz.harvest import count as C
+    assert R.check({**RULES, "features": [{"title": "", "kind": "arrowword"}]})
+    assert R.check({**RULES, "features": [{"title": "Pencil Pointers", "kind": "answer grid"}]})
+    cells = ["..#..", ".....", "#...#", ".....", "..#.."]
+    (tmp_path / "rules").mkdir()
+    (tmp_path / "rules" / "issues.tsv").write_text("date\n1980-03-01\n1980-05-01\n", encoding="utf-8")
+    rules = dict(RULES, _repo=str(tmp_path), issue_list="rules/issues.tsv", keys=[{"where": ["same issue"], "window": 0}],
+                 features=[{"title": "Pencil Pointers", "kind": "arrowword", "why": "an arrow-word: clues in the squares"}],
+                 scope={**RULES["scope"], "arrowword": {"in": True, "why": "a letter grid"}})
+    assert not R.check(rules)
+    (tmp_path / "rules" / "harvest.json").write_text(json.dumps(rules), encoding="utf-8")
+    for issue, kind in (("1980-03-01", "crossword"), ("1980-05-01", "variety")):
+        idir = tmp_path / "issues" / issue
+        idir.mkdir(parents=True)
+        pages = [{"id": "s0-L010", "s": 0, "scan": "x", "leaf": 10, "folio": 10, "records": {}, "blocks": [], "pointers": [],
+                  "grids": [{"id": "s0-L010-g1", "box": [0, 0, 50, 50], "rows": 5, "cols": 5, "cells": cells,
+                             "filled": False, "from": "layout"}]}]
+        (idir / "pages.json").write_text(json.dumps({"version": "pages/1", "scans": [{"n": 0, "scan": "x"}], "pages": pages}),
+                                         encoding="utf-8")
+        (idir / "map.json").write_text(json.dumps({"grids": [{"grid": "s0-L010-g1", "page": "s0-L010", "kind": kind,
+                                                              "title": "PENCIL POINTERS", "checks": [],
+                                                              **({"letters": True} if kind == "variety" else {})}],
+                                                   "doubts": []}), encoding="utf-8")
+        ct = C.write(rules, issue, tmp_path)
+        z = ct["puzzles"][0]
+        assert (z["kind"], z["in_scope"], z["state"], z["letter_grid"], z["map_kind"]) == ("arrowword", True, "held", True, kind)
+        assert z["held"][0].startswith("shape: an arrow-word") and "the map said " + kind in z["kind_from"]
+        assert ct["counts"]["by_kind"]["arrowword"] == 1 and "rules features" in ct["inputs"]
+        p = json.loads((tmp_path / "puzzles" / z["pid"] / "puzzle.json").read_text(encoding="utf-8"))
+        assert p["state"] == "held" and p["located_by"]["kind_from"] == z["kind_from"]
+    monkeypatch.setattr(PR, "run_fits", lambda jobs, *a: {})
+    out = PR.pair(rules, tmp_path, ["1980-03-01"], Path("."), Path("."))
+    assert out["1980-03-01"]["puzzles"] == []   # held for shape: not paired
+    # without a scope entry for the kind, the feature is out, as any kind the scope rule does not name
+    rules2 = {**rules, "scope": RULES["scope"]}
+    z = C.build(rules2, "1980-03-01", tmp_path)[0]["puzzles"][0]
+    assert (z["kind"], z["state"], z["letter_grid"]) == ("arrowword", "out", True)
