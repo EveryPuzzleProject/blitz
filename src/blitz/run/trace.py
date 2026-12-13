@@ -176,11 +176,12 @@ def run_fit(jobs: list[dict], records: Path, cache: Path, xword_ocr: Path) -> di
         jf.write_text(json.dumps(jobs), encoding="utf-8")
         args = toolset.command(xo, "--records", str(records), "fit-keys", str(jf), "--out", str(out), "--cache", str(cache),
                                extra=extra)
-        p = subprocess.run(args, check=False, capture_output=True, text=True, encoding="utf-8", errors="replace",
-                           env={**os.environ, "PYTHONIOENCODING": "utf-8"})
-        if p.returncode != 0 or not out.exists():
-            raise RuntimeError(f"xword-ocr fit-keys failed: {(p.stderr or p.stdout)[-2000:]}")
-        return {f["id"]: f for f in json.loads(out.read_text(encoding="utf-8"))["fits"]}
+        for _ in range(2):   # once more on a failure: a GPU busy with another job fails the call now and then
+            p = subprocess.run(args, check=False, capture_output=True, text=True, encoding="utf-8", errors="replace",
+                               env={**os.environ, "PYTHONIOENCODING": "utf-8"})
+            if p.returncode == 0 and out.exists():
+                return {f["id"]: f for f in json.loads(out.read_text(encoding="utf-8"))["fits"]}
+        raise RuntimeError(f"xword-ocr fit-keys failed (exit {p.returncode}): {(p.stderr or p.stdout)[-2000:]}")
 
 
 def fitted(squares: dict, fits: dict) -> None:
