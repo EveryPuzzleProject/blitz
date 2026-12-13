@@ -970,10 +970,12 @@ def test_a_puzzle_printed_again_in_a_later_issue_is_a_confirmed_reprint(tmp_path
     V.confirm_repeat(tmp_path, {**row, "same_as": "1980-03-01/s0-L010-g1"})
     d = [d for d in V.decisions(tmp_path, "1980-03-08") if d["what"] == "repeat confirmed"][-1]
     assert d["reprint"]["squares_differ"] == 0 and d["reprint"]["same_pid"] == "games1980-03-01-L010" and d["source"] == "t"
+    assert d["reprint"]["ok"] is True and "the same pattern" in d["reprint"]["says"]
     ct = C.write(RULES, "1980-03-08", tmp_path)
     assert ct["puzzles"] == [] and ct["repeats_out"] == [pid]
     p = json.loads((tmp_path / "puzzles" / pid / "puzzle.json").read_text(encoding="utf-8"))
     assert p["state"] == "out" and p["out"].startswith("a reprint of 1980-03-01/s0-L010-g1: the same puzzle printed again")
+    assert p["out_from"]["was"] == "held"   # the state it was sent out from
     V.confirm_repeat(tmp_path, {**row, "same_as": "1980-03-01/s0-L010-g1", "agree": False})
     assert [z["pid"] for z in C.write(RULES, "1980-03-08", tmp_path)["puzzles"]] == [pid]
 

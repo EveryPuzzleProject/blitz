@@ -167,9 +167,14 @@ def reprint_check(repo: Path, issue: str, z: dict, same: str) -> dict:
     a, b = cells(issue, z["grid"]), cells(oi, og)
     if (a.get("rows"), a.get("cols")) != (b.get("rows"), b.get("cols")):
         return {"error": f"{same} is {b.get('rows')}x{b.get('cols')}, this grid {a.get('rows')}x{a.get('cols')}: not a reprint"}
+    from .map import repeat_limit
     differ = sum(x != y for ra, rb in zip(a.get("cells") or [], b.get("cells") or []) for x, y in zip(ra, rb))
-    return {"same_pid": other["pid"], "size": f"{a['rows']}x{a['cols']}",
-            "squares_differ": differ, "says": f"{differ} of {a['rows'] * a['cols']} squares differ (pages.json, both read from pixels)"}
+    lim = repeat_limit(a["rows"], a["cols"])
+    return {"same_pid": other["pid"], "size": f"{a['rows']}x{a['cols']}", "squares_differ": differ, "limit": lim,
+            "ok": differ <= lim,
+            "says": f"{differ} of {a['rows'] * a['cols']} squares differ (pages.json, both read from pixels; at most {lim} "
+                    f"for the same grid, as map's repeat check): " + ("the same pattern" if differ <= lim else
+                    "more than a repeat may differ: the person's decision stands on other evidence (say it in the note)")}
 
 
 def confirm_repeat(repo: Path, row: dict) -> dict:

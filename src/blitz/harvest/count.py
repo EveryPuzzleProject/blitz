@@ -229,8 +229,11 @@ def write(rules: dict, issue: str, repo: Path, dry: bool = False) -> dict:
                 continue
             if not any(g.get("grid") == rc["grid"] for g in old.get("pages") or []):
                 continue
+            was = old["state"]
             old["state"] = "out"
-            old["out_from"] = {"repeat_confirmed": rc["grid"], "same_as": rc["same_as"], "by": rc["by"], "at": rc["at"]}
+            old["out_from"] = {"repeat_confirmed": rc["grid"], "same_as": rc["same_as"], "by": rc["by"], "at": rc["at"],
+                               "was": was, **({"held": (old.get("located_by") or {}).get("held")}
+                                              if was == "held" and (old.get("located_by") or {}).get("held") else {})}
             old["out"] = ((f"a reprint of {rc['same_as']}: the same puzzle printed again in a later issue" if "/" in rc["same_as"]
                            else f"a repeat of {rc['same_as']}: the same printed page photographed again")
                           + f", confirmed by {rc['by']} {rc['at'][:10]} (issues/{issue}/decisions.jsonl)")
