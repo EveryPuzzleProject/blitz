@@ -149,6 +149,8 @@ def main(a) -> None:
             old = F.load(repo / "issues" / i, "pages.json")
             if old and [s["page_scan"] for s in old["scans"]] == [s["page_scan"] for s in rec["scans"]] \
                     and old.get("version") == rec["version"] and old.get("clue_number_dash") == rec.get("clue_number_dash") \
+                    and old.get("clue_number_column") == rec.get("clue_number_column") \
+                    and old.get("clue_headings") == rec.get("clue_headings") \
                     and old.get("drawn") == rec.get("drawn"):
                 print(f"{i}: pages.json stands (same page scans)")
                 continue
