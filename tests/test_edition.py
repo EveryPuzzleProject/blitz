@@ -372,6 +372,10 @@ def test_an_edition_with_no_title_takes_the_feature_heading_cut_before_its_bylin
     assert make(featured("Stand by Me", author="Me"))["title"]["text"] == "Stand by Me"                           # not plainly a byline: whole
     assert make(featured("Big One - by Me", author="Me"))["title"]["text"] == "Big One"                           # a separator before "by"
     assert make(featured("** Double Trouble **", author=""))["title"]["text"] == "** Double Trouble"               # the end only
+    # text read on after the byline (the Collegian's answers line) is cut with it, as tidy_headers cuts the Feature
+    runon = make(featured("Crossword by Mike Shenk Answers in Wednesday's Collegian classifieds", author="Mike Shenk"))
+    assert runon["title"]["text"] == "Crossword" and "Feature: Crossword\n" in runon["text"]
+    assert make(featured("Stand by Me Tonight", author="Me"))["title"]["text"] == "Stand by Me Tonight"          # still not plainly one
     crlf = make(featured().replace("\n", "\r\n"))
     assert crlf["text"].startswith("Title: Illustrated Crossword\n") and "\r" not in crlf["text"].split("\n\n\n")[0]
 
