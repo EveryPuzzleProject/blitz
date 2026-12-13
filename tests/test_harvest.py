@@ -1001,3 +1001,27 @@ def test_a_hold_that_quotes_a_drawn_key_is_relabelled(tmp_path: Path):
     assert p["located_by"]["held"] == [shape, "pages (solution): the key is a drawn grid (drawn by Claude for the owner "
                                        "(rules/grids.tsv, 2026-12-13: key)); 3 squares disagree"]
     assert p["state"] == "held" and PR.relabel(tmp_path, ["1925-04-04"], pinned) == []
+
+
+def test_a_relabel_leaves_trace_and_checks_fresh_on_a_shipped_folder(tmp_path: Path):
+    """trace.json and checks.json record puzzle.json's pages; a relabelled area_from changes no output, so they stay
+    fresh: one made under the whole-pages hash (before provenance was left out), one under the provenance-free hash.
+    A real change of area still makes them stale."""
+    from blitz.run import folder as RF
+    pinned = _relabel_repo(tmp_path)
+    page = {"role": "grid", "leaf": 0, "scan": "x", "grid": "s0-L000-g1", "area": [1, 2, 3, 4],
+            "area_from": "the grid finder (drawn by a person (rules/grids.tsv, Claude for the owner: missed) stage, record ?): box"}
+    f = _folder(tmp_path, "afro1925-03-28", {"id": "afro1925-03-28", "issue": "1925-03-28", "state": "shipped",
+                                             "pages": [page], "located_by": {}, "log": []})
+    d = f.parent
+    (d / "trace.json").write_text(json.dumps({"inputs": {RF.PAGES: RF.pages_full_sha([page])}}), encoding="utf-8")
+    (d / "checks.json").write_text(json.dumps({"inputs": {RF.PAGES: RF.input_sha(d, RF.PAGES)}}), encoding="utf-8")
+    assert RF.stale(d, "trace.json") == [] and RF.stale(d, "checks.json") == []
+    assert PR.relabel(tmp_path, ["1925-03-28"], pinned) == ["afro1925-03-28"]
+    assert RF.stale(d, "trace.json") == [] and RF.stale(d, "checks.json") == []
+    now = {RF.PAGES: RF.input_sha(d, RF.PAGES)}
+    assert RF.inputs_stand(d, {RF.PAGES: RF.pages_full_sha([page])}, now)
+    p = json.loads(f.read_text(encoding="utf-8"))
+    p["pages"][0]["area"] = [1, 2, 3, 5]
+    f.write_text(json.dumps(p), encoding="utf-8")
+    assert RF.stale(d, "trace.json") and RF.stale(d, "checks.json")

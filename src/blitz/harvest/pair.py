@@ -481,6 +481,7 @@ def relabel(repo: Path, issues: list[str], pinned: dict) -> list[str]:
                 continue
             lb = p.get("located_by") or {}
             changed = []
+            full = F.pages_full_sha(p.get("pages"))
             leaf = next((g.get("leaf") for g in p.get("pages") or [] if g.get("role") == "grid"), None)
             pin = pinned.get((i, leaf)) if leaf is not None else None
             if "unsolved" in lb and pin and pin.get("key_issue") == "unsolved":
@@ -514,6 +515,8 @@ def relabel(repo: Path, issues: list[str], pinned: dict) -> list[str]:
                             held[n] = now
             if not changed:
                 continue
+            if F.pages_full_sha(p.get("pages")) != full:   # outputs that hashed the pages whole stay fresh (F.pages_fresh)
+                p[F.PAGES_SINCE] = {**(p.get(F.PAGES_SINCE) or {}), full: F.pages_sha(p.get("pages"))}
             p.setdefault("log", []).append({"at": F.now(), "step": "pair", "tool": F.TOOL,
                                             "says": "labels brought to the records they quote, as they stand: " + "; ".join(changed)})
             F.save(d, "puzzle.json", p)

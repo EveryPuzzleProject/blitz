@@ -183,13 +183,14 @@ def key_fit(req: dict, records: Path, cache: Path, xword_ocr: Path, fit=None, pi
     return {"solution": rec}
 
 
-def carry(was: dict, inputs: dict, req: dict, ns: list[str], stamp: str) -> dict | None:
+def carry(was: dict, inputs: dict, req: dict, ns: list[str], stamp: str, puzzle: Path | None = None) -> dict | None:
     """A trace made by an earlier request (CARRIED) carried on as this one, without running the tool, when nothing it
     read has changed and the new request adds nothing to it (no key fit needed): the squares get their bounds (bounds()),
     the only other change trace/4 makes. None when it must be traced again."""
     old = lambda d: {k: v for k, v in d.items() if k not in (F.RUN_RULES, KEY_FIT)}
     if not (was and was.get("request") in CARRIED and was.get("toolset") == stamp and was.get("readings") == ns
-            and old(was.get("inputs") or {}) == old(inputs) and not needs_fit(req)):
+            and (F.inputs_stand(puzzle, old(was.get("inputs") or {}), old(inputs)) if puzzle is not None
+                 else old(was.get("inputs") or {}) == old(inputs)) and not needs_fit(req)):
         return None
     out = dict(was, request=VERSION, inputs=inputs, carried_from=was["request"])
     bounds(out["squares"])
@@ -278,10 +279,11 @@ def run(puzzle: Path, records: Path, store: Path, legacy: Path, xword_ocr: Path 
         xo = toolset.pinned(xword_ocr)
         stamp = toolset.stamp_of(xo).get("stamp")
         # run once: the same readings and pages, traced by the same code, are not traced again
-        if (was and stamp and was.get("toolset") == stamp and was.get("inputs") == inputs and was.get("readings") == ns
+        if (was and stamp and was.get("toolset") == stamp and F.inputs_stand(puzzle, was.get("inputs") or {}, inputs)
+                and was.get("readings") == ns
                 and was.get("request") == VERSION):
             return was
-        if (c := carry(was, inputs, req, ns, stamp)):
+        if (c := carry(was, inputs, req, ns, stamp, puzzle)):
             F.save(puzzle, "trace.json", c)
             F.log(puzzle, "trace", f"carried on from {c['carried_from']} as {VERSION}: no key fit needed, nothing it read changed")
             return c
