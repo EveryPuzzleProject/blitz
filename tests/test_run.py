@@ -165,8 +165,31 @@ def test_a_text_both_readers_repeat_passes(tmp_path):
     rep = CLUES.replace("Feline", "A word of four parts.").replace("Taxi", "A word of four parts.")
     d = make(tmp_path, HEAD + GRID + rep, HEAD + GRID + rep)
     compare.run(d)
+    lines = {i: {"tightness": "tight", "boxes": [{"page": "s/1", "scan": "s", "leaf": 1, "box": [0, 10 * k, 9, 10 * k + 9]}]}
+             for k, i in enumerate(ALL)}
+    F.save(d, "trace.json", {"readings": [1, 2], "inputs": F.inputs(d, ["readings/1.xd", "readings/2.xd"]),
+                             "values": lines, "squares": {}})
     ch = {c["code"]: c for c in checks.run(d)["checks"]}
     assert ch["no-text-twice"]["ok"] is True and "A1, D1" in ch["no-text-twice"]["says"]
+
+
+def test_a_text_both_readers_put_in_two_slots_on_one_line_waits(tmp_path):
+    # both readers read one printed line into two slots, and trace matched both to that line: one box, a slip
+    rep = CLUES.replace("Feline", "A word of four parts.").replace("Taxi", "A word of four parts.")
+    d = make(tmp_path, HEAD + GRID + rep, HEAD + GRID + rep)
+    compare.run(d)
+    tight_trace(d, ALL)   # every value traced to the same box
+    ch = {c["code"]: c for c in checks.run(d)["checks"]}
+    assert ch["no-text-twice"]["ok"] is False and "share one box" in ch["no-text-twice"]["says"]
+
+
+def test_a_text_both_readers_repeat_with_one_slot_page_only_waits(tmp_path):
+    rep = CLUES.replace("Feline", "A word of four parts.").replace("Taxi", "A word of four parts.")
+    d = make(tmp_path, HEAD + GRID + rep, HEAD + GRID + rep)
+    compare.run(d)
+    tight_trace(d, ["clue:A1", "clue:A3", "clue:D2"])   # D1 has no box
+    ch = {c["code"]: c for c in checks.run(d)["checks"]}
+    assert ch["no-text-twice"]["ok"] is False and "D1 has no box" in ch["no-text-twice"]["says"]
 
 
 def test_a_text_repeated_in_other_slots_by_one_reader_waits(tmp_path):

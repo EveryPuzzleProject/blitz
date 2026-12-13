@@ -205,19 +205,44 @@ def run(puzzle: Path) -> dict:
     # merge() gives every answer its slot's letters, so answers-fit on the merge cannot fail: it is taken on
     # each reading instead, where a reader's answers that are not its own grid's letters show a slip
     res = [c for c in run_checks(m) if c["code"] != "answers-fit"]
-    # A text twice is a slip to catch (a line read into two slots), but two blind readers who each put the
-    # same text in the same slots read it so on the page: early puzzles print "A preposition." for IN and AT.
-    # The merge's repeat passes when every reading repeats it in the same slots; a repeat one reader lacks waits.
+    # A text twice is a slip to catch (a line read into two slots), but early puzzles print the same definition
+    # for two answers ("A preposition." for IN and AT). The merge's repeat passes only when the page shows it twice:
+    # every reading repeats it in the same slots (two readers on one model can make the same slip, so that alone is
+    # weak), and trace found each of those slots on a line of its own: a box for each (tight or loose, not page
+    # only) and no box shared by two of them. A copy trace matched loosely to the real line's box still waits.
     rep = _twice(m["clues"])
     if rep:
         per = [_twice(F.parse_xd((puzzle / "readings" / f"{n}.xd").read_text(encoding="utf-8"))["clues"]) for n in m["readings"]]
-        lone = [k for k, slots in rep.items() if any(r.get(k) != slots for r in per)]
+        tr = (F.load(puzzle, "trace.json") or {}).get("values") or {}
+        def own_lines(s: str, slots: list) -> str | None:
+            """None when each slot has a box of its own on the page, else why not."""
+            seen = {}
+            for d, n in slots:
+                v = tr.get(f"clue:{d}{n}" + (f"^{s}" if s else "")) or {}
+                if v.get("tightness") not in ("tight", "loose") or not v.get("boxes"):
+                    return f"{d}{n} has no box on the page"
+                b = v["boxes"][0]
+                key = (b.get("scan"), b.get("leaf"), tuple(b.get("box") or ()))
+                if key in seen:
+                    return f"{seen[key]} and {d}{n} share one box"
+                seen[key] = f"{d}{n}"
+            return None
+        why = {}
+        for k, slots in rep.items():
+            if any(r.get(k) != slots for r in per):
+                why[k] = "not every reading has it in the same slots"
+            elif (w := own_lines(k[0], slots)):
+                why[k] = w
         for c in res:
             if c["code"] == "no-text-twice":
-                c["ok"] = not lone
-                c["says"] = (f"text twice: “{lone[0][1][:60]}”" if lone else
-                             f"text twice in every reading, in the same slots (printed so): "
-                             + "; ".join(f"“{t[:40]}” at {', '.join(d + str(n) for d, n in sl)}" for (s, t), sl in list(rep.items())[:4]))
+                c["ok"] = not why
+                if why:
+                    (s, t), w = next(iter(why.items()))
+                    c["says"] = f"text twice: “{t[:60]}” ({w})"
+                else:
+                    c["says"] = ("text twice in every reading, in the same slots, each on its own line of the page "
+                                 "(printed so): " + "; ".join(f"“{t[:40]}” at {', '.join(d + str(n) for d, n in sl)}"
+                                                             for (s, t), sl in list(rep.items())[:4]))
     skipped = not any(ch.isalpha() for ch in "".join(m["grid"]))
     res.append({"code": "answers-fit", "ok": None if skipped else not fit,
                 "says": "skipped: no printed solution" if skipped else
@@ -225,7 +250,8 @@ def run(puzzle: Path) -> dict:
     pages = (F.load(puzzle, "puzzle.json") or {}).get("pages") or []
     res.append(sets_named(pages, list(dict.fromkeys(c["set"] for c in m["clues"].values()))))
     out = {"format": "checks/1", "tool": F.TOOL, "version": VERSION, "made": F.now(),
-           "inputs": F.inputs(puzzle, [f"readings/{n}.xd" for n in m["readings"]] + ["compare.json", "calls.jsonl", F.PAGES]),
+           "inputs": F.inputs(puzzle, [f"readings/{n}.xd" for n in m["readings"]] + ["compare.json", "calls.jsonl", F.PAGES]
+                               + (["trace.json"] if (puzzle / "trace.json").exists() else [])),
            "of": f"the merge of readings {m['readings'][0]} and {m['readings'][1]} with the calls"
                  + (f" ({len(m['unsettled'])} differences unsettled: reading {m['readings'][0]}'s value stands in)" if m["unsettled"] else ""),
            "passed": sum(1 for c in res if c["ok"] is True), "failed": sum(1 for c in res if c["ok"] is False),
