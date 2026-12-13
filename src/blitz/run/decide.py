@@ -279,8 +279,10 @@ def take_rule_decisions(repo: Path, rows: list[dict], source: str, owner_ids, pu
     out = {"taken": [], "already": 0, "refused": []}
     latest: dict = {}
     for row in sorted((r for r in rows if r.get("pub") == pub), key=lambda r: r.get("at", "")):
-        if row.get("user_id") not in owners:
-            out["refused"].append((row.get("name", ""), "not the owner's account (fixes/ship-rule.json owner_ids)"))
+        if not owners or row.get("user_id") not in owners:
+            out["refused"].append((row.get("name", ""), "not the owner's account (fixes/ship-rule.json owner_ids)" if owners else
+                                   "the publication's fixes/ship-rule.json lists no owner_ids, so no account's answer counts: "
+                                   "add the owner's account id there"))
             continue
         latest[(row.get("rule"), row.get("name"))] = row
     changed = False
@@ -312,15 +314,18 @@ def take_rule_decisions(repo: Path, rows: list[dict], source: str, owner_ids, pu
 
 def rule_decision_rows() -> tuple[list[dict], str]:
     """Every row of the site's rule_decisions table and its source, supabase:<project ref> (SUPABASE_URL and
-    SUPABASE_SERVICE_KEY); none when the table is not there yet."""
+    SUPABASE_SERVICE_KEY); none when the table is not there yet (a 404). Any other error (a bad key, the site down) is
+    raised, never read as "no answers"."""
     import urllib.error
     from urllib.parse import urlparse
     from ..site import _env, _rest_all
     url, = _env("SUPABASE_URL")
     try:
         rows = _rest_all("rule_decisions?select=*&order=at")
-    except urllib.error.HTTPError:   # no rule_decisions table yet (site/schema-11-rule-decisions.sql not run)
-        rows = []
+    except urllib.error.HTTPError as e:
+        if e.code != 404:
+            raise
+        rows = []   # no rule_decisions table yet (site/schema-11-rule-decisions.sql not run)
     return rows, "supabase:" + (urlparse(url).hostname or url).split(".")[0]
 
 
