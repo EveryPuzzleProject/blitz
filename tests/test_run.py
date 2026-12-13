@@ -566,3 +566,37 @@ def test_a_key_letter_read_from_sense_over_another_shape_ships_with_a_note(tmp_p
     text, notes, rows = edition.corrected("Title: Tiny\n\n\nCAT\nA#O\nBEE\n\n\nA1. Feline ~ CAT\n", marks)
     assert rows[0]["done"] == "applied" and "row 1, column 1 reads like 'G'; 'C' fits" in notes[0]
     assert "CAT\nA#O" in text   # the grid is not changed: it already has the letter that fits
+
+
+def test_trace_drops_a_key_fit_rejected_by_eye(tmp_path):
+    """A fit someone looked at and rejected (key_fit.json, naming its record) gives no area: its why says who and when."""
+    d = make(tmp_path, HEAD + GRID + CLUES, HEAD + GRID + CLUES)
+    _with_solution(d)
+    F.save(d, trace.KEY_FIT, {"rejected": {"record": "abc", "by": "a session", "when": "2026-12-13", "why": "on a cartoon"}})
+    fit = lambda js, *a: {"solution": {"id": "solution", "found": True, "mismatches": 0, "near_limit": 8, "box": [1, 2, 3, 4], "record": "abc"}}
+    sol = trace.run(d, tmp_path / "pipeline", tmp_path, tmp_path, tool=_tool_with_squares, fit=fit)["squares"]["solution"]
+    assert "area" not in sol and not sol["fit"].get("used") and sol["fit"]["rejected"]["by"] == "a session"
+    assert "rejected by eye by a session, 2026-12-13: on a cartoon" in sol["why"]
+    # a rejection of another fit's record does not apply
+    F.save(d, trace.KEY_FIT, {"rejected": {"record": "other", "by": "a session"}})
+    sol = trace.run(d, tmp_path / "pipeline", tmp_path, tmp_path, tool=_tool_with_squares, fit=fit)["squares"]["solution"]
+    assert sol["fit"]["used"] and sol["area"] == [1, 2, 3, 4]
+
+
+def test_trace_carries_an_earlier_trace_on_when_no_key_fit_is_needed(tmp_path):
+    """A trace/3 with nothing changed is carried on as trace/4, unrun, when the solution page has an area (GAMES);
+    one whose solution page needs a fit is traced again."""
+    d = make(tmp_path, HEAD + GRID + CLUES, HEAD + GRID + CLUES)
+    _with_solution(d, area=[0, 0, 30, 30])
+    req, _, ns = trace.request(d)
+    inputs = F.inputs(d, [f"readings/{n}.xd" for n in ns] + [F.PAGES, F.RUN_RULES])
+    old = {k: v for k, v in inputs.items() if k != F.RUN_RULES}
+    was = {"request": "trace/3", "toolset": "s", "readings": ns, "inputs": old,
+           "squares": {"solution": {"tightness": "tight", "cells": {"r1c1": [1, 2, 11, 12], "r3c3": [21, 22, 31, 32]}}}}
+    c = trace.carry(was, inputs, req, ns, "s")
+    assert c["request"] == "trace/4" and c["carried_from"] == "trace/3" and c["squares"]["solution"]["area"] == [1, 2, 31, 32]
+    assert trace.carry(was, inputs, req, ns, "other toolset") is None
+    _with_solution(d)   # a second solution page with no area: the first is used by request(); make the only one area-less
+    p = F.load(d, "puzzle.json"); p["pages"] = [x for x in p["pages"] if not (x["role"] == "solution" and x["area"])]; F.save(d, "puzzle.json", p)
+    req2, _, _ = trace.request(d)
+    assert trace.carry(was, inputs, req2, ns, "s") is None

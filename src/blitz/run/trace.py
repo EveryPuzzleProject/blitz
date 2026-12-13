@@ -36,6 +36,8 @@ VERSION = "trace/4"  # 4: a solution page with no area gets the key finder's pat
 # 3: 3: Difficulty asked within the Title, with the Title's box when it has none. Not bumped for ^Printed labels
 # (traced with their clue and given its box): a request without them is unchanged, so no earlier trace is stale. The tool's own
 # version string is in trace.json's `version`; this one is `request`
+CARRIED = ("trace/3",)  # earlier requests a trace/4 is carried on from, unrun, when it needs no key fit (carry())
+KEY_FIT = "key_fit.json"  # a person's (or a session's) look at the key fit, in the puzzle folder: {"rejected": {...}}
 
 
 def request(puzzle: Path) -> tuple[dict, list[str], dict]:
@@ -134,7 +136,19 @@ FIT_PITCH = (12, 80)   # the cell sizes, in full-scan pixels, the fit tries (xwo
 # some other figure, a cartoon or a heading)
 
 
-def key_fit(req: dict, records: Path, cache: Path, xword_ocr: Path, fit=None, pitch=FIT_PITCH) -> dict:
+def needs_fit(req: dict) -> bool:
+    """Whether the request has a solution page with no area and a grid to fit: the only case trace/4 differs from 3."""
+    pg = next((x for x in req["squares"]["pages"] if x["role"] == "solution"), None)
+    return bool(pg and not pg.get("area") and pattern(req["squares"]["grid"]))
+
+
+def rejection(puzzle: Path, rec: dict) -> dict | None:
+    """The puzzle's recorded rejection of its key fit (key_fit.json), when it names this fit's record."""
+    r = (F.load(puzzle, KEY_FIT) or {}).get("rejected")
+    return r if r and r.get("record") == rec.get("record") else None
+
+
+def key_fit(req: dict, records: Path, cache: Path, xword_ocr: Path, fit=None, pitch=FIT_PITCH, puzzle: Path | None = None) -> dict:
     """The pattern fit for the request's solution page when it has no area, in place: the page gets the fit's box as
     its area when the fit is within the limit. Returns {"solution": the fit as recorded}, or {} when there is nothing
     to fit (no solution page, an area already, no black square to fit). fit: stands in for run_fit (tests)."""
@@ -159,10 +173,27 @@ def key_fit(req: dict, records: Path, cache: Path, xword_ocr: Path, fit=None, pi
     elif f["mismatches"] > f["near_limit"]:
         rec["why"] = (f"the best place the fit found gets {f['mismatches']} of {rec['squares']} squares wrong, more than "
                       f"the finder's limit of {f['near_limit']}: not the key")
+    elif puzzle is not None and (r := rejection(puzzle, rec)):
+        rec["rejected"] = r
+        rec["why"] = (f"the fit was rejected by eye by {r.get('by', 'someone')}, {r.get('when', '')}"
+                      + (f": {r['why']}" if r.get("why") else ""))
     else:
         pg["area"] = list(f["box"])
         rec["used"] = True
     return {"solution": rec}
+
+
+def carry(was: dict, inputs: dict, req: dict, ns: list[str], stamp: str) -> dict | None:
+    """A trace made by an earlier request (CARRIED) carried on as this one, without running the tool, when nothing it
+    read has changed and the new request adds nothing to it (no key fit needed): the squares get their bounds (bounds()),
+    the only other change trace/4 makes. None when it must be traced again."""
+    old = lambda d: {k: v for k, v in d.items() if k not in (F.RUN_RULES, KEY_FIT)}
+    if not (was and was.get("request") in CARRIED and was.get("toolset") == stamp and was.get("readings") == ns
+            and old(was.get("inputs") or {}) == old(inputs) and not needs_fit(req)):
+        return None
+    out = dict(was, request=VERSION, inputs=inputs, carried_from=was["request"])
+    bounds(out["squares"])
+    return out
 
 
 def run_fit(jobs: list[dict], records: Path, cache: Path, xword_ocr: Path) -> dict:
@@ -240,7 +271,8 @@ def run(puzzle: Path, records: Path, store: Path, legacy: Path, xword_ocr: Path 
     if records.name in ("ia", "scan"):
         records = records.parent
     req, order, ns = request(puzzle)
-    inputs = F.inputs(puzzle, [f"readings/{n}.xd" for n in ns] + [F.PAGES, F.RUN_RULES])
+    inputs = F.inputs(puzzle, [f"readings/{n}.xd" for n in ns] + [F.PAGES, F.RUN_RULES]
+                      + ([KEY_FIT] if (Path(puzzle) / KEY_FIT).exists() else []))
     was = F.load(puzzle, "trace.json")
     if tool is None:
         xo = toolset.pinned(xword_ocr)
@@ -249,9 +281,13 @@ def run(puzzle: Path, records: Path, store: Path, legacy: Path, xword_ocr: Path 
         if (was and stamp and was.get("toolset") == stamp and was.get("inputs") == inputs and was.get("readings") == ns
                 and was.get("request") == VERSION):
             return was
+        if (c := carry(was, inputs, req, ns, stamp)):
+            F.save(puzzle, "trace.json", c)
+            F.log(puzzle, "trace", f"carried on from {c['carried_from']} as {VERSION}: no key fit needed, nothing it read changed")
+            return c
         xword_ocr = xo
     pitch = tuple((F.run_rules(puzzle).get("key_fit") or {}).get("pitch") or FIT_PITCH)
-    fits = key_fit(req, records, legacy, xword_ocr, fit, pitch) if (fit or tool is None) else {}
+    fits = key_fit(req, records, legacy, xword_ocr, fit, pitch, puzzle) if (fit or tool is None) else {}
     res = (tool or run_tool)(req, records, store, legacy, xword_ocr)
     values, squares = res["values"], res["squares"]
     fitted(squares, fits)
