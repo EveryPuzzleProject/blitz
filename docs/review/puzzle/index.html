@@ -1041,10 +1041,11 @@ function viewer(host, vs, {full = false, onClose = null} = {}) {
       <button data-z="out" title="Zoom out (key -)">−</button><span class="zl"></span><button data-z="in" title="Zoom in (key +)">+</button>
       <button data-z="box" title="Back to the box (key b)">Box</button><button data-z="fit" title="The whole page's width (key 0)">Whole page</button>
       <button data-z="full" title="Full screen (key f; Esc to leave)">${full ? 'Close' : '⛶ Full screen'}</button></div>
+    <div class="pvwarn"></div>
     <div class="pv" tabindex="0" aria-label="The page: wheel or + and - to zoom, drag to move"></div>
     <div class="pvnote"></div>
     <div class="small muted">Wheel to zoom, drag to move; keys + − 0 b f. ${full ? 'Esc closes.' : 'Full screen gives the page the whole window; Esc leaves it.'}</div></div>`;
-  const wrapEl = host.querySelector('.pvwrap'), pv = host.querySelector('.pv'), zl = host.querySelector('.zl'), note = host.querySelector('.pvnote');
+  const wrapEl = host.querySelector('.pvwrap'), pv = host.querySelector('.pv'), zl = host.querySelector('.zl'), note = host.querySelector('.pvnote'), warn = host.querySelector('.pvwarn');
   let st = null;   // {v, pg, W, H, z, fit}
   const lay = keep => {
     const {pg, W, H, z, v} = st;
@@ -1090,7 +1091,8 @@ function viewer(host, vs, {full = false, onClose = null} = {}) {
   const show = async i => {
     const v = vs[i];
     host.querySelectorAll('[data-view]').forEach(b => b.setAttribute('aria-pressed', String(+b.dataset.view === i)));
-    note.innerHTML = `<div class="evline">${tightTag(v.tightness || 'none')}<span>${esc(v.note || '')} <span class="muted small">(${esc(v.scan)}, leaf ${v.leaf})</span></span></div>${v.warn ? `<div class="fitwarn">⚠ ${esc(v.warn)}</div>` : ''}`;
+    note.innerHTML = `<div class="evline">${tightTag(v.tightness || 'none')}<span>${esc(v.note || '')} <span class="muted small">(${esc(v.scan)}, leaf ${v.leaf})</span></span></div>`;
+    warn.innerHTML = v.warn ? `<div class="fitwarn">⚠ ${esc(v.warn)}</div>` : '';
     pv.innerHTML = '<span class="small" style="padding:8px;display:block;color:#fff">loading the page…</span>';
     let pg;
     try { pg = await pageImage(v.scan, v.leaf); } catch (e) { pv.innerHTML = '<span class="small" style="padding:8px;display:block;color:#fff">the page image is not here</span>'; return; }
