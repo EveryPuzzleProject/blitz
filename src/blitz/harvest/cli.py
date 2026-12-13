@@ -168,7 +168,8 @@ def main(a) -> None:
         from . import views as V
         if len(a.issues) != 1 or not (a.grid and a.same_as and a.by and a.source):
             raise SystemExit("confirm-repeat needs one --issues date, --grid, --same-as (a grid of this issue, or "
-                             "<issue>/<grid> for a reprint of an earlier issue's puzzle), --by and --source")
+                             "<issue>/<grid> for a reprint of an earlier issue's puzzle, or gxd:<xdid> for a reprint of a puzzle outside "
+                             "the publication, checked against the gxd corpus at $GXD or ~/Projects/gxd), --by and --source")
         out = V.confirm_repeat(Path(a.repo), {"issue": a.issues[0], "grid": a.grid, "same_as": a.same_as, "by": a.by,
                                               "source": a.source, "agree": not a.undo, **({"note": a.note} if a.note else {})})
         print(f"{a.issues[0]}: {a.grid} {'not ' if a.undo else ''}a repeat of {a.same_as}: recorded ({out}); "

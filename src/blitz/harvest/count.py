@@ -69,8 +69,10 @@ def build(rules: dict, issue: str, repo: Path) -> tuple[dict, list[dict]]:
         `repeat confirmed`: an insert over the page fails the check). A repeat that failed its check, or was never
         checked (a map collected before the check), is counted as its own grid, with a doubt."""
         c = confirmed.get(e["grid"]) or {}
-        if "/" in c.get("same_as", ""):
-            return c["same_as"]   # a reprint of another issue's puzzle (views.reprint_check): not a puzzle of its own
+        if "/" in c.get("same_as", "") or V.outside(c.get("same_as", "")):
+            # a reprint of another issue's puzzle (views.reprint_check), or of one outside the publication (a gxd
+            # puzzle, views.outside_check): not a puzzle of its own
+            return c["same_as"]
         if not e.get("same_as"):
             return None
         ok = e.get("repeat_ok") is True or (confirmed.get(e["grid"]) or {}).get("same_as") == e["same_as"]
@@ -219,6 +221,7 @@ def write(rules: dict, issue: str, repo: Path, dry: bool = False) -> dict:
                                   + f"; {len(pz['pages'])} page(s)"})
         if not dry:
             F.save(d, "puzzle.json", pz)
+    from . import views as V
     # a folder counted before for a grid a person has since confirmed is a repeat: not a puzzle of its own, so out
     emitted = {pz["id"] for pz in folders}
     for rc in count.get("repeats_confirmed") or []:
@@ -235,6 +238,8 @@ def write(rules: dict, issue: str, repo: Path, dry: bool = False) -> dict:
                                "was": was, **({"held": (old.get("located_by") or {}).get("held")}
                                               if was == "held" and (old.get("located_by") or {}).get("held") else {})}
             old["out"] = ((f"a reprint of {rc['same_as']}: the same puzzle printed again in a later issue" if "/" in rc["same_as"]
+                           else f"a reprint of {rc['same_as']} (outside this publication): a puzzle printed before, "
+                                "printed again here" if V.outside(rc["same_as"])
                            else f"a repeat of {rc['same_as']}: the same printed page photographed again")
                           + f", confirmed by {rc['by']} {rc['at'][:10]} (issues/{issue}/decisions.jsonl)")
             old.setdefault("log", []).append({"at": F.now(), "step": "count", "tool": F.TOOL, "state": "out", "says": old["out"]})

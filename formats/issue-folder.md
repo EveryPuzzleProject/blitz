@@ -151,6 +151,12 @@ Only appended to, each line with `at`, `what`, `by`, `source`:
   the scope rule leaves out) and not-puzzles on the count page, with their crops, kinds and reasons, and agrees;
   `items` `[{id, kind}]`, `count_json` (its hash). An item counts as confirmed only with the kind it has now;
   until then it is a doubt.
+- `issues/<issue>/decisions.jsonl`, `what` `repeat confirmed`: a grid that repeats another (`same_as`): the same
+  page photographed twice (a grid of this issue), a reprint of an earlier issue's puzzle (`<issue>/<grid>`), or a
+  reprint of a puzzle outside the publication (`gxd:<xdid>`, a puzzle in the gxd corpus). A reprint carries its
+  check in `reprint`: for an outside one, `shape_differ` (squares in the grid in one, outside it in the other) and
+  `black_differ` against the gxd file (`file`, `title`), or `ok` null when the corpus is not on the machine. Count
+  leaves it out (the folder goes `out`, saying what it reprints); agree false undoes it.
 - `harvest/decisions.jsonl`, `what` `truth correction confirmed`: a person checked a scoring truth correction
   (`pid`, `field`, `value`) on the puzzle's proof page and agrees (`agree` true) or not, on the results page.
 

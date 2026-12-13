@@ -11,6 +11,7 @@ the number, and that it came from this page. The latest mark on a page stands.
 from __future__ import annotations
 
 import io
+import os
 import json
 from datetime import datetime, timezone
 from pathlib import Path
@@ -177,6 +178,54 @@ def reprint_check(repo: Path, issue: str, z: dict, same: str) -> dict:
                     "more than a repeat may differ: the person's decision stands on other evidence (say it in the note)")}
 
 
+OUTSIDE = ("gxd",)   # outside sources a reprint may name (same_as "<source>:<id>")
+
+
+def outside(same: str) -> bool:
+    """A same_as naming a puzzle outside this publication's issues: "gxd:<xdid>", a puzzle in the gxd corpus (GAMES
+    1988-11's FUN's Word-Cross Puzzle is Arthur Wynne's of the New York World, 1913-12-21: gxd nyw1913-12-21)."""
+    src, _, ident = (same or "").partition(":")
+    return src in OUTSIDE and bool(ident) and "/" not in ident
+
+
+def gxd_root() -> Path:
+    """The gxd corpus checkout: $GXD, else ~/Projects/gxd."""
+    return Path(os.environ.get("GXD") or Path.home() / "Projects" / "gxd")
+
+
+def outside_check(repo: Path, issue: str, z: dict, same: str, root: Path | None = None) -> dict:
+    """A reprint of a puzzle outside the publication: the grid's shape as pages.json read it against the gxd file's.
+    Two numbers, evidence with the decision as reprint_check's, not a gate: `shape_differ`, squares inside the grid in
+    one and outside it in the other (`_` in xd), and `black_differ`, squares inside both that are black in one only
+    (a reprint may shade squares the original left white: GAMES's Word-Cross reads its numbered border squares black).
+    Another size is no reprint ({error}); the corpus not on this machine is recorded as not checked."""
+    import re
+    xdid = same.partition(":")[2]
+    root = Path(root) if root else gxd_root()
+    found = sorted(root.glob(f"*/*/{xdid}.xd")) if root.exists() else []
+    if not found:
+        return {"source": "gxd", "xdid": xdid, "ok": None, "says": f"not checked: no {xdid}.xd in the gxd corpus at {root}"}
+    text = found[0].read_text(encoding="utf-8").replace("\r", "")
+    parts = re.split(r"\n\s*\n\s*\n", text.strip())
+    xgrid = parts[1].splitlines() if len(parts) > 1 else []
+    title = next((l.split(":", 1)[1].strip() for l in parts[0].splitlines() if l.lower().startswith("title:")), "")
+    pg = F.load(Path(repo) / "issues" / issue, "pages.json") or {}
+    a = next((g for p in pg.get("pages", []) for g in p["grids"] if g["id"] == z["grid"]), {})
+    if (a.get("rows"), a.get("cols")) != (len(xgrid), len(xgrid[0]) if xgrid else 0):
+        return {"error": f"{same} is {len(xgrid)}x{len(xgrid[0]) if xgrid else 0}, this grid {a.get('rows')}x{a.get('cols')}: not a reprint"}
+    from .map import repeat_limit
+    pairs = [(x, y) for ra, rb in zip(a.get("cells") or [], xgrid) for x, y in zip(ra, rb)]
+    shape = sum((x == "_") != (y == "_") for x, y in pairs)
+    black = sum(x != "_" and y != "_" and (x == "#") != (y == "#") for x, y in pairs)
+    lim = repeat_limit(a["rows"], a["cols"])
+    return {"source": "gxd", "xdid": xdid, "file": found[0].relative_to(root).as_posix(), "title": title,
+            "size": f"{a['rows']}x{a['cols']}", "shape_differ": shape, "black_differ": black, "limit": lim, "ok": shape <= lim,
+            "says": f"{shape} of {a['rows'] * a['cols']} squares differ in or out of the grid, and {black} inside it differ "
+                    f"black or white (pages.json read from pixels, against gxd {found[0].relative_to(root).as_posix()}; at most "
+                    f"{lim} for the same shape): " + ("the same shape" if shape <= lim else
+                    "more than a repeat may differ: the person's decision stands on other evidence (say it in the note)")}
+
+
 def confirm_repeat(repo: Path, row: dict) -> dict:
     """Record that a person looked at a grid the map said repeats another, whose check did not pass (an insert over
     the page, a photo at another angle), and agrees it is the same printed page (or not: agree false). Count then
@@ -190,12 +239,14 @@ def confirm_repeat(repo: Path, row: dict) -> dict:
     z = next((z for z in (ct or {}).get("puzzles", []) if z.get("grid") == grid), None)
     named = z is not None and any(d.startswith("repeat unchecked") and f"repeats {same};" in d for d in z.get("doubts") or [])
     before = confirmed_repeats(repo, issue).get(grid)   # a grid decided before (count no longer lists a confirmed repeat)
-    check = reprint_check(repo, issue, z, same) if "/" in same and z is not None else None
+    check = (reprint_check(repo, issue, z, same) if "/" in same else
+             outside_check(repo, issue, z, same, row.get("gxd")) if outside(same) else None) if z is not None else None
     if check is not None and "error" in check:
         raise ValueError(check["error"])
     if not named and check is None and not (before and before.get("same_as") == same):
         raise ValueError("decide only a grid count.json counted with a repeat the map named and its check did not pass, "
-                         "a reprint of another issue's grid (same_as <issue>/<grid>), or one decided before")
+                         "a reprint of another issue's grid (same_as <issue>/<grid>) or of an outside puzzle (same_as "
+                         "gxd:<xdid>), or one decided before")
     rec = {"at": _now(), "issue": issue, "what": "repeat confirmed", "grid": grid, "same_as": same,
            "pid": z["pid"] if z else before["pid"], **({"reprint": check} if check else {}),
            **({"undoes": before["at"]} if before and not row.get("agree", True) and before.get("agree", True) else {}),
