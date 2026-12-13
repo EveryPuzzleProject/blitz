@@ -158,6 +158,9 @@ ASKS = [
     ("marked wrong", "someone marked this value wrong. Open it: press the reading that matches the print, or Typed…."),
     ("held: shape", "a reader said the file cannot hold this puzzle's form. Open it: if the grid as read holds the puzzle, "
                     "press the grid's reading on its call (that overrules the hold); if not, it waits for a new xd form."),
+    ("held: pages (solution)", "held: pages (solution). No printed key was found in the issues searched (contest "
+                               "answers often print a few issues later). If you know where the key ran, add its page: "
+                               "say the issue and page in the puzzle's report."),
     ("held:", "held: open it to see why; the call for the value named says what would release it."),
     ("check headers-present", "a Title or Author the puzzle should have was not read (often because it is not printed). "
                               "No button settles this yet: a call on a header neither reader wrote is refused. Say in "
