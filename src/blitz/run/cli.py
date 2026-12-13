@@ -65,7 +65,9 @@ def add_parser(sub, fn) -> None:
     q.add_argument("--out", help="site-files: the folder to write, laid out as the R2 bucket (puzzles/, results/)")
     q.add_argument("--local-ok", action="store_true", help="take-calls, ship: take rows from the local stand-in, recorded as "
                                                           "a local test's (or --agent's): they settle nothing")
-    q.add_argument("--person", help="take-calls --local-ok: the person who made the local server's check-mode marks "
+    q.add_argument("--withdraw-published", action="store_true", help="withdraw: take out a puzzle whose edition row is published "
+                   "(refused without it)")
+    q.add_argument("--person", help="withdraw: who decided it (recorded as the withdrawal's by); take-calls --local-ok: the person who made the local server's check-mode marks "
                                     "(right and wrong, via check: the owner's audit on the local server; without it, the puzzle's audit auditor); only those rows "
                                     "are recorded as that person's, every other local row stays a local test's")
     q.add_argument("--seed", type=int, help="audit-sample: a chosen seed (recorded as chosen); by default the seed is derived "
@@ -196,7 +198,7 @@ def main(a) -> None:
         if not a.why:
             raise SystemExit("withdraw needs --why")
         for d in map(Path, a.folders):
-            r = SH.withdraw(d, d.resolve().parents[1], a.why, a.pub)
+            r = SH.withdraw(d, d.resolve().parents[1], a.why, a.pub, by=a.person or "", published=a.withdraw_published)
             print(f"{d.name}: {r['status']}" + (f": {r['why']}" if r["status"] != "withdrawn" else f" ({r['xdid']})"))
         return
     if a.step == "audit-how":

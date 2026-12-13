@@ -266,6 +266,81 @@ def test_trace_is_not_run_again_by_the_same_release_on_the_same_inputs(tmp_path,
     assert len(calls) == 2          # another release traces again
 
 
+def _with_solution(d: Path, area=None) -> None:
+    p = F.load(d, "puzzle.json")
+    p["pages"].append({"source": "ia:k", "scan": "k", "leaf": 3, "role": "solution", "area": area, "how": "test"})
+    F.save(d, "puzzle.json", p)
+
+
+def _tool_with_squares(rq, records, store, legacy, xo):
+    """The tool's squares as xword-ocr gives them: an area divided evenly (loose), else page only."""
+    pg = next(x for x in rq["squares"]["pages"] if x["role"] == "solution")
+    sol = ({"tightness": "loose", "page": {"scan": "k", "leaf": 3}, "from": "the key finder's outline (puzzle.json pages[].area), divided evenly",
+            "cells": {"r1c1": [0, 0, 10, 10]}} if pg.get("area") else
+           {"tightness": "page", "page": {"scan": "k", "leaf": 3}, "why": "no grid recorded on the page (layout/10)"})
+    return {"tool": "xword-ocr==1.0.1", "version": "trace/2", "pages": {}, "squares": {"solution": sol},
+            "values": {i["id"]: {"tightness": "tight", "boxes": []} for i in rq["items"]}, "asked": pg.get("area")}
+
+
+def test_trace_fits_the_key_on_a_solution_page_with_no_area(tmp_path):
+    """The World's keys are located by page: trace fits the readings' black squares onto it and records the key's box."""
+    d = make(tmp_path, HEAD + GRID + CLUES, HEAD + GRID + CLUES)
+    _with_solution(d)
+    jobs = []
+
+    def fit(js, records, cache, xo):
+        jobs.extend(js)
+        return {"solution": {"id": "solution", "found": True, "mismatches": 1, "near_limit": 8, "box": [100, 200, 160, 260],
+                             "pitch": 20.0, "record": "abc", "version": "keyfit/2"}}
+    out = trace.run(d, tmp_path / "pipeline", tmp_path, tmp_path, tool=_tool_with_squares, fit=fit)
+    assert jobs[0]["item"] == "k" and jobs[0]["leaf"] == 3 and jobs[0]["cells"] == ["...", ".#.", "..."]
+    sol = out["squares"]["solution"]
+    assert sol["tightness"] == "loose" and sol["area"] == [100, 200, 160, 260] and sol["fit"]["used"]
+    assert sol["from"].startswith("the key finder's pattern fit (keyfit/2)") and "1 of 9 squares wrong (limit 8)" in sol["from"]
+    assert out["request"] == "trace/4"
+
+
+def test_trace_records_why_a_key_fit_was_not_used(tmp_path):
+    d = make(tmp_path, HEAD + GRID + CLUES, HEAD + GRID + CLUES)
+    _with_solution(d)
+    fit = lambda js, *a: {"solution": {"id": "solution", "found": True, "mismatches": 88, "near_limit": 45, "box": [1, 2, 3, 4]}}
+    sol = trace.run(d, tmp_path / "pipeline", tmp_path, tmp_path, tool=_tool_with_squares, fit=fit)["squares"]["solution"]
+    assert sol["tightness"] == "page" and "area" not in sol and not sol["fit"].get("used")
+    assert "88 of 9 squares wrong, more than the finder's limit of 45: not the key" in sol["why"]
+
+
+def test_trace_records_why_a_grid_with_no_black_squares_is_not_fitted(tmp_path):
+    grid = "CAT\nA_O\nBEE\n\n\n"
+    d = make(tmp_path, HEAD + grid + CLUES, HEAD + grid + CLUES)
+    _with_solution(d)
+
+    def fit(*a):
+        raise AssertionError("nothing black to fit")
+    sol = trace.run(d, tmp_path / "pipeline", tmp_path, tmp_path, tool=_tool_with_squares, fit=fit)["squares"]["solution"]
+    assert sol["tightness"] == "page" and "no black squares" in sol["why"] and sol["fit"]["found"] is False
+
+
+def test_trace_leaves_a_fit_unused_where_the_grid_finder_found_the_key(tmp_path):
+    d = make(tmp_path, HEAD + GRID + CLUES, HEAD + GRID + CLUES)
+    _with_solution(d)
+    tool = lambda rq, *a: {**_tool_with_squares(rq, *a), "squares": {"solution": {
+        "tightness": "tight", "page": {"scan": "k", "leaf": 3}, "from": "the grid finder", "cells": {"r1c1": [5, 6, 15, 16], "r3c3": [25, 26, 35, 36]}}}}
+    fit = lambda js, *a: {"solution": {"id": "solution", "found": True, "mismatches": 0, "near_limit": 8, "box": [1, 2, 3, 4]}}
+    sol = trace.run(d, tmp_path / "pipeline", tmp_path, tmp_path, tool=tool, fit=fit)["squares"]["solution"]
+    assert sol["from"] == "the grid finder" and not sol["fit"]["used"] and "not needed" in sol["fit"]["why"]
+    assert sol["area"] == [5, 6, 35, 36] and sol["area_from"] == "the bounds of its squares' boxes"
+
+
+def test_trace_does_not_fit_a_solution_page_with_an_area(tmp_path):
+    d = make(tmp_path, HEAD + GRID + CLUES, HEAD + GRID + CLUES)
+    _with_solution(d, area=[5, 5, 50, 50])
+
+    def fit(*a):
+        raise AssertionError("no fit for a page with an area")
+    sol = trace.run(d, tmp_path / "pipeline", tmp_path, tmp_path, tool=_tool_with_squares, fit=fit)["squares"]["solution"]
+    assert sol["tightness"] == "loose" and "fit" not in sol
+
+
 def test_trace_asks_for_difficulty_within_the_title_and_falls_back_to_its_box(tmp_path):
     """The marks are printed on the title line (GAMES: "Echo Chamber ★★★"); the OCR reads them as * or not at all."""
     head = "Title: Echo Chamber\nDifficulty: ★★★\nAuthor: Ann Bee\nByline: by Ann Bee\n\n\n"
@@ -491,3 +566,37 @@ def test_a_key_letter_read_from_sense_over_another_shape_ships_with_a_note(tmp_p
     text, notes, rows = edition.corrected("Title: Tiny\n\n\nCAT\nA#O\nBEE\n\n\nA1. Feline ~ CAT\n", marks)
     assert rows[0]["done"] == "applied" and "row 1, column 1 reads like 'G'; 'C' fits" in notes[0]
     assert "CAT\nA#O" in text   # the grid is not changed: it already has the letter that fits
+
+
+def test_trace_drops_a_key_fit_rejected_by_eye(tmp_path):
+    """A fit someone looked at and rejected (key_fit.json, naming its record) gives no area: its why says who and when."""
+    d = make(tmp_path, HEAD + GRID + CLUES, HEAD + GRID + CLUES)
+    _with_solution(d)
+    F.save(d, trace.KEY_FIT, {"rejected": {"record": "abc", "by": "a session", "when": "2026-12-13", "why": "on a cartoon"}})
+    fit = lambda js, *a: {"solution": {"id": "solution", "found": True, "mismatches": 0, "near_limit": 8, "box": [1, 2, 3, 4], "record": "abc"}}
+    sol = trace.run(d, tmp_path / "pipeline", tmp_path, tmp_path, tool=_tool_with_squares, fit=fit)["squares"]["solution"]
+    assert "area" not in sol and not sol["fit"].get("used") and sol["fit"]["rejected"]["by"] == "a session"
+    assert "rejected by eye by a session, 2026-12-13: on a cartoon" in sol["why"]
+    # a rejection of another fit's record does not apply
+    F.save(d, trace.KEY_FIT, {"rejected": {"record": "other", "by": "a session"}})
+    sol = trace.run(d, tmp_path / "pipeline", tmp_path, tmp_path, tool=_tool_with_squares, fit=fit)["squares"]["solution"]
+    assert sol["fit"]["used"] and sol["area"] == [1, 2, 3, 4]
+
+
+def test_trace_carries_an_earlier_trace_on_when_no_key_fit_is_needed(tmp_path):
+    """A trace/3 with nothing changed is carried on as trace/4, unrun, when the solution page has an area (GAMES);
+    one whose solution page needs a fit is traced again."""
+    d = make(tmp_path, HEAD + GRID + CLUES, HEAD + GRID + CLUES)
+    _with_solution(d, area=[0, 0, 30, 30])
+    req, _, ns = trace.request(d)
+    inputs = F.inputs(d, [f"readings/{n}.xd" for n in ns] + [F.PAGES, F.RUN_RULES])
+    old = {k: v for k, v in inputs.items() if k != F.RUN_RULES}
+    was = {"request": "trace/3", "toolset": "s", "readings": ns, "inputs": old,
+           "squares": {"solution": {"tightness": "tight", "cells": {"r1c1": [1, 2, 11, 12], "r3c3": [21, 22, 31, 32]}}}}
+    c = trace.carry(was, inputs, req, ns, "s")
+    assert c["request"] == "trace/4" and c["carried_from"] == "trace/3" and c["squares"]["solution"]["area"] == [1, 2, 31, 32]
+    assert trace.carry(was, inputs, req, ns, "other toolset") is None
+    _with_solution(d)   # a second solution page with no area: the first is used by request(); make the only one area-less
+    p = F.load(d, "puzzle.json"); p["pages"] = [x for x in p["pages"] if not (x["role"] == "solution" and x["area"])]; F.save(d, "puzzle.json", p)
+    req2, _, _ = trace.request(d)
+    assert trace.carry(was, inputs, req2, ns, "s") is None

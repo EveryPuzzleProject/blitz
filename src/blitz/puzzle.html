@@ -59,14 +59,15 @@ input[type=text] { font-weight: 400; cursor: text }
 .legend .b { margin: 0 4px 0 0 }
 /* headers and clues */
 .vals { display: grid; gap: 1px }
-.v { display: grid; grid-template-columns: 5.2em 1fr; gap: 10px; padding: 4px 6px; border-radius: 4px; cursor: pointer; align-items: baseline }
+.v { display: grid; grid-template-columns: 5.2em 1fr 6.6em; gap: 10px; padding: 4px 6px; border-radius: 4px; cursor: pointer; align-items: baseline }
 .v:hover { background: var(--hl) }
 .v.on { background: var(--blue-soft) }
 .v .k { font: 600 .85rem var(--f-mono); color: var(--muted); white-space: nowrap }
 .v .t { min-width: 0 }
 .v .ans { font: 500 .8rem var(--f-mono); color: var(--muted); letter-spacing: .06em; margin-left: 6px }
-.v .crop { grid-column: 2; margin-top: 4px }
-.v .wr { grid-column: 2; display: flex; gap: 6px; align-items: center; margin-top: 4px }
+.v .crop { grid-column: 2 / 4; margin-top: 4px }
+.v .wr { grid-column: 2 / 4; display: flex; gap: 6px; align-items: center; margin-top: 4px }
+.v .ev { justify-self: end; text-align: right }
 .mk { font-weight: 600; padding: 1px 6px; border-radius: 4px } .mk-right { color: var(--green) } .mk-wrong { color: var(--red) }
 /* check mode: an unmarked drawn value stands out (an amber bar and tint), a marked one fades; the banner's bar stays on screen */
 .v.unmk, .card.unmk { box-shadow: inset 4px 0 0 var(--amber); background: var(--amber-soft) }
@@ -94,10 +95,31 @@ td.c.mark::after { content: ""; position: absolute; right: 0; top: 0; border: 4p
 td.c.on { outline: 2px solid var(--blue); outline-offset: -2px }
 .gwrap { overflow: auto; max-width: 100% }
 canvas.crop { display: block; max-width: 100%; border: 1px solid var(--rule); border-radius: 3px; background: #fff }
-.tight { font: 600 .8rem var(--f-body); cursor: help }
-.tight.t-tight { color: var(--green) } .tight.t-loose { color: var(--amber) } .tight.t-page, .tight.t-none { color: var(--red) }
+/* what the trace recorded about a value's place: one fixed-width tag, the same everywhere, explained in the legend */
+.tight { display: inline-block; min-width: 6.2em; text-align: center; font: 600 .72rem/1 var(--f-body); padding: 3px 6px; border-radius: 3px;
+  cursor: help; border: 1px solid currentColor; white-space: nowrap; vertical-align: 1px }
+.tight.t-tight { color: var(--green); background: var(--green-soft) } .tight.t-loose { color: var(--amber); background: var(--amber-soft) }
+.tight.t-page, .tight.t-none { color: var(--red); background: var(--red-soft) }
+.fitwarn { margin: 6px 0; padding: 6px 8px; border-left: 3px solid #c77700; background: #fff4e0; color: #5a3800; font-size: 13px; font-weight: 600 }
+.tight.t-fit { background: #fff4e0; border-color: #c77700; color: #7a4800 }
+.evline { display: grid; grid-template-columns: 7em 1fr; gap: 8px; align-items: baseline; margin: 4px 0 }
+.tagkey { display: grid; grid-template-columns: 7em 1fr; gap: 4px 8px; align-items: baseline; margin: 0 }
+/* the grid and its key, first on the page */
+.keyband { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 22px; align-items: start }
+@media (max-width: 900px) { .keyband { grid-template-columns: 1fr } }
+.keyfig { position: relative; display: inline-block; max-width: 100%; cursor: zoom-in }
+.keyfig canvas { display: block; max-width: 100%; height: auto; border: 1px solid var(--rule); background: #fff }
+.keyfig .hit { position: absolute; border: 2px solid #dc2828; pointer-events: none; display: none }
+/* what the puzzle waits on, grouped by kind */
+.wg { display: grid; grid-template-columns: 3.2em 1fr auto; gap: 4px 10px; align-items: baseline; padding: 6px 0; border-top: 1px solid var(--rule) }
+.wg:first-of-type { border-top: 0 }
+.wg .n { font: 700 1.15rem/1 var(--f-display); text-align: right }
+.wg .chips { grid-column: 2 / 4; display: flex; flex-wrap: wrap; gap: 4px; margin-top: 2px }
+.wg .chips a { font: 500 .78rem var(--f-mono); text-decoration: none; padding: 1px 5px; border: 1px solid var(--rule); border-radius: 3px; color: var(--ink) }
+.wg .chips a:hover { border-color: var(--blue); color: var(--blue) }
+.wg .chips a.cur { background: var(--blue-soft); border-color: var(--blue) }
 /* the call */
-#call { position: fixed; top: 0; right: 0; bottom: 0; width: min(720px, 100vw); background: var(--sheet); border-left: 1px solid var(--rule);
+#call { position: fixed; top: 0; right: 0; bottom: 0; width: min(1500px, 97vw); background: var(--sheet); border-left: 1px solid var(--rule);
   box-shadow: -8px 0 28px rgba(0,0,0,.14); overflow-y: auto; padding: 16px 18px 40px; z-index: 5; display: none }
 #call.open { display: block }
 #call h2 { margin: 0 }
@@ -107,10 +129,24 @@ table.rd { border-collapse: collapse; width: 100%; margin: .3rem 0 }
 table.rd td, table.rd th { border-top: 1px solid var(--rule); padding: 5px 6px; text-align: left; vertical-align: top; font-size: .93rem }
 table.rd th { font-weight: 600; color: var(--muted); width: 9.5em }
 .diffch { background: var(--red-soft); border-radius: 2px }
-.pv { position: relative; overflow: auto; height: 380px; border: 1px solid var(--rule); border-radius: 4px; background: #777 }
-.pv img { display: block; transform-origin: 0 0 }
-.pv .bx { position: absolute; border: 3px solid #dc2828; box-shadow: 0 0 0 9999px rgba(0,0,0,.12); pointer-events: none }
+/* the call: what the readings say and the buttons on the left; the page, big, on the right */
+.callgrid { display: grid; grid-template-columns: minmax(340px, 440px) minmax(0, 1fr); gap: 18px; align-items: start; margin-top: 8px }
+@media (max-width: 980px) { .callgrid { grid-template-columns: 1fr } }
+.callside { position: sticky; top: 64px }
+.pvbar { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 0 0 6px }
+.pvbar .pick button { font-weight: 500 }
+.pvbar .zl { font: 600 .85rem var(--f-mono); min-width: 3.6em; text-align: center; color: var(--muted) }
+.pv { position: relative; overflow: auto; height: calc(100vh - 150px); min-height: 420px; border: 1px solid var(--rule); border-radius: 4px; background: #6d6d6d; cursor: grab; touch-action: none }
+.pv.drag { cursor: grabbing }
+.pv img { display: block; transform-origin: 0 0; user-select: none; -webkit-user-drag: none }
+.pv .bx { position: absolute; border: 3px solid #dc2828; box-shadow: 0 0 0 9999px rgba(0,0,0,.14); pointer-events: none }
 .pv .bx.area { border: 2px dashed #2f5aa8; box-shadow: none }
+.pv .bx.near { border: 2px dashed #2f5aa8; box-shadow: none }
+.pv .bx span { position: absolute; left: -3px; top: -1.5em; font: 600 11px/1.3 var(--f-body); background: #2f5aa8; color: #fff; padding: 0 4px; border-radius: 2px; white-space: nowrap }
+.pv .bx:not(.near):not(.area) span { background: #dc2828 }
+.pvwrap.full { position: fixed; inset: 0; z-index: 20; background: var(--sheet); padding: 10px 12px }
+.pvwrap.full .pv { height: calc(100vh - 64px) }
+.pvnote { font-size: .88rem; margin: 6px 0 0 }
 .acts { display: grid; gap: 8px; margin-top: .6rem }
 .acts .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center }
 .acts .row[hidden] { display: none }
@@ -246,7 +282,7 @@ function siteRows() {
   for (const r of P.site) if (r.via === 'attribute' && (r.who || '').trim()) for (const i of r.ids || []) names[i] = r;
   return P.site.filter(r => r.via !== 'attribute').map(r => names[r.id] && !(r.who || '').trim() ? {...r, who: names[r.id].who.trim(), attributedBy: names[r.id].id} : r);
 }
-const badges = id => facts(id).map(([k, t]) => `<span class="b b-${k}">${esc(t)}</span>`).join('');
+const badges = id => facts(id).filter(x => x[0] !== 'nobox').map(([k, t]) => `<span class="b b-${k}">${esc(t)}</span>`).join('');
 
 // ---- page images and crops: cut by the view from the page and a recorded box (rethink.md section 3) ----------
 const IMG = {};
@@ -288,12 +324,14 @@ async function crop(scan, leaf, boxes, {line = true, width = 560, pad = 1.2, vpa
 function where(id) {
   const tr = P.trace || {};
   if (id.startsWith('cell:')) {
-    const rc = id.slice(5), out = [];
-    for (const g of ['grid', 'solution']) {
+    // the square's box on each page trace recorded one for; else the page it recorded, with why there is no box
+    const rc = id.slice(5), out = [], pages = [];
+    for (const g of ['solution', 'grid']) {
       const sq = (tr.squares || {})[g];
-      if (sq && sq.cells && sq.cells[rc]) out.push({g, tightness: sq.tightness, box: sq.cells[rc], scan: sq.page.scan, leaf: sq.page.leaf, from: sq.from});
+      if (sq && sq.cells && sq.cells[rc]) out.push({g, tightness: sqTight(sq), fit: !!sq.fit?.used, box: sq.cells[rc], scan: sq.page.scan, leaf: sq.page.leaf, from: sq.from, area: sq.area});
+      else if (sq && sq.page) pages.push({g, tightness: 'page', scan: sq.page.scan, leaf: sq.page.leaf, why: sq.why || ''});
     }
-    return {cells: out};
+    return {cells: out, pages};
   }
   const v = (tr.values || {})[id];
   if (!v) return null;
@@ -427,27 +465,32 @@ function valueIds() {   // the transcription's values, then any value only a rea
 // what the trace recorded about a crop, in plain words (trace.json's tightness: tight, loose, page; none when not traced),
 // each with a tooltip; the colour stays the tightness's
 const TIGHT = {
-  tight: ['crop fits', 'the box the trace recorded fits this text'],
-  loose: ['loose crop', 'the box the trace recorded holds this text with more of the page around it'],
-  page: ['page only', 'the trace found the page but recorded no box for this text: look for it on the page'],
-  none: ['not traced', 'the trace recorded nothing for this value'],
+  tight: ['crop fits', 'the box recorded for this fits it closely: the crop shows just this text (or square)'],
+  loose: ['loose crop', 'the box recorded holds this with more of the page around it: look for it inside the box'],
+  fit: ['fit, unchecked', 'the key finder placed the key by matching its black squares alone; its letters were not checked, and in the World 1915-17 about 1 in 5 such fits sat on the wrong figure: check the outline is on the key'],
+  page: ['page only', 'the page is known, but no box was recorded for this: look for it on the page'],
+  none: ['not traced', 'nothing was recorded about where on the page this is'],
 };
-function tightTag(t, extra = '', short = false) {
+// a squares entry's tightness as the page tags it: a box the key finder's pattern fit placed is "fit, unchecked"
+const sqTight = s => s?.fit?.used ? 'fit' : s?.tightness;
+const FITWARN = 'The key finder placed this box by matching the black squares alone; the letters were not checked, and in the World 1915-17 about 1 in 5 such boxes sat on the wrong figure. If the red box is not on a square of the printed key, the box is wrong: find the key yourself on the whole solution page.';
+function tightTag(t, extra = '', _short = true, more = '') {
   const k = TIGHT[t] ? t : 'none', [w, says] = TIGHT[k];
-  return `<span class="tight t-${k}${extra}" title="${esc(w + ': ' + says)}">${esc(short ? w : `${w}: ${says}`)}</span>`;
+  return `<span class="tight t-${k}${extra}" title="${esc(w + ': ' + says + (more ? ` (${more})` : ''))}">${esc(w)}</span>`;
 }
 // where the trace put a value, for the rows of a pair: its leaf and tightness, or "not traced" (trace.json only)
 function traceTag(id) {
   const w = where(id);
   if (!w) return tightTag('none', ' tr', true);
   const leaves = [...new Set((w.boxes.length ? w.boxes : w.pages || []).map(b => b.leaf))];
-  return `${leaves.length ? `<span class="small muted tr">leaf ${leaves.join(', ')}</span> ` : ''}${tightTag(w.boxes.length ? w.tightness : 'page', leaves.length ? '' : ' tr', true)}`;
+  return tightTag(w.boxes.length ? w.tightness : 'page', '', true, leaves.length ? `leaf ${leaves.join(', ')}` : '');
 }
 function row(id, pair) {
   const v = valueIn(P.tx, id), c = id.startsWith('clue:') ? P.tx.clues[id.slice(5)] : null, alt = c && c.set;
   const k = alt && pair ? '↳ ' + c.set : label(id).replace(/^.*\^/, '^');
   return `<div class="v${alt && pair ? ' alt' : ''}${OPEN === id ? ' on' : ''}" tabindex="0" data-v="${esc(id)}" id="v-${esc(id)}"><span class="k">${esc(k)}</span>
-    <span class="t">${v === null ? '<span class="muted">(not in the transcription)</span>' : esc(v)}${c?.answer ? `<span class="ans">${esc(c.answer)}</span>` : ''}${badges(id)}${pair ? traceTag(id) : ''}</span>
+    <span class="t">${v === null ? '<span class="muted">(not in the transcription)</span>' : esc(v)}${c?.answer ? `<span class="ans">${esc(c.answer)}</span>` : ''}${badges(id)}</span>
+    <span class="ev">${id.startsWith('clue:') || (id.startsWith('header:') && id !== 'header:Special') ? traceTag(id) : ''}</span>
     ${CHECK && inAudit(id) ? `<div class="crop" data-crop="${esc(id)}"><span class="small muted">…</span></div>
       <div class="wr">${markButtons(id)}</div>` : ''}</div>`;
 }
@@ -483,6 +526,94 @@ function refreshMarks() {
   bindMarks();
   markRows();
 }
+// ---- what the puzzle waits on, grouped: by the kind decide recorded (decision.waits_on[].kind) and the kind of value
+// (a key square, a printed label, a clue, a header, the grid). Each group lists its values once, in decide's order.
+const WHAT = {cell: ['key square', 'key squares'], label: ['printed label', 'printed labels'], clue: ['clue', 'clues'],
+  header: ['header', 'headers'], grid: ['the grid:', 'the grid:']};
+const KIND = {   // [the group's words after "N <values>", its order on the page]
+  differ: ['the readings differ on', 1], correction: ['a reader proposes correcting (a misprint?)', 2], guess: ['a reader guessed', 3],
+  wrong: ['marked wrong', 0], nobox: ['with no box on the page', 4], other: ['waiting for another reason', 5]};
+const ORDER = ['cell', 'grid', 'label', 'clue', 'header'];
+function whatOf(id) { return id === 'grid' ? 'grid' : id.startsWith('cell:') ? 'cell' : id.startsWith('header:') ? 'header' : id.includes('^Printed') ? 'label' : 'clue'; }
+// a puzzle decided before decide/7 has no kind on its waits: its reason's own first words say which (the same words decide writes)
+function kindOf(x) {
+  if (x.kind) return x.kind;
+  const w = x.why || '';
+  return w.startsWith('no box') ? 'nobox' : w.startsWith('the readings differ') ? 'differ' : / guessed /.test(w) ? 'guess' : / proposes /.test(w) ? 'correction' : 'other';
+}
+function waitGroups() {
+  const gs = {};
+  for (const x of P.dec.waits_on || []) {
+    const k = kindOf(x), w = whatOf(x.value), key = `${w}:${k}`;
+    const g = gs[key] ||= {key, what: w, kind: k, values: [], why: {}};
+    if (!g.values.includes(x.value)) g.values.push(x.value);
+    (g.why[x.value] ||= []).push(x.why);
+  }
+  return Object.values(gs).sort((a, b) => ORDER.indexOf(a.what) - ORDER.indexOf(b.what) || KIND[a.kind][1] - KIND[b.kind][1]);
+}
+const groupTitle = g => `${WHAT[g.what][g.values.length === 1 ? 0 : 1]} ${KIND[g.kind] ? KIND[g.kind][0] : g.kind}`;
+const short = id => id === 'grid' ? 'grid' : id.startsWith('cell:') ? id.slice(5) : id.startsWith('header:') ? id.slice(7) : id.slice(5).replace('^Printed', ' label').replace('^', ' ^');
+function waitsCard() {
+  const d = P.dec, gs = waitGroups();
+  const named = new Set((d.waits_on || []).map(x => x.value));
+  // the reasons that name no one value (a failed check, a reading's doubts file): listed as decide wrote them
+  const loose = (d.waits || []).filter(w => !(d.waits_on || []).some(x => w === `${x.value}: ${x.why}`) && !w.startsWith('no box on the page for '));
+  if (!gs.length && !loose.length && !(d.held || []).length) return '';
+  return `<div class="card" id="waits"><h2 style="margin-top:0">What it waits on <span class="small muted">${named.size} value${named.size === 1 ? '' : 's'}, in ${gs.length} group${gs.length === 1 ? '' : 's'}</span></h2>
+    ${(d.held || []).length ? `<ul class="why">${d.held.map(x => `<li><span class="b b-wrong">held</span> ${esc(x)}</li>`).join('')}</ul>` : ''}
+    ${gs.map(g => `<div class="wg"><span class="n">${g.values.length}</span><b>${esc(groupTitle(g))}</b>
+      <button data-group="${esc(g.key)}" title="Open the first call of this group; Next in the call goes on through it">Open the first →</button>
+      <div class="chips">${g.values.map(v => `<a href="#" data-open="${esc(v)}" data-g="${esc(g.key)}" title="${esc(g.why[v].join('\n'))}">${esc(short(v))}</a>`).join('')}</div></div>`).join('')}
+    ${loose.length ? `<div class="wg"><span class="n">${loose.length}</span><b>other reasons</b><span></span><ul class="why small chips" style="display:block">${loose.map(w => `<li>${esc(w)}</li>`).join('')}</ul></div>` : ''}
+  </div>`;
+}
+// ---- the grid and its key: our grid beside the printed key as trace recorded it (squares.solution): the key's box
+// cut from its page when a box is recorded, else the whole solution page, with why there is no box. Nothing is located here.
+function keyBand() {
+  const t = P.tx, sq = (P.trace?.squares || {}).solution, sol = puzzleBox('solution');
+  const has = sq && sq.area && sq.cells;
+  const say = !sol ? '<p class="small">No solution page was located for this puzzle: there is no printed key to compare.</p>'
+    : has ? `<div class="evline small">${tightTag(sqTight(sq), '', true)}<span>The key on ${esc(sol.scan)}, leaf ${sol.leaf}: ${esc(sq.from || '')}.${sq.fit?.used ? ' <b>The fit was placed by the black squares alone, not checked against the letters: if the dashed outline is not on the key, its boxes are wrong.</b>' : ''} Hover a square of the grid to see its place in the key; click the key to open its page full screen.</span></div>`
+    : `<div class="evline small">${tightTag(sq ? 'page' : 'none', '', true)}<span><b>No box recorded for the key</b> on ${esc(sol.scan)}, leaf ${sol.leaf}${sq?.fit?.why || sq?.why ? `: <span title="${esc(sq.why || '')}">${esc(sq.fit?.why || sq.why)}</span>` : ''}. The whole solution page is shown: click it to open it full screen and zoom in.</span></div>`;
+  return `<div class="card" id="keyband"><div class="keyband">
+    <div><h2 style="margin-top:0">Grid <span class="small muted">${esc(t.grid.length ? t.grid[0].length + 'x' + t.grid.length : '')}</span>${badges('grid')}</h2>${gridHtml(t.grid)}
+      <p class="small muted">Click a square to open its call. A corner mark is something recorded about the square (the legend below).</p></div>
+    <div><h2 style="margin-top:0">The printed key</h2>${say}
+      ${sol ? `<div class="keyfig" id="keyfig" title="Open the solution page full screen"><span class="small muted">loading the key…</span></div>` : ''}
+      ${puzzleBox('grid') ? `<p class="small"><a href="#" id="gridpage">Open the puzzle as printed (the grid page) full screen</a></p>` : ''}</div>
+  </div></div>`;
+}
+let KEYMAP = null;   // where the key's drawing sits: {s, x0, y0, cells} to place a square's recorded box on it
+function drawKey() {
+  const fig = $('#keyfig'), sol = puzzleBox('solution');
+  if (!fig || !sol) return;
+  const sq = (P.trace?.squares || {}).solution, has = sq && sq.area && sq.cells;
+  pageImage(sol.scan, sol.leaf).then(pg => {
+    const W = pg.info?.width || pg.im.naturalWidth / pg.k, H = pg.info?.height || pg.im.naturalHeight / pg.k;
+    // the recorded area, with a margin of two squares, or the whole page
+    const pad = has ? 2 * (sq.area[2] - sq.area[0]) / ((P.tx.grid[0] || '').length || 15) : 0;
+    const r = has ? [Math.max(0, sq.area[0] - pad), Math.max(0, sq.area[1] - pad), Math.min(W, sq.area[2] + pad), Math.min(H, sq.area[3] + pad)] : [0, 0, W, H];
+    const want = has ? 560 : 520, s = want / (r[2] - r[0]);
+    const c = document.createElement('canvas');
+    c.width = Math.round((r[2] - r[0]) * s); c.height = Math.round((r[3] - r[1]) * s);
+    const g = c.getContext('2d');
+    g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height);
+    g.drawImage(pg.im, r[0] * pg.k, r[1] * pg.k, (r[2] - r[0]) * pg.k, (r[3] - r[1]) * pg.k, 0, 0, c.width, c.height);
+    if (has) { g.strokeStyle = '#2f5aa8'; g.setLineDash([6, 4]); g.lineWidth = 1.5; g.strokeRect((sq.area[0] - r[0]) * s, (sq.area[1] - r[1]) * s, (sq.area[2] - sq.area[0]) * s, (sq.area[3] - sq.area[1]) * s); }
+    fig.innerHTML = '';
+    fig.appendChild(c);
+    const hit = document.createElement('div'); hit.className = 'hit'; fig.appendChild(hit);
+    KEYMAP = has ? {s, x0: r[0], y0: r[1], cells: sq.cells, c, hit} : null;
+  }).catch(() => { fig.textContent = 'the solution page image is not here'; });
+  fig.addEventListener('click', () => fullPage({scan: sol.scan, leaf: sol.leaf, boxes: [], area: sq?.area || null, label: 'the solution page'}));
+}
+function keyHit(rc) {   // a square's recorded box on the key's drawing (trace.json squares.solution.cells), or none
+  if (!KEYMAP) return;
+  const b = rc && KEYMAP.cells[rc], h = KEYMAP.hit;
+  if (!b) { h.style.display = 'none'; return; }
+  const k = KEYMAP.c.clientWidth / KEYMAP.c.width * KEYMAP.s;
+  h.style.cssText = `display:block;left:${(b[0] - KEYMAP.x0) * k - 2}px;top:${(b[1] - KEYMAP.y0) * k - 2}px;width:${(b[2] - b[0]) * k + 4}px;height:${(b[3] - b[1]) * k + 4}px`;
+}
 function draw() {
   const p = P.puzzle, d = P.dec, t = P.tx;
   document.title = `${t.headers.Title || P.pid}: the puzzle`;
@@ -515,16 +646,18 @@ function draw() {
       <span>${(p.pages || []).map(g => `${esc(g.role)}: leaf ${g.leaf}`).join(' · ')}</span></div>
     <h1>${esc(t.headers.Title || P.pid)}</h1>
     <div class="bar"><span class="pill st-${esc(p.state)}">${esc(p.state)}</span>
-      <span>${d.decision === 'ship' ? `passes every rule: ships as <b>${esc(d.grade)}</b>` : d.decision === 'wait' ? `waits for a person on ${why.length} thing${why.length === 1 ? '' : 's'}` : d.decision === 'hold' ? 'held' : 'not decided yet'}</span>
+      <span>${d.decision === 'ship' ? `passes every rule: ships as <b>${esc(d.grade)}</b>` : d.decision === 'wait' ? `waits for a person on ${waitingIds().length} value${waitingIds().length === 1 ? '' : 's'}${why.length > (d.waits_on || []).length ? ' and more' : ''}${CHECK ? '' : ': what it waits on is below the grid'}` : d.decision === 'hold' ? 'held' : 'not decided yet'}</span>
       <span class="muted small">decide ${esc(d.version || '')} · checks ${ch.passed ?? '?'} passed, ${ch.failed ?? '?'} failed${ch.skipped ? `, ${ch.skipped} skipped` : ''} · ${(P.cmp?.counts?.agreed ?? '?')} of ${(P.cmp?.counts?.values ?? '?')} values agreed</span>
       <span style="flex:1"></span>
       <button id="mode" aria-pressed="${CHECK}">Check mode</button></div>
     ${shippedLine(p)}
-    ${why.length ? `<ul class="why">${why.map(w => `<li>${esc(w)}</li>`).join('')}</ul>` : ''}
-    ${(d.waits_on || []).length ? `<p class="small">Open the call on: ${d.waits_on.slice(0, 24).map(x => `<a href="#" data-open="${esc(x.value)}">${esc(label(x.value))}</a> <span class="muted">(${esc(x.why)})</span>`).join(', ')}</p>` : ''}
+    ${CHECK || !P.txText ? '' : keyBand()}
+    ${CHECK ? (why.length ? `<details class="small"><summary>Why it waits (${why.length})</summary><ul class="why">${why.map(w => `<li>${esc(w)}</li>`).join('')}</ul></details>` : '') : waitsCard()}
     ${pending.length ? `<p class="note">${pending.length} call${pending.length === 1 ? '' : 's'} recorded on ${esc(DB.where)} and not yet taken into calls.jsonl: ${pending.map(r => `<a href="#" data-open="${esc(r.value)}">${esc(label(r.value))}</a> (${esc(r.choice)}, ${esc(r.who || 'a helper')})`).join(', ')}. The puzzle is remade when they are taken in.</p>` : ''}
     <p class="legend small muted">${['differ readings differ', 'guess a reader guessed', 'doubt a reader doubted', 'solved solved, not read', 'typed typed by hand', 'call a call', 'site on the site, not taken in', 'nobox no tight box']
-      .map(x => { const [k, ...r] = x.split(' '); return `<span class="b b-${k}">${r.join(' ')}</span>`; }).join(' ')} · click any value to open its call</p>
+      .filter(x => !x.startsWith('nobox')).map(x => { const [k, ...r] = x.split(' '); return `<span class="b b-${k}">${r.join(' ')}</span>`; }).join(' ')} · click any value to open its call</p>
+    <details class="small legend"><summary>What the tags beside each clue say (where its text is on the page)</summary>
+      <div class="tagkey">${Object.keys(TIGHT).map(k => `${tightTag(k, '', true)}<span>${esc(TIGHT[k][1])}</span>`).join('')}</div></details>
     ${auditCard()}
     ${CHECK && inAudit('grid') ? `<div class="card"><h2 style="margin-top:0">The grid against the printed solution</h2>
       <p class="small muted">Look for any square that differs. Mark the whole grid Right or Wrong here (on Wrong, name the squares in the note); click a square to open its call.</p>
@@ -533,8 +666,7 @@ function draw() {
     ${P.txText ? '' : pagesCard(p)}
     <div class="cols">
       <div class="card"><h2 style="margin-top:0">Headers</h2><div class="vals">${heads.map(row).join('')}</div>
-        ${(p.shipped?.headers || []).length ? `<h2>Headers the ship added</h2><p class="small muted">In the shipped xd, not in the transcription: each with where it came from.</p><ul class="small calls">${p.shipped.headers.map(h => `<li><b>${esc(h.header)}</b>: ${/^https?:/.test(h.value) ? `<a href="${esc(h.value)}" target="_blank" rel="noopener">${esc(h.value)}</a>` : esc(h.value)} <span class="muted">(${esc(h.from)})</span></li>`).join('')}</ul>` : ''}
-        ${CHECK ? '' : `<h2>Grid <span class="small muted">${esc(t.grid.length ? t.grid[0].length + 'x' + t.grid.length : '')}</span>${badges('grid')}</h2>${gridHtml(t.grid)}`}
+        ${(!p.withdrawn && p.shipped?.headers || []).length ? `<h2>Headers the ship added</h2><p class="small muted">In the shipped xd, not in the transcription: each with where it came from.</p><ul class="small calls">${p.shipped.headers.map(h => `<li><b>${esc(h.header)}</b>: ${/^https?:/.test(h.value) ? `<a href="${esc(h.value)}" target="_blank" rel="noopener">${esc(h.value)}</a>` : esc(h.value)} <span class="muted">(${esc(h.from)})</span></li>`).join('')}</ul>` : ''}
         ${t.notes.length ? `<h2>Notes in the transcription</h2><ul class="small">${t.notes.map(n => `<li>${esc(n)}</li>`).join('')}</ul>` : ''}
         <h2>How it got here</h2><ul class="small calls">${(p.log || []).slice(-10).map(logLine).join('')}</ul>
         ${(p.log || []).length > 10 ? `<details class="small"><summary>The whole log (${p.log.length} lines)</summary><ul class="calls">${p.log.slice(0, -10).map(logLine).join('')}</ul></details>` : ''}</div>
@@ -545,6 +677,7 @@ function draw() {
         ${groups.map(([g, ids]) => `<div class="set">${esc(g)}</div><div class="vals">${ids.map(id => alts[id] ? `<div class="pair">${row(id, true)}${alts[id].map(a => row(a, true)).join('')}</div>` : row(id)).join('')}</div>`).join('')}</div>
     </div>`;
   bind();
+  drawKey();
   if (!P.txText) drawPages(p);
   if (CHECK) { lazyCrops(); markRows(); }
 }
@@ -578,6 +711,9 @@ function drawPages(p) {
 function shippedLine(p) {
   const s = p.shipped;
   if (!s) return '';
+  const w = p.withdrawn;   // blitz puzzle withdraw: its xd/ file and edition are gone; the xdid is kept for its next ship
+  if (w) return `<p class="small"><b>Withdrawn</b> on ${esc(w.at || '')}: the xd it shipped as <span class="mono">${esc(s.xdid)}</span> (${esc((s.at || '').slice(0, 10))}, batch ${esc(s.batch)}) and its edition were taken out.
+    <span class="muted">Why: ${esc(w.why || '')} (${esc(w.by || '')})</span>. It ships again under the same id once it passes.</p>`;
   const e = s.edition || {}, m = s.manifest || {};
   const now = p.state === 'shipped' ? 'Shipped' : 'Shipped before; a call since has it waiting, and the shipped xd and edition stand until it ships again';
   return `<p class="small"><b>${now}</b> as <span class="mono">${esc(s.xdid)}</span> (${esc(s.xdid_from || '')}) on ${esc((s.at || '').slice(0, 10))}, batch ${esc(s.batch)}, grade ${esc(s.grade || '')} ·
@@ -590,7 +726,17 @@ function bind() {
     e.addEventListener('click', ev => { if (ev.target.closest('button, input')) return; openCall(e.dataset.v); });
     e.addEventListener('keydown', ev => { if (ev.key === 'Enter' && !ev.target.closest('button, input')) openCall(e.dataset.v); });
   });
-  document.querySelectorAll('[data-open]').forEach(e => e.addEventListener('click', ev => { ev.preventDefault(); openCall(e.dataset.open); }));
+  document.querySelectorAll('[data-open]').forEach(e => e.addEventListener('click', ev => { ev.preventDefault(); openCall(e.dataset.open, e.dataset.g || null); }));
+  document.querySelectorAll('[data-group]').forEach(e => e.addEventListener('click', () => {
+    const g = waitGroups().find(x => x.key === e.dataset.group); if (g) openCall(g.values[0], g.key); }));
+  // a square of the grid shows its recorded box on the key (trace.json squares.solution.cells)
+  document.querySelectorAll('td.c[data-v]').forEach(e => {
+    e.addEventListener('mouseenter', () => keyHit(e.dataset.v.slice(5)));
+    e.addEventListener('focus', () => keyHit(e.dataset.v.slice(5)));
+  });
+  $('table.g')?.addEventListener('mouseleave', () => keyHit(null));
+  $('#gridpage')?.addEventListener('click', ev => { ev.preventDefault(); const b = puzzleBox('grid'), s = (P.trace?.squares || {}).grid;
+    fullPage({scan: b.scan, leaf: b.leaf, area: s?.area || b.box || null, label: 'the puzzle grid page'}); });
   $('#mode').addEventListener('click', () => { CHECK = !CHECK; setUrl(); draw(); });
   bindMarks();
 }
@@ -663,9 +809,80 @@ async function record(id, call) {
   if (call.via === 'check') refreshMarks(); else draw();
   return r;
 }
-async function openCall(id) {
+// the group a call was opened from (a chip or "Open the first" in What it waits on), else the first that holds it
+let GROUP = null;
+function groupOf(id) {
+  const gs = waitGroups();
+  return gs.find(g => g.key === GROUP && g.values.includes(id)) || gs.find(g => g.values.includes(id)) || null;
+}
+function waitingIds() {   // the values decide recorded the puzzle waits on (decision.waits_on), group by group
+  return [...new Set(waitGroups().flatMap(g => g.values))];
+}
+const union = bs => [Math.min(...bs.map(b => b[0])), Math.min(...bs.map(b => b[1])), Math.max(...bs.map(b => b[2])), Math.max(...bs.map(b => b[3]))];
+// the pages a call can show, each with the boxes trace.json recorded on it (red: this value's; blue dashed: an area,
+// or the recorded boxes of the clues printed before and after one with no box of its own). Nothing is located here.
+function views(id) {
+  const w = where(id), out = [], isCell = id.startsWith('cell:');
+  const pg = role => puzzleBox(role);
+  const sqs = P.trace?.squares || {};
+  if (isCell) {
+    const rc = id.slice(5);
+    for (const c of w.cells) out.push({name: c.g === 'solution' ? 'the key' : 'the puzzle grid', scan: c.scan, leaf: c.leaf, tightness: c.tightness,
+      boxes: [{box: c.box, label: rc}], area: c.area || null, focus: c.box, context: 'cell',
+      warn: c.fit ? FITWARN : '', note: `The square’s box in ${c.g === 'solution' ? 'the key' : 'the puzzle grid'}: ${c.from || ''}`});
+    for (const c of w.cells.filter(c => c.fit)) out.push({name: 'the whole solution page', scan: c.scan, leaf: c.leaf, tightness: 'fit', boxes: [{box: c.box, label: rc}],
+      area: c.area || null, focus: null, context: null, warn: FITWARN,
+      note: 'The whole solution page, with the fit’s outline dashed and this square’s box in red: find the printed key here and zoom in to read the square yourself.'});
+    for (const c of w.pages) out.push({name: c.g === 'solution' ? 'the solution page' : 'the grid page', scan: c.scan, leaf: c.leaf, tightness: 'page', boxes: [],
+      note: `No box recorded for this square on ${c.g === 'solution' ? 'the solution page' : 'the grid page'}${c.why ? ': ' + c.why : ''}. The whole page is shown: zoom in to find the ${c.g === 'solution' ? 'key' : 'grid'}.`});
+  } else if (id === 'grid') {
+    for (const r of ['solution', 'grid']) {
+      const b = pg(r), s = sqs[r];
+      if (b) out.push({name: r === 'solution' ? 'the key' : 'the puzzle grid', scan: b.scan, leaf: b.leaf, tightness: sqTight(s) || 'none', boxes: [],
+        area: s?.area || b.box, focus: s?.area || b.box, context: 'figure', warn: s?.fit?.used ? FITWARN : '', note: s?.from || s?.why || ''});
+    }
+  } else if (w && w.boxes.length) {
+    const leaves = [...new Set(w.boxes.map(b => `${b.scan}/${b.leaf}`))];
+    for (const k of leaves) {
+      const bs = w.boxes.filter(b => `${b.scan}/${b.leaf}` === k);
+      out.push({name: leaves.length > 1 ? `leaf ${bs[0].leaf}` : 'its page', scan: bs[0].scan, leaf: bs[0].leaf, tightness: w.tightness,
+        boxes: bs.map(b => ({box: b.box, label: short(id)})), focus: union(bs.map(b => b.box)), context: 'line', note: w.from ? `The box: ${w.from}` : ''});
+    }
+  } else {
+    const p0 = (w?.pages || [])[0] || pg(id.startsWith('header:') ? 'grid' : 'clues') || pg('grid');
+    if (p0) {
+      // the clues printed just before and after it, in the transcription's order, where trace recorded a tight box on this page
+      const base = id.startsWith('clue:') ? id.slice(5).replace(/\^.*$/, '') : null, order = P.tx.order || [];
+      const i = base ? order.indexOf(base) : -1, near = [];
+      if (i >= 0) for (const j of [i - 1, i + 1]) {
+        const k = order[j], v = k && (P.trace?.values || {})[`clue:${k}`];
+        const b = v && v.tightness === 'tight' && (v.boxes || []).find(b => b.box && b.scan === p0.scan && b.leaf === p0.leaf);
+        if (b) near.push({box: b.box, label: `${k} ${j < i ? '(printed before)' : '(printed after)'}`, near: true});
+      }
+      out.push({name: 'its page', scan: p0.scan, leaf: p0.leaf, tightness: w ? 'page' : 'none', boxes: near,
+        focus: near.length ? union(near.map(b => b.box)) : null, context: near.length ? 'near' : null,
+        note: `No box was recorded for this ${id.startsWith('header:') ? 'header' : 'clue'}${w?.ocr ? ` (the nearest OCR the trace weighed: “${w.ocr}”)` : ''}.`
+          + (near.length ? ` Outlined in blue: the recorded boxes of the clue${near.length > 1 ? 's' : ''} printed next to it (${near.map(b => b.label.split(' ')[0]).join(' and ')}). It is usually between them.`
+                         : ' The whole page is shown: zoom in to find it.')});
+    }
+  }
+  // the puzzle's other pages, to look across at the key or the grid from any call
+  for (const r of ['solution', 'grid']) {
+    const b = pg(r);
+    if (b && !out.some(v => v.scan === b.scan && v.leaf === b.leaf)) {
+      const s = sqs[r];
+      out.push({name: r === 'solution' ? 'the key' : 'the puzzle grid', scan: b.scan, leaf: b.leaf, tightness: sqTight(s) || 'page', boxes: [],
+        area: s?.area || b.box, focus: s?.area || b.box, context: 'figure', warn: s?.fit?.used ? FITWARN : '',
+        note: s?.from || (s?.why ? `No box recorded for the ${r === 'solution' ? 'key' : 'grid'}: ${s.why}` : '')});
+    }
+  }
+  return out;
+}
+async function openCall(id, group) {
+  if (group !== undefined) GROUP = group;
   OPEN = id; setUrl();
   document.querySelectorAll('.v.on, td.c.on').forEach(e => e.classList.remove('on'));
+  document.querySelectorAll('.chips a.cur').forEach(e => e.classList.remove('cur'));
   document.querySelectorAll(`[data-v="${CSS.escape(id)}"]`).forEach(e => e.classList.add('on'));
   const el = $('#call'), [a, b] = P.voting, d = (P.cmp?.differ || []).find(x => x.id === id);
   const va = valueIn(P.readings[a], id), vb = valueIn(P.readings[b], id), cur = valueIn(P.tx, id);
@@ -675,11 +892,18 @@ async function openCall(id) {
   const same = va === vb;
   const model = n => (P.meta[n] || {}).model || '';
   const isCell = id.startsWith('cell:'), isGrid = id === 'grid';
-  const tl = isCell ? ((w?.cells || []).find(c => c.g === 'solution') || {}).tightness : w?.tightness;
-  el.innerHTML = `<div class="callhead"><div><div class="small muted">the call on</div><h2>${esc(label(id))} <span class="small muted mono">${esc(id)}</span></h2></div>
-      <div class="bar"><button id="nextwait" title="the next value the puzzle waits on">Next waiting</button><button id="close" aria-label="Close">Close</button></div></div>
+  const g = groupOf(id), gi = g ? g.values.indexOf(id) : -1, all = waitingIds();
+  if (g) document.querySelectorAll(`.chips a[data-open="${CSS.escape(id)}"][data-g="${CSS.escape(g.key)}"]`).forEach(e => e.classList.add('cur'));
+  const why = (P.dec.waits_on || []).filter(x => x.value === id).map(x => x.why);
+  const VS = views(id);
+  el.innerHTML = `<div class="callhead"><div><div class="small muted">the call on</div><h2>${esc(label(id))} <span class="small muted mono">${esc(id)}</span></h2>
+      ${g ? `<div class="small"><b>${gi + 1} of ${g.values.length}</b> ${esc(groupTitle(g))}</div>` : why.length ? '' : '<div class="small muted">the puzzle does not wait on this value</div>'}</div>
+      <div class="bar">${g ? `<button id="prevgrp" title="the previous value of this group (key [)">← Previous</button><button id="nextgrp" title="the next value of this group (key ]); after its last, the next group">Next in group →</button>` : ''}
+        <button id="nextwait" title="the next value the puzzle waits on, of any group">Next waiting</button><button id="close" aria-label="Close" title="Close (Esc)">Close</button></div></div>
+    <div class="callgrid"><div class="callside">
     <div class="big">${cur === null ? '<span class="muted">(not in the transcription)</span>' : esc(cur)}</div>
     <div>${badges(id)}</div>
+    ${why.length ? `<ul class="why small">${why.map(x => `<li>waits: ${esc(x)}</li>`).join('')}</ul>` : ''}
     <table class="rd">
       <tr><th>Reading A <span class="muted small">(${a}${model(a) ? ', ' + esc(model(a)) : ''})</span></th><td>${va === null ? '<span class="muted">not written</span>' : esc(va)}</td></tr>
       <tr><th>Reading B <span class="muted small">(${b}${model(b) ? ', ' + esc(model(b)) : ''})</span></th><td>${vb === null ? '<span class="muted">not written</span>' : esc(vb)} ${same ? '<span class="small muted">(the same)</span>' : '<span class="b b-differ">differs</span>'}</td></tr>
@@ -687,11 +911,9 @@ async function openCall(id) {
       ${d?.settled ? `<tr><th>compare.json</th><td>${d.settled.value !== undefined ? `settled by the ${esc(d.settled.by)}: reading ${esc(d.settled.reading)}` : 'waits: ' + esc(d.settled.waits)}${d.route ? ` <span class="small muted">(${esc(d.route.why || '')})</span>` : ''}</td></tr>` : d?.route ? `<tr><th>compare.json</th><td>sent to ${esc(d.route.to)}: ${esc(d.route.why || '')}</td></tr>` : ''}
     </table>
     ${dbts.length ? `<h2>The readers’ doubts</h2><table class="rd">${dbts.map(x => `<tr><th>reading ${x.reading}: ${esc(x.confidence)}, by ${esc(x.how)}</th><td>wrote “${esc(x.wrote)}”${x.alternative ? `; or “${esc(x.alternative)}”` : ''}<br><span class="muted">${esc(x.why)}</span></td></tr>`).join('')}</table>` : ''}
-    <h2>On the page</h2>
+    <h2>The crop</h2>
     <div id="cropbox"></div>
-    ${!isCell && w ? `<p class="small"><b>The OCR there:</b> ${w.ocr ? `“${esc(w.ocr)}”` : '<span class="muted">nothing recorded</span>'} <span class="muted">(trace ${esc((P.trace?.version || '').split(' ')[0])}${w.score != null ? ', score ' + w.score : ''})</span>${w.from ? `<br><b>The box:</b> ${esc(w.from)}` : ''}</p>` : ''}
-    <div class="bar small" style="margin:.4rem 0"><span class="muted" id="pvwhere"></span><span style="flex:1"></span><button id="zout" aria-label="Zoom out">−</button><button id="zin" aria-label="Zoom in">+</button><button id="zfit">Fit</button></div>
-    <div class="pv" id="pv"><span class="small muted" style="padding:8px;display:block;color:#fff">loading the page…</span></div>
+    ${!isCell && !isGrid && w ? `<p class="small"><b>The OCR there:</b> ${w.ocr ? `“${esc(w.ocr)}”` : '<span class="muted">nothing recorded</span>'} <span class="muted">(trace ${esc((P.trace?.version || '').split(' ')[0])}${w.score != null ? ', score ' + w.score : ''})</span></p>` : ''}
     ${calls.length || pend.length ? `<h2>Calls on this value</h2><ul class="calls">${calls.map(c => `<li><b>${esc(c.choice)}</b>${c.picked_reading != null ? ' ' + c.picked_reading : ''}${c.chosen != null ? ` “${esc(c.chosen)}”` : ''}${c.correction ? `, correction “${esc(c.correction)}”` : ''}
         by ${esc(c.who?.kind === 'model' ? 'the model ' + (c.who.model || '') : (c.who?.name || 'a person') + (c.who?.kind && c.who.kind !== 'person' ? ` (${c.who.kind})` : ''))}, ${esc(c.at)}${c.settles ? '' : ` <span class="b b-wrong">${esc(c.waits || 'settles nothing')}</span>`}${c.why ? `<br><span class="muted">${esc(c.why)}</span>` : ''}</li>`).join('')}
       ${pend.map(r => `<li><span class="b b-site">on the site</span> <b>${esc(r.choice)}</b>${r.reading != null ? ' ' + r.reading : ''}${r.typed ? ` “${esc(r.typed)}”` : ''}${r.correction ? `, correction “${esc(r.correction)}”` : ''} by ${esc(r.who || 'a helper')}, ${esc(r.at)}: not yet taken into calls.jsonl${r.note ? `<br><span class="muted">${esc(r.note)}</span>` : ''}</li>`).join('')}</ul>` : ''}
@@ -707,33 +929,32 @@ async function openCall(id) {
       <div class="row"><label for="note">Note</label><input type="text" id="note" placeholder="why (optional)"></div>
       <div class="msg" id="msg"></div>
       <p class="small muted">A call is recorded on ${esc(DB.where)} with your name and the time. It reaches the puzzle’s calls.jsonl when it is taken in (blitz puzzle take-calls), and the puzzle is then remade from it. A later call on the same value takes its place.</p>
-    </div>`;
+    </div></div>
+    <div><h2 style="margin-top:0">On the page</h2><div id="viewer"></div></div></div>`;
   el.classList.add('open');
-  // the crop at the recorded box, with its tightness named
+  // the crop at the recorded box, with what the box is said in plain words
   const cb = $('#cropbox');
   if (isCell) {
-    for (const c of (w?.cells || [])) {
-      const div = document.createElement('div');
-      div.innerHTML = `${tightTag(c.tightness)} <span class="small muted">the ${c.g === 'grid' ? 'puzzle grid' : 'printed solution'}, leaf ${c.leaf}</span>`;
-      cb.appendChild(div);
-      crop(c.scan, c.leaf, [c.box], {line: false, width: 240}).then(x => div.appendChild(x)).catch(() => div.append(' (the page image is not here)'));
-    }
-    if (!(w?.cells || []).length) cb.innerHTML = tightTag('none') + ' <span class="small muted">the squares have no recorded boxes: see the page</span>';
+    const c = (w.cells || [])[0];
+    if (c) {
+      cb.innerHTML = `<div class="evline small">${tightTag(c.tightness)}<span>the square in ${c.g === 'solution' ? 'the printed key' : 'the puzzle grid'}, leaf ${c.leaf}, outlined in red, with the recorded squares around it${c.tightness === 'loose' || c.fit ? '. The key’s outline divided evenly, so the box can sit part of a square off; the letter is the one nearest it' : ''}</span></div>${c.fit ? `<div class="fitwarn">⚠ ${esc(FITWARN)}</div><div class="small muted">The whole solution page (click to open it full screen):</div><div id="solthumb"></div>` : ''}`;
+      const m = id.slice(5).match(/r(\d+)c(\d+)/), cells = (P.trace.squares[c.g] || {}).cells || {}, nb = [];
+      for (let dr = -2; dr <= 2; dr++) for (let dc = -2; dc <= 2; dc++) { const x = cells[`r${+m[1] + dr}c${+m[2] + dc}`]; if (x) nb.push(x); }
+      cropAround(c.scan, c.leaf, union(nb), c.box, 400).then(x => cb.insertBefore(x, c.fit ? cb.querySelector('.fitwarn') : null)).catch(() => cb.append(' (the page image is not here)'));
+      if (c.fit) pageThumb(c.scan, c.leaf, c.area, c.box, 400).then(x => { const t = $('#solthumb'); if (t) { t.appendChild(x); x.style.cursor = 'zoom-in';
+        x.addEventListener('click', () => fullPage({scan: c.scan, leaf: c.leaf, boxes: [{box: c.box, label: id.slice(5)}], area: c.area || null, label: 'the solution page'})); } }).catch(() => {});
+    } else cb.innerHTML = `<div class="evline small">${tightTag((w.pages || []).length ? 'page' : 'none')}<span>No box recorded for this square, so there is no crop${(w.pages || []).length ? ': the solution page is on the right, whole' : ''}${(w.pages || [])[0]?.why ? ` (${esc(w.pages[0].why)})` : ''}</span></div>`;
   } else if (isGrid) {
-    cb.innerHTML = '<span class="small muted">the grid’s shape: see the puzzle grid on the page below</span>';
+    cb.innerHTML = '<span class="small muted">the grid’s shape: the key and the puzzle grid are on the right</span>';
   } else if (w && w.boxes.length) {
-    cb.innerHTML = `${tightTag(w.tightness)} <span class="small muted">cut from leaf ${w.boxes[0].leaf} at the box trace.json recorded${w.from ? ': ' + esc(w.from) : ''}</span>`;
-    crop(w.boxes[0].scan, w.boxes[0].leaf, w.boxes.map(x => x.box)).then(x => cb.appendChild(x)).catch(() => cb.append(' (the page image is not here)'));
+    cb.innerHTML = `<div class="evline small">${tightTag(w.tightness)}<span>cut from leaf ${w.boxes[0].leaf} at the box trace.json recorded${w.from ? ': ' + esc(w.from) : ''}</span></div>`;
+    crop(w.boxes[0].scan, w.boxes[0].leaf, w.boxes.map(x => x.box), {width: 420, most: 4}).then(x => cb.appendChild(x)).catch(() => cb.append(' (the page image is not here)'));
   } else {
-    cb.innerHTML = `${tightTag(w ? 'page' : 'none')} <span class="small muted">${w ? 'the value is somewhere on the page below' : 'trace.json has no entry for this value'}</span>`;
+    cb.innerHTML = `<div class="evline small">${tightTag(w ? 'page' : 'none')}<span>${w ? 'No box was recorded for this, so there is no crop: look on the page at the right' : 'trace.json has no entry for this value'}</span></div>`;
   }
-  // the zoomable page
-  const target = isCell ? ((w?.cells || []).find(c => c.g === 'solution') || (w?.cells || [])[0]) && (() => { const c = (w.cells.find(c => c.g === 'solution') || w.cells[0]); return {scan: c.scan, leaf: c.leaf, boxes: [c.box]}; })()
-    : w && w.boxes.length ? {scan: w.boxes[0].scan, leaf: w.boxes[0].leaf, boxes: w.boxes.filter(x => x.leaf === w.boxes[0].leaf).map(x => x.box)}
-    : (() => { const pg = (w?.pages || [])[0] || puzzleBox(isGrid ? 'grid' : id.startsWith('header:') ? 'grid' : 'clues') || puzzleBox('grid'); return pg ? {scan: pg.scan, leaf: pg.leaf, boxes: [], area: (P.puzzle.pages || []).find(x => x.scan === pg.scan && x.leaf === pg.leaf)?.area} : null; })();
-  pageView(target);
+  viewer($('#viewer'), VS);
   // the buttons
-  const go = async (call, btn) => {
+  const go = async call => {
     localStorage.setItem('blitz-name', $('#who').value.trim());
     const m = $('#msg');
     m.className = 'msg'; m.textContent = 'Recording…';
@@ -759,51 +980,168 @@ async function openCall(id) {
   });
   $('#wrongrec').addEventListener('click', () => go({choice: 'wrong', note: [$('#wrongnote').value.trim(), $('#note').value.trim()].filter(Boolean).join('; ')}));
   $('#close').addEventListener('click', closeCall);
-  $('#nextwait').addEventListener('click', () => {
-    const ids = waitingIds(); const i = ids.indexOf(id);
-    if (ids.length) openCall(ids[(i + 1) % ids.length]);
-  });
+  $('#nextwait').addEventListener('click', () => { const i = all.indexOf(id); if (all.length) openCall(all[(i + 1) % all.length], null); });
+  $('#nextgrp')?.addEventListener('click', () => nextInGroup(id, g, 1));
+  $('#prevgrp')?.addEventListener('click', () => nextInGroup(id, g, -1));
 }
-function waitingIds() {   // the values decide recorded the puzzle waits on (decision.waits_on)
-  return [...new Set((P.dec.waits_on || []).map(x => x.value))];
+function nextInGroup(id, g, step) {
+  const i = g.values.indexOf(id) + step;
+  if (i >= 0 && i < g.values.length) return openCall(g.values[i], g.key);
+  const gs = waitGroups(), k = gs.findIndex(x => x.key === g.key), n = gs[(k + (step > 0 ? 1 : gs.length - 1)) % gs.length];
+  openCall(step > 0 ? n.values[0] : n.values[n.values.length - 1], n.key);
+}
+// a crop of the region r (full-scan pixels) with the box b outlined, `width` wide
+// the whole page drawn small, with a recorded area dashed in blue and a recorded box in red (both from trace.json)
+async function pageThumb(scan, leaf, area, box, width) {
+  const pg = await pageImage(scan, leaf);
+  const W = pg.info?.width || pg.im.naturalWidth / pg.k, H = pg.info?.height || pg.im.naturalHeight / pg.k, s = width / W;
+  const c = document.createElement('canvas'); c.width = Math.round(W * s); c.height = Math.round(H * s); c.style.maxWidth = '100%';
+  const g = c.getContext('2d');
+  g.drawImage(pg.im, 0, 0, W * pg.k, H * pg.k, 0, 0, c.width, c.height);
+  if (area) { g.strokeStyle = '#2f5aa8'; g.setLineDash([5, 3]); g.lineWidth = 1.5; g.strokeRect(area[0] * s, area[1] * s, (area[2] - area[0]) * s, (area[3] - area[1]) * s); }
+  if (box) { g.setLineDash([]); g.strokeStyle = '#d33'; g.lineWidth = 2; g.strokeRect(box[0] * s - 2, box[1] * s - 2, (box[2] - box[0]) * s + 4, (box[3] - box[1]) * s + 4); }
+  return c;
+}
+async function cropAround(scan, leaf, r, b, width) {
+  const pg = await pageImage(scan, leaf), s = width / (r[2] - r[0]);
+  const c = document.createElement('canvas');
+  c.className = 'crop'; c.width = Math.round((r[2] - r[0]) * s); c.height = Math.round((r[3] - r[1]) * s);
+  const g = c.getContext('2d');
+  g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height);
+  g.drawImage(pg.im, r[0] * pg.k, r[1] * pg.k, (r[2] - r[0]) * pg.k, (r[3] - r[1]) * pg.k, 0, 0, c.width, c.height);
+  g.strokeStyle = '#dc2828'; g.lineWidth = 3; g.strokeRect((b[0] - r[0]) * s, (b[1] - r[1]) * s, (b[2] - b[0]) * s, (b[3] - b[1]) * s);
+  return c;
 }
 function closeCall() {
   $('#call').classList.remove('open'); OPEN = null; setUrl();
   document.querySelectorAll('.v.on, td.c.on').forEach(e => e.classList.remove('on'));
+  document.querySelectorAll('.chips a.cur').forEach(e => e.classList.remove('cur'));
 }
-let ZOOM = null;
-async function pageView(t) {
-  const pv = $('#pv');
-  if (!t) { pv.innerHTML = '<span class="small" style="padding:8px;display:block;color:#fff">no page recorded for this value</span>'; return; }
-  $('#pvwhere').textContent = `${t.scan}, leaf ${t.leaf}`;
-  let pg;
-  try { pg = await pageImage(t.scan, t.leaf); } catch (e) { pv.innerHTML = '<span class="small" style="padding:8px;display:block;color:#fff">the page image is not here</span>'; return; }
-  const W = pg.info?.width || pg.im.naturalWidth / pg.k, H = pg.info?.height || pg.im.naturalHeight / pg.k;
-  const fit = pv.clientWidth / W;
-  let z = ZOOM || (t.boxes.length ? Math.max(fit, 0.35) : fit);
-  const lay = () => {
-    pv.innerHTML = '';
-    const wrap = document.createElement('div');
-    wrap.style.cssText = `position:relative;width:${W * z}px;height:${H * z}px`;
-    const im = document.createElement('img');
-    im.src = pg.src; im.alt = `${t.scan}, leaf ${t.leaf}`; im.style.cssText = `width:${W * z}px;height:${H * z}px`;
-    wrap.appendChild(im);
-    const boxes = t.boxes.length ? t.boxes : t.area ? [t.area] : [];
-    for (const [x0, y0, x1, y1] of boxes) {
-      const b = document.createElement('div');
-      b.className = 'bx' + (t.boxes.length ? '' : ' area');
+// the page viewer: one view at a time, big; it opens zoomed on its box (a square: a few squares around it; a line of
+// text: the line across most of the width), zooms with the wheel, the buttons or + and -, and moves by dragging. Full
+// screen fills the window. Boxes are drawn as recorded; none is placed here.
+const ZMAX = 4;
+function viewer(host, vs, {full = false, onClose = null} = {}) {
+  if (!vs.length) { host.innerHTML = '<p class="small">No page was located for this value.</p>'; return; }
+  host.innerHTML = `<div class="pvwrap${full ? ' full' : ''}"><div class="pvbar">
+      <span class="pick">${vs.map((v, i) => `<button data-view="${i}" aria-pressed="${i === 0}" title="${esc(v.scan)}, leaf ${v.leaf}">${esc(v.name)}</button>`).join(' ')}</span>
+      <span style="flex:1"></span>
+      <button data-z="out" title="Zoom out (key -)">−</button><span class="zl"></span><button data-z="in" title="Zoom in (key +)">+</button>
+      <button data-z="box" title="Back to the box (key b)">Box</button><button data-z="fit" title="The whole page's width (key 0)">Whole page</button>
+      <button data-z="full" title="Full screen (key f; Esc to leave)">${full ? 'Close' : '⛶ Full screen'}</button></div>
+    <div class="pvwarn"></div>
+    <div class="pv" tabindex="0" aria-label="The page: wheel or + and - to zoom, drag to move"></div>
+    <div class="pvnote"></div>
+    <div class="small muted">Wheel to zoom, drag to move; keys + − 0 b f. ${full ? 'Esc closes.' : 'Full screen gives the page the whole window; Esc leaves it.'}</div></div>`;
+  const wrapEl = host.querySelector('.pvwrap'), pv = host.querySelector('.pv'), zl = host.querySelector('.zl'), note = host.querySelector('.pvnote'), warn = host.querySelector('.pvwarn');
+  let st = null;   // {v, pg, W, H, z, fit}
+  const lay = keep => {
+    const {pg, W, H, z, v} = st;
+    let wrap = pv.firstElementChild;
+    if (!wrap || wrap.dataset.page !== `${v.scan}/${v.leaf}`) {
+      pv.innerHTML = '';
+      wrap = document.createElement('div'); wrap.dataset.page = `${v.scan}/${v.leaf}`; wrap.style.position = 'relative';
+      const im = document.createElement('img'); im.src = pg.src; im.alt = `${v.scan}, leaf ${v.leaf}`; im.draggable = false;
+      wrap.appendChild(im); pv.appendChild(wrap);
+    }
+    wrap.style.width = W * z + 'px'; wrap.style.height = H * z + 'px';
+    const im = wrap.querySelector('img'); im.style.width = W * z + 'px'; im.style.height = H * z + 'px';
+    wrap.querySelectorAll('.bx').forEach(b => b.remove());
+    const boxes = [...(v.area ? [{box: v.area, area: true, label: v.name === 'the key' ? 'the key, as recorded' : 'the recorded area'}] : []), ...v.boxes];
+    for (const x of boxes) {
+      const [x0, y0, x1, y1] = x.box, b = document.createElement('div');
+      b.className = 'bx' + (x.area ? ' area' : x.near ? ' near' : '');
       b.style.cssText = `left:${x0 * z - 4}px;top:${y0 * z - 4}px;width:${(x1 - x0) * z + 8}px;height:${(y1 - y0) * z + 8}px`;
+      if (x.label && !(x.area && v.boxes.length)) { const s = document.createElement('span'); s.textContent = x.label; b.appendChild(s); }
       wrap.appendChild(b);
     }
-    pv.appendChild(wrap);
-    if (boxes.length) { const [x0, y0, x1, y1] = boxes[0]; pv.scrollLeft = (x0 + x1) / 2 * z - pv.clientWidth / 2; pv.scrollTop = (y0 + y1) / 2 * z - pv.clientHeight / 2; }
+    zl.textContent = Math.round(z * 100) + '%';
+    if (keep) { pv.scrollLeft = keep[0] * z - keep[2]; pv.scrollTop = keep[1] * z - keep[3]; }
   };
-  lay();
-  $('#zin').onclick = () => { z = Math.min(z * 1.4, 3); ZOOM = z; lay(); };
-  $('#zout').onclick = () => { z = Math.max(z / 1.4, fit / 2); ZOOM = z; lay(); };
-  $('#zfit').onclick = () => { z = fit; ZOOM = null; lay(); };
+  const zoomFor = v => {   // the zoom a view opens at: its box well inside the viewer, or the whole page's width
+    const fit = pv.clientWidth / st.W;
+    if (!v.focus) return Math.min(fit, pv.clientHeight / st.H);   // no box: the whole page in view, to zoom in from
+    const [x0, y0, x1, y1] = v.focus, bw = Math.max(8, x1 - x0), bh = Math.max(8, y1 - y0);
+    const across = {cell: 1 / 9, line: 0.7, near: 0.75}[v.context] || 0.9, down = v.context === 'cell' ? 1 / 7 : 0.85;
+    return Math.max(fit, Math.min(ZMAX, pv.clientWidth * across / bw, pv.clientHeight * down / bh));
+  };
+  const center = () => {
+    if (!st.v.focus) { pv.scrollLeft = 0; pv.scrollTop = 0; return; }
+    const [x0, y0, x1, y1] = st.v.focus;
+    pv.scrollLeft = (x0 + x1) / 2 * st.z - pv.clientWidth / 2; pv.scrollTop = (y0 + y1) / 2 * st.z - pv.clientHeight / 2;
+  };
+  const setZ = (z, ax, ay) => {   // zoom about a point of the viewer (its centre by default)
+    ax ??= pv.clientWidth / 2; ay ??= pv.clientHeight / 2;
+    const px = (pv.scrollLeft + ax) / st.z, py = (pv.scrollTop + ay) / st.z;
+    st.z = Math.max(st.fit / 2, Math.min(ZMAX, z));
+    lay([px, py, ax, ay]);
+  };
+  const show = async i => {
+    const v = vs[i];
+    host.querySelectorAll('[data-view]').forEach(b => b.setAttribute('aria-pressed', String(+b.dataset.view === i)));
+    note.innerHTML = `<div class="evline">${tightTag(v.tightness || 'none')}<span>${esc(v.note || '')} <span class="muted small">(${esc(v.scan)}, leaf ${v.leaf})</span></span></div>`;
+    warn.innerHTML = v.warn ? `<div class="fitwarn">⚠ ${esc(v.warn)}</div>` : '';
+    pv.innerHTML = '<span class="small" style="padding:8px;display:block;color:#fff">loading the page…</span>';
+    let pg;
+    try { pg = await pageImage(v.scan, v.leaf); } catch (e) { pv.innerHTML = '<span class="small" style="padding:8px;display:block;color:#fff">the page image is not here</span>'; return; }
+    const W = pg.info?.width || pg.im.naturalWidth / pg.k, H = pg.info?.height || pg.im.naturalHeight / pg.k;
+    st = {v, pg, W, H, z: 1, fit: pv.clientWidth / W};
+    st.z = zoomFor(v);
+    lay(); center();
+  };
+  host.querySelectorAll('[data-view]').forEach(b => b.addEventListener('click', () => show(+b.dataset.view)));
+  const act = k => {
+    if (k === 'full') {
+      if (onClose) return onClose();
+      const c = st && [(pv.scrollLeft + pv.clientWidth / 2) / st.z, (pv.scrollTop + pv.clientHeight / 2) / st.z];
+      wrapEl.classList.toggle('full');
+      host.querySelector('[data-z="full"]').textContent = wrapEl.classList.contains('full') ? 'Leave full screen' : '⛶ Full screen';
+      if (st) { st.fit = pv.clientWidth / st.W; lay(); pv.scrollLeft = c[0] * st.z - pv.clientWidth / 2; pv.scrollTop = c[1] * st.z - pv.clientHeight / 2; }
+      pv.focus();
+      return;
+    }
+    if (!st) return;
+    if (k === 'in') setZ(st.z * 1.4);
+    if (k === 'out') setZ(st.z / 1.4);
+    if (k === 'fit') { st.z = pv.clientWidth / st.W; lay(); pv.scrollLeft = 0; pv.scrollTop = 0; }
+    if (k === 'box') { st.z = zoomFor(st.v); lay(); center(); }
+  };
+  host.querySelectorAll('[data-z]').forEach(b => b.addEventListener('click', () => act(b.dataset.z)));
+  pv.addEventListener('wheel', e => {
+    if (!st) return;
+    e.preventDefault();
+    const r = pv.getBoundingClientRect();
+    setZ(st.z * Math.pow(1.0018, -e.deltaY * (e.deltaMode === 1 ? 30 : 1)), e.clientX - r.left, e.clientY - r.top);
+  }, {passive: false});
+  let drag = null;
+  pv.addEventListener('pointerdown', e => { drag = [e.clientX, e.clientY, pv.scrollLeft, pv.scrollTop]; pv.classList.add('drag'); pv.setPointerCapture(e.pointerId); });
+  pv.addEventListener('pointermove', e => { if (drag) { pv.scrollLeft = drag[2] - (e.clientX - drag[0]); pv.scrollTop = drag[3] - (e.clientY - drag[1]); } });
+  const up = () => { drag = null; pv.classList.remove('drag'); };
+  pv.addEventListener('pointerup', up); pv.addEventListener('pointercancel', up);
+  wrapEl.viewerKey = e => {   // the page's keydown hands keys to the open viewer
+    const k = {'+': 'in', '=': 'in', '-': 'out', '0': 'fit', b: 'box', f: 'full'}[e.key];
+    if (k) { act(k); return true; }
+    if (e.key === 'Escape' && (onClose || wrapEl.classList.contains('full'))) { act('full'); return true; }
+    return false;
+  };
+  show(0);
 }
-document.addEventListener('keydown', e => { if (e.key === 'Escape' && OPEN) closeCall(); });
+// the solution or grid page, full screen, from the key band
+function fullPage(v) {
+  const o = document.createElement('div');
+  document.body.appendChild(o);
+  viewer(o, [{name: v.label, tightness: v.area ? 'loose' : 'page', boxes: [], focus: v.area, context: 'figure',
+    note: v.area ? 'The box recorded for it is outlined in blue.' : 'No box was recorded on this page: zoom in to find it.', ...v}],
+    {full: true, onClose: () => o.remove()});
+}
+document.addEventListener('keydown', e => {
+  if (e.target.closest('input, textarea, select')) return;
+  const w = document.querySelector('.pvwrap.full') || (OPEN && document.querySelector('#call .pvwrap'));
+  if (w && w.viewerKey && w.viewerKey(e)) { e.preventDefault(); return; }
+  if (OPEN && e.key === ']') { $('#nextgrp')?.click(); return; }
+  if (OPEN && e.key === '[') { $('#prevgrp')?.click(); return; }
+  if (e.key === 'Escape' && OPEN) closeCall();
+});
 
 // ---- start, and the local server's auto-reload ----------------------------------------------------------------
 async function start() {

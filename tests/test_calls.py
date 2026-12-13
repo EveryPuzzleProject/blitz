@@ -286,6 +286,6 @@ def test_decide_records_what_the_page_draws(tmp_path):
     d = make(tmp_path, HEAD + GRID + CLUES, HEAD + GRID + CLUES.replace("Buzzer", "Buzzar"))
     out = run_all(d)
     assert out["numbers"] == {"r1c1": 1, "r1c3": 2, "r3c1": 3}
-    assert out["waits_on"] == [{"value": "clue:A3", "why": "the readings differ (not adjudicated)"}]
+    assert out["waits_on"] == [{"value": "clue:A3", "why": "the readings differ (not adjudicated)", "kind": "differ"}]
     page = (Path(decide.__file__).parents[1] / "puzzle.html").read_text(encoding="utf-8")
     assert "linkFor" not in page and "P.dec.numbers" in page and "waits_on" in page
