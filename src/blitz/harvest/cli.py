@@ -81,14 +81,17 @@ def note_tiles(scans: list[str], pages: Path, tiles: int) -> None:
 
 def pages_stand(old: dict | None, rec: dict) -> bool:
     """Whether an issue's pages.json stands: the same page scans, version and the rules that shape it (the clue
-    number dash, column and headings, the grids a person drew and the finder grids they cover)."""
+    number dash, column and headings, the grids drawn by hand, the finder grids they cover, and every grid's `from`, so
+    a changed provenance (who drew a grid, when) is written, not left stale)."""
     return bool(old) and [s["page_scan"] for s in old["scans"]] == [s["page_scan"] for s in rec["scans"]] \
         and old.get("version") == rec["version"] and old.get("clue_number_dash") == rec.get("clue_number_dash") \
         and old.get("clue_number_column") == rec.get("clue_number_column") \
         and old.get("clue_headings") == rec.get("clue_headings") \
         and old.get("drawn") == rec.get("drawn") \
         and [p.get("covered_by_drawn") for p in old.get("pages", [])] \
-        == [p.get("covered_by_drawn") for p in rec.get("pages", [])]
+        == [p.get("covered_by_drawn") for p in rec.get("pages", [])] \
+        and [[g.get("from") for g in p["grids"]] for p in old.get("pages", [])] \
+        == [[g.get("from") for g in p["grids"]] for p in rec.get("pages", [])]
 
 
 def scan_env(rules: dict) -> dict:
@@ -199,8 +202,11 @@ def main(a) -> None:
                 print(f"{i}: NOT rewritten: it has shipped puzzles and its pages would change under {rec['version']} "
                       f"({old['counts'] if old else None} -> {rec['counts']}); name it with --issues, or --force", file=sys.stderr)
                 continue
+            if old and P.content_sha(old) == P.content_sha(rec):
+                # provenance only (a grid's `from`): records made from the old text stay fresh (P.pages_fresh)
+                rec["provenance_only_since"] = [*old.get("provenance_only_since", []), F.text_sha(repo / "issues" / i / "pages.json")]
             F.save(repo / "issues" / i, "pages.json", rec)
-            print(f"{i}: {rec['counts']}")
+            print(f"{i}: {rec['counts']}" + (" (provenance only: its maps stand)" if rec.get("provenance_only_since") else ""))
         if held:
             print(f"{len(held)} issue(s) with shipped puzzles would change and were left: {' '.join(held)}", file=sys.stderr)
     elif a.step == "map-task":
@@ -208,7 +214,7 @@ def main(a) -> None:
             out = run / "map" / i
             old = F.load(out, "task.json")
             pg = F.load(repo / "issues" / i, "pages.json") or {"pages": []}
-            if old and old.get("pages_json") == F.text_sha(repo / "issues" / i / "pages.json") and old.get("rules") == M.rules_version() \
+            if old and P.pages_fresh(old.get("pages_json"), repo / "issues" / i / "pages.json") and old.get("rules") == M.rules_version() \
                     and set(old.get("shown") or {}) == {p["id"] for p in M.task_pages(pg, rules)}:
                 print(f"{i}: task stands ({out})")
                 continue

@@ -607,15 +607,22 @@ def test_drawn_grids_are_added_to_their_page_and_named(tmp_path):
     from blitz.harvest import drawn as D
     (tmp_path / "rules").mkdir()
     (tmp_path / "rules" / "grids.tsv").write_text(
-        "issue\tscan\tleaf\tcorners\trows\tcols\tby\tnote\n"
-        "1925-01-10\tafro-american-1925-01-10\t0\t[[0,0],[70,0],[70,70],[0,70]]\t7\t7\towner\thand-ruled\n", encoding="utf-8")
+        "issue\tscan\tleaf\tcorners\trows\tcols\tby\tat\tnote\n"
+        "1925-01-10\tafro-american-1925-01-10\t0\t[[0,0],[70,0],[70,70],[0,70]]\t7\t7\tClaude for the owner\t2026-12-13\thand-ruled\n", encoding="utf-8")
     rows = D.rows_of(tmp_path)
     assert rows[0]["corners"] == [[0, 0], [70, 0], [70, 70], [0, 70]] and rows[0]["rows"] == 7
     made = {D.key(rows[0]): {"rows": 7, "cols": 7, "quad": [], "box": [0, 0, 70, 70], "cells": ["." * 7] * 7,
                              "filled": False, "pitch": 10.0}}
     got = D.for_page(rows, made, "afro-american-1925-01-10", 0)
-    assert len(got) == 1 and got[0]["from"].startswith("drawn by a person (rules/grids.tsv, owner")
+    # who drew it is named as the row says (here an agent), never "a person" by default, with when
+    assert len(got) == 1 and got[0]["from"] == "drawn by Claude for the owner (rules/grids.tsv, 2026-12-13: hand-ruled)"
     assert D.for_page(rows, made, "afro-american-1925-01-10", 1) == []
+    # a file from before the `at` column still reads
+    (tmp_path / "rules" / "grids.tsv").write_text(
+        "issue\tscan\tleaf\tcorners\trows\tcols\tby\tnote\n"
+        "1925-01-10\tafro-american-1925-01-10\t0\t[[0,0],[70,0],[70,70],[0,70]]\t7\t7\towner\thand-ruled\n", encoding="utf-8")
+    old = D.rows_of(tmp_path)
+    assert D.for_page(old, made, "afro-american-1925-01-10", 0)[0]["from"] == "drawn by owner (rules/grids.tsv: hand-ruled)"
 
 
 def test_a_confirmed_link_is_recorded_and_reversible(tmp_path):
@@ -722,6 +729,13 @@ def test_a_drawn_grid_replaces_the_finder_grids_it_covers():
     # a finder grid only touching a drawn one stays
     edge = {"k": 2, "box": [2300, 3500, 2700, 4095], "rows": 5, "cols": 5, "from": "answer-layout"}
     assert P.covered_by_drawn([edge], drawn) == ([edge], [])
+    # the finder's size and pitch are its misreading of the same lattice, not compared: the Planet's 1925-02-28
+    # figure, drawn 13x13, was found 14x20 (99% inside); it is a duplicate all the same
+    misread = {**short, "k": 3, "rows": 14, "cols": 20, "pitch": 30.0}
+    assert P.covered_by_drawn([misread], [{**drawn[0], "pitch": 60.0}])[1][0]["k"] == 3
+    # under the share (0.8): 70% inside stays
+    part = {"k": 6, "box": [1575, 3500, 2352, 3500 + 595 * 10 // 7], "rows": 5, "cols": 13, "from": "answer-layout"}
+    assert P.covered_by_drawn([part], drawn)[0] == [part]
 
 
 def test_clue_number_column_is_a_rule():
@@ -744,3 +758,38 @@ def test_clue_number_column_is_a_rule():
     bl = P.blocks(j, headings=["horizontal", "vertical"])
     assert sum(b["clue_lines"] for b in bl) == 6 and any(b["heading"] == "HORIZ" for b in bl)
     assert sorted(n for b in bl for n in b["numbers"]) == [2, 6, 9, 11, 14, 16]
+
+
+def test_a_from_only_change_to_pages_json_leaves_maps_fresh(tmp_path):
+    # blitz #181: "drawn by a person" became "drawn by <by>"; the views must say so without re-mapping anything
+    import json as J
+    from blitz.harvest import pages as P
+    from blitz.run import folder as F
+    rec = {"version": "pages/9", "made": "2026-12-13T00:00:00Z", "tool": "blitz 0.1.0",
+           "pages": [{"id": "p0", "grids": [{"id": "g1", "box": [0, 0, 10, 10], "from": "drawn by a person (rules/grids.tsv, x: n)"}]}]}
+    f = tmp_path / "pages.json"
+    f.write_text(J.dumps(rec), encoding="utf-8")
+    legacy, content = F.text_sha(f), P.pages_sha(f)   # a map task from before content hashes stored the text's
+    reworded = J.loads(J.dumps(rec))
+    reworded["pages"][0]["grids"][0]["from"] = "drawn by Claude for the owner (rules/grids.tsv, 2026-12-13: n)"
+    reworded["made"] = "2026-12-14T00:00:00Z"
+    assert P.content_sha(reworded) == P.content_sha(rec)
+    # the pages step marks the old text as stood for when only provenance changed
+    reworded["provenance_only_since"] = [legacy]
+    f.write_text(J.dumps(reworded), encoding="utf-8")
+    assert P.pages_fresh(content, f) and P.pages_fresh(legacy, f)
+    # a change of content (a grid's box) is stale under either hash
+    moved = J.loads(J.dumps(rec))
+    moved["pages"][0]["grids"][0]["box"] = [0, 0, 12, 10]
+    f.write_text(J.dumps(moved), encoding="utf-8")
+    assert not P.pages_fresh(content, f) and not P.pages_fresh(legacy, f)
+
+
+def test_a_pins_reason_names_who_said_it():
+    # rules/pins.tsv rows by an agent must not read as a person's (the Afro-American's 03-07, 03-21, 03-28)
+    from blitz.harvest import pair as PR
+    pin = {"by": "Claude for the owner", "note": "2026-12-13: read it unsolved; its key is added when found"}
+    assert PR.pin_said("to read it unsolved", pin) == \
+        "said to read it unsolved by Claude for the owner: 2026-12-13: read it unsolved; its key is added when found"
+    assert PR.pin_said("that no key was printed", {"by": "owner", "note": ""}) == "said that no key was printed by owner"
+    assert "person" not in PR.pin_said("to read it unsolved", {"by": "", "note": ""})

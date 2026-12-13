@@ -189,7 +189,7 @@ def task(rules: dict, issue: str, repo: Path, cache: Path, out: Path) -> dict:
     (out / "task.md").write_text("\n".join(lines) + "\n", encoding="utf-8", newline="\n")
     (out / "MAP.md").write_text(RULES.read_text(encoding="utf-8"), encoding="utf-8", newline="\n")
     meta = {"issue": issue, "publication": rules["publication"], "rules": rules_version(), "made": F.now(),
-            "pages_json": F.text_sha(Path(repo) / "issues" / issue / "pages.json"), "shown": shown,
+            "pages_json": P.pages_sha(Path(repo) / "issues" / issue / "pages.json"), "shown": shown,
             "grids": [g["id"] for _, g in grids]}
     F.save(out, "task.json", meta)
     return meta
@@ -353,7 +353,7 @@ def collect(rules: dict, issue: str, repo: Path, task_dir: Path, scans_dir: Path
         raise Refused(f"{task_dir}: no task.json or no map.json")
     idir = Path(repo) / "issues" / issue
     pg = F.load(idir, "pages.json")
-    if F.text_sha(idir / "pages.json") != meta["pages_json"]:
+    if not P.pages_fresh(meta["pages_json"], idir / "pages.json"):
         raise Refused("pages.json changed since the task was made: make the task again")
     pages = {p["id"]: p for p in pg["pages"]}
     grids = {g["id"]: (p, g) for p in pg["pages"] for g in p["grids"]}
