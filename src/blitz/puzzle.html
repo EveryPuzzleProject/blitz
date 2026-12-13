@@ -567,7 +567,7 @@ function keyBand() {
   const t = P.tx, sq = (P.trace?.squares || {}).solution, sol = puzzleBox('solution');
   const has = sq && sq.area && sq.cells;
   const say = !sol ? '<p class="small">No solution page was located for this puzzle: there is no printed key to compare.</p>'
-    : has ? `<div class="evline small">${tightTag(sq.tightness, '', true)}<span>The key on ${esc(sol.scan)}, leaf ${sol.leaf}: ${esc(sq.from || '')}. Hover a square of the grid to see its place in the key; click the key to open its page full screen.</span></div>`
+    : has ? `<div class="evline small">${tightTag(sq.tightness, '', true)}<span>The key on ${esc(sol.scan)}, leaf ${sol.leaf}: ${esc(sq.from || '')}.${sq.fit?.used ? ' <b>The fit was placed by the black squares alone, not checked against the letters: if the dashed outline is not on the key, its boxes are wrong.</b>' : ''} Hover a square of the grid to see its place in the key; click the key to open its page full screen.</span></div>`
     : `<div class="evline small">${tightTag(sq ? 'page' : 'none', '', true)}<span><b>No box recorded for the key</b> on ${esc(sol.scan)}, leaf ${sol.leaf}${sq?.fit?.why || sq?.why ? `: <span title="${esc(sq.why || '')}">${esc(sq.fit?.why || sq.why)}</span>` : ''}. The whole solution page is shown: click it to open it full screen and zoom in.</span></div>`;
   return `<div class="card" id="keyband"><div class="keyband">
     <div><h2 style="margin-top:0">Grid <span class="small muted">${esc(t.grid.length ? t.grid[0].length + 'x' + t.grid.length : '')}</span>${badges('grid')}</h2>${gridHtml(t.grid)}

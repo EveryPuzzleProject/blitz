@@ -129,23 +129,29 @@ def pattern(grid: list[str]) -> list[str]:
     return ["".join("#" if ch == "#" else "." for ch in row) for row in grid]
 
 
-FIT_PITCH = (12, 80)   # the cell sizes, in full-scan pixels, the fit tries (xword-ocr fit-keys' own defaults)
+FIT_PITCH = (12, 80)   # the cell sizes, in full-scan pixels, the fit tries (xword-ocr fit-keys' own defaults), unless the
+# publication's run rules say its keys' squares are smaller (rules/run.json key_fit.pitch: a fit at another size is
+# some other figure, a cartoon or a heading)
 
 
-def key_fit(req: dict, records: Path, cache: Path, xword_ocr: Path, fit=None) -> dict:
+def key_fit(req: dict, records: Path, cache: Path, xword_ocr: Path, fit=None, pitch=FIT_PITCH) -> dict:
     """The pattern fit for the request's solution page when it has no area, in place: the page gets the fit's box as
     its area when the fit is within the limit. Returns {"solution": the fit as recorded}, or {} when there is nothing
     to fit (no solution page, an area already, no black square to fit). fit: stands in for run_fit (tests)."""
     pg = next((x for x in req["squares"]["pages"] if x["role"] == "solution"), None)
     cells = pattern(req["squares"]["grid"])
-    if not pg or pg.get("area") or not any("#" in r for r in cells):
+    if not pg or pg.get("area") or not cells:
         return {}
+    if not any("#" in r for r in cells):   # the World's shapes drawn by squares left out: nothing black to fit
+        return {"solution": {"found": False, "squares": sum(len(r) for r in cells),
+                             "why": "the readings' grid has no black squares (its shape is made by squares left out, "
+                                    "'_'), and the key finder's pattern fit places black squares: not fitted"}}
     job = {"id": "solution", "item": pg["scan"], "leaf": pg["leaf"], "cells": cells,
-           "min_pitch": FIT_PITCH[0], "max_pitch": FIT_PITCH[1]}
+           "min_pitch": pitch[0], "max_pitch": pitch[1]}
     f = (fit or run_fit)([job], records, cache, xword_ocr)["solution"]
     rec = {k: f.get(k) for k in ("found", "mismatches", "near_limit", "box", "pitch", "lettered", "record", "version")
            if f.get(k) is not None}
-    rec["squares"] = sum(len(r) for r in cells)
+    rec["squares"], rec["pitch_tried"] = sum(len(r) for r in cells), list(pitch)
     if f.get("error"):
         rec["why"] = f"the fit failed: {f['error']}"
     elif not f.get("found"):
@@ -179,7 +185,8 @@ def run_fit(jobs: list[dict], records: Path, cache: Path, xword_ocr: Path) -> di
 
 def fitted(squares: dict, fits: dict) -> None:
     """Record each fit on its squares entry, in place: what the fit found, and, where its box was used, the area and
-    where the squares' boxes came from (the tool names puzzle.json's area, which this was not)."""
+    where the squares' boxes came from (the tool names puzzle.json's area, which this was not). Where the tool found
+    the grid itself (tight: the finder's lattice, every black square in place), its boxes stand and the fit is unused."""
     for role, f in fits.items():
         sq = squares.get(role)
         if sq is None:
@@ -187,11 +194,25 @@ def fitted(squares: dict, fits: dict) -> None:
         sq["fit"] = f
         said = (f"the key finder's pattern fit ({f.get('version', 'keyfit')}): the readings' black squares fitted onto the "
                 f"page, {f.get('mismatches')} of {f.get('squares')} squares wrong (limit {f.get('near_limit')})")
-        if f.get("used") and sq.get("tightness") == "loose":
+        if f.get("used") and sq.get("tightness") == "tight":
+            f["used"] = False
+            f["why"] = "not needed: the grid finder's lattice fits the readings exactly, and its squares' boxes are used"
+        elif f.get("used") and sq.get("tightness") == "loose":
             sq["area"] = f["box"]
             sq["from"] = said + "; its box divided evenly into squares"
         elif not f.get("used"):
             sq["why"] = (sq.get("why", "") + "; " if sq.get("why") else "") + f["why"]
+
+
+def bounds(squares: dict) -> None:
+    """Give each squares entry with boxes and no area the bounds of its squares' boxes, in place: the figure's box,
+    which the page draws (it computes no box of its own)."""
+    for sq in squares.values():
+        cells = (sq or {}).get("cells") or {}
+        if cells and not sq.get("area"):
+            bs = list(cells.values())
+            sq["area"] = [min(b[0] for b in bs), min(b[1] for b in bs), max(b[2] for b in bs), max(b[3] for b in bs)]
+            sq["area_from"] = "the bounds of its squares' boxes"
 
 
 def run_tool(req: dict, records: Path, store: Path, cache: Path, xword_ocr: Path | None = None) -> dict:
@@ -218,7 +239,7 @@ def run(puzzle: Path, records: Path, store: Path, legacy: Path, xword_ocr: Path 
     if records.name in ("ia", "scan"):
         records = records.parent
     req, order, ns = request(puzzle)
-    inputs = F.inputs(puzzle, [f"readings/{n}.xd" for n in ns] + [F.PAGES])
+    inputs = F.inputs(puzzle, [f"readings/{n}.xd" for n in ns] + [F.PAGES, F.RUN_RULES])
     was = F.load(puzzle, "trace.json")
     if tool is None:
         xo = toolset.pinned(xword_ocr)
@@ -228,10 +249,12 @@ def run(puzzle: Path, records: Path, store: Path, legacy: Path, xword_ocr: Path 
                 and was.get("request") == VERSION):
             return was
         xword_ocr = xo
-    fits = key_fit(req, records, legacy, xword_ocr, fit) if (fit or tool is None) else {}
+    pitch = tuple((F.run_rules(puzzle).get("key_fit") or {}).get("pitch") or FIT_PITCH)
+    fits = key_fit(req, records, legacy, xword_ocr, fit, pitch) if (fit or tool is None) else {}
     res = (tool or run_tool)(req, records, store, legacy, xword_ocr)
     values, squares = res["values"], res["squares"]
     fitted(squares, fits)
+    bounds(squares)
     difficulty(values)
     labels(values, puzzle, ns)
     clue_ids = [f"clue:{k}" for k in order]

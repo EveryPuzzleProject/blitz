@@ -309,6 +309,28 @@ def test_trace_records_why_a_key_fit_was_not_used(tmp_path):
     assert "88 of 9 squares wrong, more than the finder's limit of 45: not the key" in sol["why"]
 
 
+def test_trace_records_why_a_grid_with_no_black_squares_is_not_fitted(tmp_path):
+    grid = "CAT\nA_O\nBEE\n\n\n"
+    d = make(tmp_path, HEAD + grid + CLUES, HEAD + grid + CLUES)
+    _with_solution(d)
+
+    def fit(*a):
+        raise AssertionError("nothing black to fit")
+    sol = trace.run(d, tmp_path / "pipeline", tmp_path, tmp_path, tool=_tool_with_squares, fit=fit)["squares"]["solution"]
+    assert sol["tightness"] == "page" and "no black squares" in sol["why"] and sol["fit"]["found"] is False
+
+
+def test_trace_leaves_a_fit_unused_where_the_grid_finder_found_the_key(tmp_path):
+    d = make(tmp_path, HEAD + GRID + CLUES, HEAD + GRID + CLUES)
+    _with_solution(d)
+    tool = lambda rq, *a: {**_tool_with_squares(rq, *a), "squares": {"solution": {
+        "tightness": "tight", "page": {"scan": "k", "leaf": 3}, "from": "the grid finder", "cells": {"r1c1": [5, 6, 15, 16], "r3c3": [25, 26, 35, 36]}}}}
+    fit = lambda js, *a: {"solution": {"id": "solution", "found": True, "mismatches": 0, "near_limit": 8, "box": [1, 2, 3, 4]}}
+    sol = trace.run(d, tmp_path / "pipeline", tmp_path, tmp_path, tool=tool, fit=fit)["squares"]["solution"]
+    assert sol["from"] == "the grid finder" and not sol["fit"]["used"] and "not needed" in sol["fit"]["why"]
+    assert sol["area"] == [5, 6, 35, 36] and sol["area_from"] == "the bounds of its squares' boxes"
+
+
 def test_trace_does_not_fit_a_solution_page_with_an_area(tmp_path):
     d = make(tmp_path, HEAD + GRID + CLUES, HEAD + GRID + CLUES)
     _with_solution(d, area=[5, 5, 50, 50])
