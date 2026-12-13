@@ -115,6 +115,10 @@ A `same_as` entry gets these checks instead, and `repeat_ok` (no check false):
 A repeat that fails, or has no `repeat_ok` (a map collected before the check), is counted as its own grid (count
 ignores its `same_as`), with a `repeat unchecked` doubt ("map collected before the check" for the second).
 
+A grid's `kind` may be `diagramless` (map rules v4): a diagramless printed with a blank grid (GAMES's 19x19s). Count
+locates it like a crossword, without the `numbers-fit` check (a blank grid's numbering is not its own), and pair
+takes its key by title (below).
+
 `gridless`: puzzles printed with no grid; only `diagramless` is kept (counted, `held: shape`); any other gridless
 puzzle becomes a `doubts` entry. `doubts`: `{page, what, why}`, `what` `grid missed`, `page not given` or `repeat unchecked`: each goes
 to a person. `counts`.
@@ -122,7 +126,9 @@ to a person. `counts`.
 ## count.json (issue-count/1)
 
 `puzzles`: every puzzle the issue printed, once: `pid`, `kind`, `in_scope`, `scope_why`, `title`, `grid`, `page`,
-`twins` (the same grid in the other scan), `size`, `state`, `held`, `doubts` (failed checks), `solution_pointer`,
+`twins` (the same grid in the other scan), `size`, `state`, `held`, `doubts` (failed checks; `blank grid` for a crossword
+whose printed grid has no black square and whose numbers do not fit it: a diagramless?), `map_kind` and `kind_from`
+(a `kind confirmed` decision's kind, over the map's), `solution_pointer`,
 `notes`, `kept` (when a folder already existed; a puzzle the map repeats but whose repeat failed its check
 has the doubt `repeat unchecked`). `answer_grids` (with their printed heading; a map repeat of a key stays one, with `same_as`, since the finder may find one copy whole and the other in pieces, and pair takes the best fitting copy of each key), `not_puzzles`
 (advertisements and other), `doubts` (from the map), `counts` (`printed`, `by_kind`, `in_scope`, `by_state`).
@@ -138,7 +144,11 @@ puzzle's folio), `title_match`, `rank` = [era, issue distance, pointer, title, m
 `paired` (one candidate ahead on era, distance, pointer and title, or the only exact one among level ones),
 `choose` (`level` candidates the readers choose between, recorded; a level key in the issue's other scan headed with the same title as one in the main scan is the same key, and the main scan's copy is kept), `none`, `pinned`; `conflict` when one key fit
 two puzzles equally. Candidates within `max(8, squares/8)` disagreeing squares (a pattern fit within half that, its
-white squares lettered); the puzzle's own empty grid is never one.
+white squares lettered); the puzzle's own empty grid is never one. A diagramless with a blank grid (`diagramless`
+true) has no squares to fit: its candidates are answer grids headed with its title at its own size (`by` "the printed
+title", `key_size`; a pointer alone is not enough), and a paired one carries `grid_from` "grid from the answer key
+(diagramless)". A titled key read at another size is never a candidate: with none at its size the puzzle is held, and
+`nearest` names that key (`key_size`, `grid_size`).
 
 ## marks.jsonl (the count)
 
@@ -155,6 +165,10 @@ Only appended to, each line with `at`, `what`, `by`, `source`:
   the scope rule leaves out) and not-puzzles on the count page, with their crops, kinds and reasons, and agrees;
   `items` `[{id, kind}]`, `count_json` (its hash). An item counts as confirmed only with the kind it has now;
   until then it is a doubt.
+- `issues/<issue>/decisions.jsonl`, `what` `kind confirmed`: a grid count counted is another kind than the map said
+  (`grid`, `kind`, `map_kind`, `pid`, `agree`, `note`, `count_json`): a diagramless printed with a blank grid that a map
+  made before rules v4 called a crossword. Count takes the kind; the latest decision on a grid stands (agree false
+  undoes it). `blitz harvest confirm-kind`.
 - `harvest/decisions.jsonl`, `what` `truth correction confirmed`: a person checked a scoring truth correction
   (`pid`, `field`, `value`) on the puzzle's proof page and agrees (`agree` true) or not, on the results page.
 
@@ -165,5 +179,7 @@ Only appended to, each line with `at`, `what`, `by`, `source`:
 blocks the map named; `blocks`, `set`), and after `pair` `solution` (area: the key's box). Every area is in the
 cached page image's pixels (`size` in pages.json), each page names `area_from` and `how`. `located_by`: the
 step's version, the hashes of pages.json and map.json, the map's model and rules, the solution pointer, `doubts`,
-`held`, `solution_candidates` (when the readers choose), `pairing`. `kind`, `out` (why, for a kind out of scope),
+`held`, `solution_candidates` (when the readers choose), `pairing`, `kind_from` (a kind decision), `grid_from` (a
+diagramless paired with its key: `from` "grid from the answer key (diagramless)", the key's `key`, `issue`, `scan`,
+`leaf`, `box`, `key_size`, `grid_size`; the grid page's `how` says it too). `kind`, `out` (why, for a kind out of scope),
 `title_printed`.
