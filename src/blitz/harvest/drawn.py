@@ -69,21 +69,31 @@ def image_of(folder: Path, scan: str, leaf: int) -> Path:
     return Path(folder) / files[leaf]
 
 
-def cells(repo: Path, run: Path, folder: Path | None, xword_ocr: Path) -> dict[str, dict]:
-    """{key: grid} for every drawn row, from run/pages/drawn.json where it stands (same row, same image), else made
-    by the pinned xword-ocr and kept there."""
+def code_of(xword_ocr: Path) -> str:
+    """The xword-ocr code that reads a drawn grid's squares: its stamp (`xword-ocr==1.1.0`, or with `+g<sha>` for a
+    checkout that is not the release), else its version."""
+    from .. import toolset
+    st = toolset.stamp_of(Path(xword_ocr))
+    return st.get("stamp") or f"xword-ocr=={toolset.version_of(Path(xword_ocr))}"
+
+
+def cells(repo: Path, run: Path, folder: Path | None, xword_ocr: Path, code: str | None = None) -> dict[str, dict]:
+    """{key: grid} for every drawn row, from run/pages/drawn.json where it stands (same row, same image, read by the
+    same xword-ocr code), else made by the pinned xword-ocr and kept there with the code that made it. A new
+    release reads its squares again (an entry from before `code` was recorded is read again once)."""
     rows = rows_of(repo)
     if not rows:
         return {}
     if folder is None:
         raise SystemExit("rules/grids.tsv: drawn grids need the page folder (rules scans.folder or --folder)")
     store = Path(run) / "pages" / "drawn.json"
+    code = code or code_of(xword_ocr)
     have = json.loads(store.read_text(encoding="utf-8")) if store.exists() else {}
     jobs, out = [], {}
     for r in rows:
         img = image_of(folder, r["scan"], r["leaf"])
         k, sha = key(r), F.sha(img)
-        if k in have and have[k].get("image") == sha:
+        if k in have and have[k].get("image") == sha and have[k].get("code") == code:
             out[k] = have[k]
             continue
         jobs.append({"key": k, "image": str(img), "corners": r["corners"], "rows": r["rows"], "cols": r["cols"], "sha": sha})
@@ -96,7 +106,7 @@ def cells(repo: Path, run: Path, folder: Path | None, xword_ocr: Path) -> dict[s
                            env={**os.environ, "PYTHONUTF8": "1"})
             made = json.loads(of.read_text(encoding="utf-8"))
         for j in jobs:
-            out[j["key"]] = {**made[j["key"]], "image": j["sha"]}
+            out[j["key"]] = {**made[j["key"]], "image": j["sha"], "code": code}
         store.parent.mkdir(parents=True, exist_ok=True)
         store.write_text(json.dumps({**have, **out}, indent=1), encoding="utf-8", newline="\n")
     return out
