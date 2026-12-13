@@ -74,12 +74,37 @@ def run_rules(folder: Path) -> dict:
     return json.loads(f.read_text(encoding="utf-8")) if f.exists() else {}
 
 
+PAGE_PROVENANCE = ("area_from", "how")   # a page's provenance text: what it says about where the page came from
+PAGES_SINCE = "pages_provenance_only_since"   # puzzle.json: {whole-pages hash a provenance-only change replaced: the content hash then}
+
+
+def pages_full_sha(pages) -> str:
+    """puzzle.json's pages as canonical JSON, whole (the PAGES hash before provenance was left out)."""
+    return sha(json.dumps(pages, sort_keys=True, ensure_ascii=False).encode("utf-8"))
+
+
+def pages_sha(pages) -> str:
+    """puzzle.json's pages without their provenance text (PAGE_PROVENANCE): what trace and checks read is the pages'
+    scans, leaves and areas; a label's wording (relabel: 'drawn by a person' -> 'drawn by <by>') changes no output."""
+    return pages_full_sha([{k: v for k, v in g.items() if k not in PAGE_PROVENANCE} if isinstance(g, dict) else g
+                           for g in pages or []] if pages is not None else None)
+
+
+def pages_fresh(folder: Path, stored: str) -> bool:
+    """Whether a recorded PAGES hash still stands: the pages without provenance, the pages whole (a record made before
+    provenance was left out), or a whole-pages hash a provenance-only change replaced (PAGES_SINCE, written by
+    relabel)."""
+    p = load(folder, "puzzle.json") or {}
+    content = pages_sha(p.get("pages"))
+    # a replaced whole-pages hash stands only while the pages' content is what it was then
+    return stored in {content, pages_full_sha(p.get("pages"))} or (p.get(PAGES_SINCE) or {}).get(stored) == content
+
+
 def input_sha(folder: Path, name: str) -> str | None:
-    """The hash an input is recorded by: a text file's (LF), puzzle.json's pages as canonical JSON, or None for
-    an optional file not there."""
+    """The hash an input is recorded by: a text file's (LF), puzzle.json's pages without provenance (pages_sha), or
+    None for an optional file not there."""
     if name == PAGES:
-        p = load(folder, "puzzle.json") or {}
-        return sha(json.dumps(p.get("pages"), sort_keys=True, ensure_ascii=False).encode("utf-8"))
+        return pages_sha((load(folder, "puzzle.json") or {}).get("pages"))
     f = Path(folder) / name
     if name in OPTIONAL and not f.exists():
         return None
@@ -89,6 +114,14 @@ def input_sha(folder: Path, name: str) -> str | None:
 def inputs(folder: Path, names: list[str]) -> dict[str, str | None]:
     """{name: text hash} of the files a step read, recorded in its output as `inputs`."""
     return {n: input_sha(folder, n) for n in names}
+
+
+def inputs_stand(folder: Path, recorded: dict, now: dict) -> bool:
+    """Whether recorded inputs are the same as inputs taken now: the same names and hashes, a recorded PAGES hash
+    read by pages_fresh (a record made under the whole-pages hash still stands)."""
+    return set(recorded) == set(now) and all(
+        recorded[n] == h or (n == PAGES and recorded[n] is not None and pages_fresh(folder, recorded[n]))
+        for n, h in now.items())
 
 
 def stale(folder: Path, name: str, data: dict | None = None) -> list[str]:
@@ -111,7 +144,7 @@ def changed_inputs(folder: Path, recorded: dict) -> list[str]:
                 out.append(f"{n} appeared since it was made")
         elif not f.exists():
             out.append(f"{n} is gone")
-        elif input_sha(folder, n) != h:
+        elif (not pages_fresh(folder, h)) if n == PAGES else input_sha(folder, n) != h:
             out.append(f"{n} changed since it was made")
     return out
 

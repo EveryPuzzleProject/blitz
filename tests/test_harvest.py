@@ -1025,6 +1025,104 @@ def test_an_issue_counted_under_the_old_text_hash_is_not_counted_or_paired_again
     assert (idir / "pairing.json").read_text(encoding="utf-8") == pairing_text
 
 
+def _relabel_repo(tmp_path: Path) -> dict:
+    (tmp_path / "rules").mkdir()
+    (tmp_path / "rules" / "pins.tsv").write_text(
+        "issue\tleaf\tkey_issue\tkey_scan\tkey_leaf\tkey_box\tby\tnote\n"
+        "1925-03-28\t0\tunsolved\t\t\t\tClaude for the owner\tthe owner's rule\n", encoding="utf-8")
+    for issue, gid, frm in (("1925-03-28", "s0-L000-g1", "drawn by Claude for the owner (rules/grids.tsv, 2026-12-13: missed)"),
+                            ("1925-04-11", "s0-L001-g2", "drawn by Claude for the owner (rules/grids.tsv, 2026-12-13: key)")):
+        (tmp_path / "issues" / issue).mkdir(parents=True)
+        (tmp_path / "issues" / issue / "pages.json").write_text(json.dumps(
+            {"pages": [{"id": gid[:7], "grids": [{"id": gid, "from": frm}]}]}), encoding="utf-8")
+    return PR.pins({"_repo": str(tmp_path)})
+
+
+def _folder(tmp_path: Path, name: str, rec: dict) -> Path:
+    (tmp_path / "puzzles" / name).mkdir(parents=True)
+    f = tmp_path / "puzzles" / name / "puzzle.json"
+    f.write_text(json.dumps(rec), encoding="utf-8")
+    return f
+
+
+def test_an_unsolved_pins_reason_is_relabelled_on_a_shipped_folder(tmp_path: Path):
+    """Afro-American 1925-03-28 (shipped) kept 'a person said ... (owner)' after the pin was reworded to name the
+    agent who applied the owner's rule: relabel brings located_by.unsolved to the pin as it stands, adds a log line,
+    and touches nothing else; once only."""
+    pinned = _relabel_repo(tmp_path)
+    base = {"id": "afro1925-03-28", "issue": "1925-03-28", "pages": [{"role": "grid", "leaf": 0, "scan": "x"}], "log": [],
+            "located_by": {"unsolved": "a person said to read it unsolved (owner): old note"}, "state": "shipped"}
+    f = _folder(tmp_path, "afro1925-03-28", base)
+    assert PR.relabel(tmp_path, ["1925-03-28"], pinned) == ["afro1925-03-28"]
+    p = json.loads(f.read_text(encoding="utf-8"))
+    assert p["located_by"]["unsolved"] == "said to read it unsolved by Claude for the owner: the owner's rule"
+    assert p["state"] == "shipped" and p["pages"] == base["pages"] and len(p["log"]) == 1 and "was: a person said" in p["log"][0]["says"]
+    assert PR.relabel(tmp_path, ["1925-03-28"], pinned) == []
+
+
+def test_a_grid_pages_area_from_is_relabelled_from_the_grids_from(tmp_path: Path):
+    """Richmond Planet: a grid page's area_from quotes the drawn grid's old `from` ('drawn by a person ...'); relabel
+    takes the grid's `from` from pages.json as it stands and keeps the rest (record, box, size); area untouched."""
+    pinned = _relabel_repo(tmp_path)
+    page = {"role": "grid", "leaf": 0, "scan": "x", "grid": "s0-L000-g1", "area": [1, 2, 3, 4],
+            "area_from": "the grid finder (drawn by a person (rules/grids.tsv, Claude for the owner: missed) stage, "
+                         "record ?): its quad's bounding box, grid s0-L000-g1 11x16"}
+    clues = {"role": "clues", "area": [5, 6, 7, 8], "area_from": "OCR text blocks b1"}
+    f = _folder(tmp_path, "planet1925-03-28", {"id": "planet1925-03-28", "issue": "1925-03-28", "state": "waiting",
+                                               "pages": [page, clues], "located_by": {}, "log": []})
+    assert PR.relabel(tmp_path, ["1925-03-28"], pinned) == ["planet1925-03-28"]
+    p = json.loads(f.read_text(encoding="utf-8"))
+    assert p["pages"][0]["area_from"] == ("the grid finder (drawn by Claude for the owner (rules/grids.tsv, 2026-12-13: "
+                                          "missed) stage, record ?): its quad's bounding box, grid s0-L000-g1 11x16")
+    assert {k: v for k, v in p["pages"][0].items() if k != "area_from"} == {k: v for k, v in page.items() if k != "area_from"}
+    assert p["pages"][1] == clues and p["state"] == "waiting" and "area_from of s0-L000-g1" in p["log"][0]["says"]
+    assert PR.relabel(tmp_path, ["1925-03-28"], pinned) == []
+
+
+def test_a_hold_that_quotes_a_drawn_key_is_relabelled(tmp_path: Path):
+    """Pittsburgh Courier 1925-04-04: held because its drawn key (on 04-11) disagrees; the hold quotes the key grid's
+    old `from`. relabel takes it from the key issue's pages.json, through the puzzle's pairing record."""
+    pinned = _relabel_repo(tmp_path)
+    (tmp_path / "issues" / "1925-04-04").mkdir(parents=True)
+    (tmp_path / "issues" / "1925-04-04" / "pairing.json").write_text(json.dumps({"puzzles": [
+        {"pid": "courier1925-04-04", "paired": {"issue": "1925-04-11", "key": "s0-L001-g2"}}]}), encoding="utf-8")
+    old = "pages (solution): the key is a drawn grid (drawn by a person (rules/grids.tsv, Claude: key)); 3 squares disagree"
+    shape = "shape: A1 is a one-letter slot"
+    f = _folder(tmp_path, "courier1925-04-04", {"id": "courier1925-04-04", "issue": "1925-04-04", "state": "held", "pages": [],
+                                                "located_by": {"held": [shape, old],
+                                                               "pairing": {"pairing_json": "issues/1925-04-04/pairing.json"}},
+                                                "log": []})
+    assert PR.relabel(tmp_path, ["1925-04-04"], pinned) == ["courier1925-04-04"]
+    p = json.loads(f.read_text(encoding="utf-8"))
+    assert p["located_by"]["held"] == [shape, "pages (solution): the key is a drawn grid (drawn by Claude for the owner "
+                                       "(rules/grids.tsv, 2026-12-13: key)); 3 squares disagree"]
+    assert p["state"] == "held" and PR.relabel(tmp_path, ["1925-04-04"], pinned) == []
+
+
+def test_a_relabel_leaves_trace_and_checks_fresh_on_a_shipped_folder(tmp_path: Path):
+    """trace.json and checks.json record puzzle.json's pages; a relabelled area_from changes no output, so they stay
+    fresh: one made under the whole-pages hash (before provenance was left out), one under the provenance-free hash.
+    A real change of area still makes them stale."""
+    from blitz.run import folder as RF
+    pinned = _relabel_repo(tmp_path)
+    page = {"role": "grid", "leaf": 0, "scan": "x", "grid": "s0-L000-g1", "area": [1, 2, 3, 4],
+            "area_from": "the grid finder (drawn by a person (rules/grids.tsv, Claude for the owner: missed) stage, record ?): box"}
+    f = _folder(tmp_path, "afro1925-03-28", {"id": "afro1925-03-28", "issue": "1925-03-28", "state": "shipped",
+                                             "pages": [page], "located_by": {}, "log": []})
+    d = f.parent
+    (d / "trace.json").write_text(json.dumps({"inputs": {RF.PAGES: RF.pages_full_sha([page])}}), encoding="utf-8")
+    (d / "checks.json").write_text(json.dumps({"inputs": {RF.PAGES: RF.input_sha(d, RF.PAGES)}}), encoding="utf-8")
+    assert RF.stale(d, "trace.json") == [] and RF.stale(d, "checks.json") == []
+    assert PR.relabel(tmp_path, ["1925-03-28"], pinned) == ["afro1925-03-28"]
+    assert RF.stale(d, "trace.json") == [] and RF.stale(d, "checks.json") == []
+    now = {RF.PAGES: RF.input_sha(d, RF.PAGES)}
+    assert RF.inputs_stand(d, {RF.PAGES: RF.pages_full_sha([page])}, now)
+    p = json.loads(f.read_text(encoding="utf-8"))
+    p["pages"][0]["area"] = [1, 2, 3, 5]
+    f.write_text(json.dumps(p), encoding="utf-8")
+    assert RF.stale(d, "trace.json") and RF.stale(d, "checks.json")
+
+
 def test_a_monthly_run_names_no_unsaved_issue():
     # GAMES, bimonthly then monthly: stepping by the commonest gap would name issues that never existed
     from blitz.harvest import pair as PR

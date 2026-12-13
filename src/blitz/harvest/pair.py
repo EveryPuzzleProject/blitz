@@ -301,6 +301,8 @@ def pair(rules: dict, repo: Path, issues: list[str], xword_ocr: Path, cache: Pat
         todo |= near
     kept = {i: {**olds[i], "kept": "made before from the same inputs: not fitted or written again"}
             for i in issues if i not in todo}
+    if use_pins and not dry:
+        relabel(repo, issues, pins(rules))
     issues = [i for i in issues if i in todo]
     if not issues:
         return kept
@@ -490,6 +492,81 @@ def pair(rules: dict, repo: Path, issues: list[str], xword_ocr: Path, cache: Pat
             F.save(repo / "issues" / i, "pairing.json", out[i])
             apply(repo, out[i])
     return {**kept, **out}
+
+
+DRAWN_KEY = "pages (solution): the key is a drawn grid ("   # a hold reason that quotes a drawn key's `from`
+FINDER = "the grid finder ("                                   # a grid page's area_from, quoting its grid's `from`
+
+
+def grid_froms(repo: Path, issue: str, cache: dict) -> dict[str, str]:
+    """{grid id: its `from`} in an issue's pages.json as it stands."""
+    if issue not in cache:
+        pg = F.load(Path(repo) / "issues" / issue, "pages.json") or {}
+        cache[issue] = {g["id"]: g.get("from", "") for p in pg.get("pages", []) for g in p.get("grids", [])}
+    return cache[issue]
+
+
+def relabel(repo: Path, issues: list[str], pinned: dict) -> list[str]:
+    """Provenance labels in a folder brought to the records they quote, as those stand now. A change of wording only
+    (who drew a grid, who said a pin) never runs a stage again (#183), so a folder keeps the label it was made with
+    until this step refreshes it:
+    - located_by.unsolved, from the unsolved pin (rules/pins.tsv) on the puzzle's grid page (the Afro-American's
+      1925-03-21, 03-28: 'a person said ... (owner)');
+    - a grid page's area_from, from its grid's `from` in the issue's pages.json (31 Richmond Planet folders: 'the grid
+      finder (drawn by a person (rules/grids.tsv, ...) stage, ...)');
+    - a hold reason that quotes a drawn key, from the key grid's `from` in its issue's pages.json (the Pittsburgh
+      Courier's 1925-04-04).
+    Only those fields, and a log line naming them: never a page's scan, leaf or area, the state, xd or edition.
+    Returns the folders changed."""
+    done, froms = [], {}
+    for i in issues:
+        for d in sorted((Path(repo) / "puzzles").glob(f"*{i}*")):
+            p = F.load(d, "puzzle.json")
+            if not p or p.get("issue") != i:
+                continue
+            lb = p.get("located_by") or {}
+            changed = []
+            full = F.pages_full_sha(p.get("pages"))
+            leaf = next((g.get("leaf") for g in p.get("pages") or [] if g.get("role") == "grid"), None)
+            pin = pinned.get((i, leaf)) if leaf is not None else None
+            if "unsolved" in lb and pin and pin.get("key_issue") == "unsolved":
+                now = pin_said("to read it unsolved", pin)
+                if lb["unsolved"] != now:
+                    changed.append(f"located_by.unsolved (was: {lb['unsolved']})")
+                    lb["unsolved"] = now
+            for g in p.get("pages") or []:
+                af = g.get("area_from") or ""
+                if g.get("role") != "grid" or not g.get("grid") or not af.startswith(FINDER) or " stage, record " not in af:
+                    continue
+                cur = grid_froms(repo, i, froms).get(g["grid"])
+                if not cur:
+                    continue
+                now = FINDER + cur + " stage, record " + af.rsplit(" stage, record ", 1)[1]
+                if af != now:
+                    changed.append(f"area_from of {g['grid']} (was: {af})")
+                    g["area_from"] = now
+            held = lb.get("held") or []
+            if any(h.startswith(DRAWN_KEY) for h in held):
+                pj = lb.get("pairing", {}).get("pairing_json")
+                rec = next((r for r in ((F.load(Path(repo) / Path(pj).parent, "pairing.json") or {}).get("puzzles", [])
+                                        if pj else []) if r.get("pid") == p.get("id", d.name)), None) or {}
+                s = rec.get("paired") or {}
+                cur = grid_froms(repo, s["issue"], froms).get(s.get("key")) if s.get("issue") else None
+                for n, h in enumerate(held):
+                    if cur and h.startswith(DRAWN_KEY) and "); " in h:
+                        now = DRAWN_KEY + cur + "); " + h.rsplit("); ", 1)[1]
+                        if h != now:
+                            changed.append(f"a hold reason (was: {h})")
+                            held[n] = now
+            if not changed:
+                continue
+            if F.pages_full_sha(p.get("pages")) != full:   # outputs that hashed the pages whole stay fresh (F.pages_fresh)
+                p[F.PAGES_SINCE] = {**(p.get(F.PAGES_SINCE) or {}), full: F.pages_sha(p.get("pages"))}
+            p.setdefault("log", []).append({"at": F.now(), "step": "pair", "tool": F.TOOL,
+                                            "says": "labels brought to the records they quote, as they stand: " + "; ".join(changed)})
+            F.save(d, "puzzle.json", p)
+            done.append(d.name)
+    return done
 
 
 def carry(new: dict, count: dict, old: dict | None) -> None:
