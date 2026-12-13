@@ -427,3 +427,25 @@ def test_only_the_owners_account_answers_a_proposed_heading_rule(tmp_path):
     out = settle(d, tmp_path)
     assert out["decision"] == "ship" and "rule_proposed" not in out
     assert RS.rules_proposed([RS.puzzle_row(d)], tmp_path) == []
+
+
+def test_take_rules_reads_only_a_404_as_no_table_and_says_when_no_owner_is_listed(tmp_path, monkeypatch):
+    import io
+    import urllib.error
+    from blitz import site
+    monkeypatch.setenv("SUPABASE_URL", "https://abc.supabase.co")
+
+    def fail(code):
+        def f(path, page=1000):
+            raise urllib.error.HTTPError("u", code, "x", {}, io.BytesIO(b""))
+        return f
+    monkeypatch.setattr(site, "_rest_all", fail(404))
+    assert decide.rule_decision_rows() == ([], "supabase:abc")
+    monkeypatch.setattr(site, "_rest_all", fail(401))   # a bad key is an error, never "no answers"
+    with pytest.raises(urllib.error.HTTPError):
+        decide.rule_decision_rows()
+    heading = {"name": "H", "as": "Title", "why": "w", "source": "s"}
+    make(tmp_path, "x", {"standing_headings": [heading]})
+    out = decide.take_rule_decisions(tmp_path, [{"pub": "nyw", "rule": "standing_headings", "name": "H", "agree": True,
+                                                 "user_id": "u", "at": "t"}], "supabase:t", (), "nyw")
+    assert out["taken"] == [] and "lists no owner_ids" in out["refused"][0][1]

@@ -242,7 +242,11 @@ def main(a) -> None:
         rows, source = D.rule_decision_rows()
         for repo in map(Path, a.folders):
             pub = _json.loads((repo / "rules" / "harvest.json").read_text(encoding="utf-8")).get("publication", "")
-            out = D.take_rule_decisions(repo, rows, source, SH.rule_of(repo).owner_ids, pub)
+            owners = SH.rule_of(repo).owner_ids
+            if not owners:
+                print(f"{repo}: fixes/ship-rule.json lists no owner_ids: no answer on the results page can count until the "
+                      "owner's account id is added there")
+            out = D.take_rule_decisions(repo, rows, source, owners, pub)
             print(f"{repo}: {source}: {len(out['taken'])} answer(s) taken into rules/run.json, {out['already']} taken before, "
                   f"{len(out['refused'])} refused")
             for name, key in out["taken"]:
