@@ -1,10 +1,11 @@
 """Grids a person drew: `rules/grids.tsv` in a publication repo, for grids the grid finder cannot see.
 
 One row a grid: issue, scan, leaf, corners (JSON: [[x, y] top-left, top-right, bottom-right, bottom-left] in page
-pixels), rows, cols, by, note. The person gives only where the grid is and how many squares it has; its black
-squares come from the pixels, by xword-ocr's own `grid_from_corners` (the pinned toolset), never typed. The pages
-step adds each drawn grid to its page like a found one, with `from` naming the row (`drawn by a person`), so every
-view says where it came from.
+pixels), rows, cols, by, at, note. `by` names who drew it: a person, or an agent for one (e.g. "Claude for the
+owner"); `at` when (an older file without the column still reads, with `at` empty). The drawer gives only where the
+grid is and how many squares it has; its black squares come from the pixels, by xword-ocr's own
+`grid_from_corners` (the pinned toolset), never typed. The pages step adds each drawn grid to its page like a found
+one, with `from` naming the row (`drawn by <by>`), so every view says who drew it, when and why.
 
 Made for the Afro-American's hand-ruled grids of 1924-25 (broken rules, no lattice for either of the finder's
 passes); the owner chose to draw them rather than teach the finder (2026-12-13).
@@ -20,7 +21,7 @@ from pathlib import Path
 
 from ..run import folder as F
 
-COLUMNS = ("issue", "scan", "leaf", "corners", "rows", "cols", "by", "note")
+COLUMNS = ("issue", "scan", "leaf", "corners", "rows", "cols", "by", "at", "note")
 
 # Run by the pinned xword-ocr's python: the cells of each drawn grid, from the pixels.
 _CELLS = r"""
@@ -51,7 +52,7 @@ def rows_of(repo: Path) -> list[dict]:
         out = []
         for r in csv.DictReader(fh, delimiter="\t"):
             out.append({**r, "leaf": int(r["leaf"]), "rows": int(r["rows"]), "cols": int(r["cols"]),
-                        "corners": json.loads(r["corners"])})
+                        "corners": json.loads(r["corners"]), "by": (r.get("by") or "").strip(), "at": (r.get("at") or "").strip()})
         return out
 
 
@@ -101,6 +102,12 @@ def cells(repo: Path, run: Path, folder: Path | None, xword_ocr: Path) -> dict[s
     return out
 
 
+def drawn_from(r: dict) -> str:
+    """A drawn grid's `from`: who drew it (the row's `by`, never assumed to be a person), when, and the row's note."""
+    when = f", {r['at']}" if r.get("at") else ""
+    return f"drawn by {r.get('by') or 'someone not named'} (rules/grids.tsv{when}: {r.get('note', '')})"
+
+
 def for_page(rows: list[dict], made: dict[str, dict], scan: str, leaf: int) -> list[dict]:
     """The drawn grids of one page, as page-scan grid records (`from` names the row)."""
     out = []
@@ -109,5 +116,5 @@ def for_page(rows: list[dict], made: dict[str, dict], scan: str, leaf: int) -> l
             continue
         g = made[key(r)]
         out.append({**{k: g[k] for k in ("rows", "cols", "quad", "box", "cells", "filled", "pitch")}, "offset": None,
-                    "from": f"drawn by a person (rules/grids.tsv, {r.get('by', '')}: {r.get('note', '')})".strip()})
+                    "from": drawn_from(r)})
     return out

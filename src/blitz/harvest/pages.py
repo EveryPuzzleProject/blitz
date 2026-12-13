@@ -273,20 +273,29 @@ def _lined_up(a: dict, b: dict) -> str | None:
     return None
 
 
-def covered_by_drawn(found: list[dict], drawn: list[dict], share: float = 0.5) -> tuple[list[dict], list[dict]]:
-    """(the finder's grids a drawn grid does not cover, a record of those it does). A person draws a grid where the
-    finder missed it or found it only in part (a row short, split in pieces); the drawn grid stands for the printed
-    grid, so a finder grid with at least `share` of its area inside a drawn grid's box is dropped, not kept beside it
-    as a second copy (the Richmond Planet, 1924-25: 30 grids found a row short or split, each drawn whole). The
-    record keeps what was dropped (box, size, which drawn grid) for the page's views."""
+def covered_by_drawn(found: list[dict], drawn: list[dict], share: float = 0.8) -> tuple[list[dict], list[dict]]:
+    """(the finder's grids a drawn grid does not cover, a record of those it does). A grid is drawn where the finder
+    missed it or found it only in part (a row short, split in pieces); the drawn grid stands for the printed grid,
+    so a finder grid that is a piece of it is dropped, not kept beside it as a second copy (the Richmond Planet,
+    1924-25: 30 grids found a row short or split, each drawn whole). A piece: at least `share` of its box inside the
+    drawn grid's box, no more rows or columns than the drawn grid, and squares of about the same size (within
+    JOIN_PITCH, where both record a pitch), so a different grid that merely overlaps a drawn box stays. The record
+    keeps what was dropped (box, size, which drawn grid) for the page's views."""
     def inside(a, b):
         w = max(0, min(a[2], b[2]) - max(a[0], b[0]))
         h = max(0, min(a[3], b[3]) - max(a[1], b[1]))
         area = max(1, (a[2] - a[0]) * (a[3] - a[1]))
         return w * h / area
+
+    def piece(g, d):
+        if inside(g["box"], d["box"]) < share or g["rows"] > d["rows"] or g["cols"] > d["cols"]:
+            return False
+        gp, dp = g.get("pitch"), d.get("pitch")
+        return not (gp and dp) or abs(gp - dp) <= JOIN_PITCH * (gp + dp) / 2
+
     kept, covered = [], []
     for g in found:
-        by = [j for j, d in enumerate(drawn) if inside(g["box"], d["box"]) >= share]
+        by = [j for j, d in enumerate(drawn) if piece(g, d)]
         if by:
             covered.append({"k": g["k"], "box": g["box"], "rows": g["rows"], "cols": g["cols"], "from": g.get("from"),
                             "drawn": by[0], "share": round(inside(g["box"], drawn[by[0]]["box"]), 3)})

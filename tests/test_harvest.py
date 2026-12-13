@@ -607,15 +607,22 @@ def test_drawn_grids_are_added_to_their_page_and_named(tmp_path):
     from blitz.harvest import drawn as D
     (tmp_path / "rules").mkdir()
     (tmp_path / "rules" / "grids.tsv").write_text(
-        "issue\tscan\tleaf\tcorners\trows\tcols\tby\tnote\n"
-        "1925-01-10\tafro-american-1925-01-10\t0\t[[0,0],[70,0],[70,70],[0,70]]\t7\t7\towner\thand-ruled\n", encoding="utf-8")
+        "issue\tscan\tleaf\tcorners\trows\tcols\tby\tat\tnote\n"
+        "1925-01-10\tafro-american-1925-01-10\t0\t[[0,0],[70,0],[70,70],[0,70]]\t7\t7\tClaude for the owner\t2026-12-13\thand-ruled\n", encoding="utf-8")
     rows = D.rows_of(tmp_path)
     assert rows[0]["corners"] == [[0, 0], [70, 0], [70, 70], [0, 70]] and rows[0]["rows"] == 7
     made = {D.key(rows[0]): {"rows": 7, "cols": 7, "quad": [], "box": [0, 0, 70, 70], "cells": ["." * 7] * 7,
                              "filled": False, "pitch": 10.0}}
     got = D.for_page(rows, made, "afro-american-1925-01-10", 0)
-    assert len(got) == 1 and got[0]["from"].startswith("drawn by a person (rules/grids.tsv, owner")
+    # who drew it is named as the row says (here an agent), never "a person" by default, with when
+    assert len(got) == 1 and got[0]["from"] == "drawn by Claude for the owner (rules/grids.tsv, 2026-12-13: hand-ruled)"
     assert D.for_page(rows, made, "afro-american-1925-01-10", 1) == []
+    # a file from before the `at` column still reads
+    (tmp_path / "rules" / "grids.tsv").write_text(
+        "issue\tscan\tleaf\tcorners\trows\tcols\tby\tnote\n"
+        "1925-01-10\tafro-american-1925-01-10\t0\t[[0,0],[70,0],[70,70],[0,70]]\t7\t7\towner\thand-ruled\n", encoding="utf-8")
+    old = D.rows_of(tmp_path)
+    assert D.for_page(old, made, "afro-american-1925-01-10", 0)[0]["from"] == "drawn by owner (rules/grids.tsv: hand-ruled)"
 
 
 def test_a_drawn_grid_replaces_the_finder_grids_it_covers():
@@ -631,6 +638,17 @@ def test_a_drawn_grid_replaces_the_finder_grids_it_covers():
     # a finder grid only touching a drawn one stays
     edge = {"k": 2, "box": [2300, 3500, 2700, 4095], "rows": 5, "cols": 5, "from": "answer-layout"}
     assert P.covered_by_drawn([edge], drawn) == ([edge], [])
+    # mostly inside, but not a piece of it: more rows than the drawn grid, or squares of another size, stays
+    bigger = {**short, "k": 3, "rows": 15}
+    assert P.covered_by_drawn([bigger], drawn) == ([bigger], [])
+    d_pitch = [{**drawn[0], "pitch": 60.0}]
+    small_squares = {**short, "k": 4, "rows": 11, "cols": 13, "pitch": 30.0}
+    assert P.covered_by_drawn([small_squares], d_pitch) == ([small_squares], [])
+    same_squares = {**short, "k": 5, "pitch": 58.0}
+    assert P.covered_by_drawn([same_squares], d_pitch)[1][0]["k"] == 5
+    # under the share (0.8): 70% inside stays
+    part = {"k": 6, "box": [1575, 3500, 2352, 3500 + 595 * 10 // 7], "rows": 5, "cols": 13, "from": "answer-layout"}
+    assert P.covered_by_drawn([part], drawn)[0] == [part]
 
 
 def test_clue_number_column_is_a_rule():
