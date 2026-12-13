@@ -176,6 +176,41 @@ def confirm_repeat(repo: Path, row: dict) -> dict:
     return {"added": 1}
 
 
+def confirmed_links(repo: Path, issue: str) -> dict[str, dict]:
+    """{grid: the latest decision on it} for grids whose clue link a person confirmed over failed checks (or took
+    back: agree false)."""
+    out = {}
+    for d in decisions(repo, issue):
+        if d.get("what") == "link confirmed":
+            out[d["grid"]] = d
+    return out
+
+
+def confirm_link(repo: Path, row: dict) -> dict:
+    """Record that a person looked at a counted puzzle whose clue-link checks failed and says the map's link is right
+    (the grid and the clue blocks it names are this puzzle's): count then locates it, its failed checks kept as
+    doubts beside the decision. For printing the checks cannot judge (the Afro-American's home-made grids of
+    1924-25: their own numbering, or none, and clue lists the OCR merged with the page). Reversible: a later
+    decision on the same grid is appended, the latest stands."""
+    if not (row.get("by") or "").strip():
+        raise ValueError("a confirmation needs a name (by)")
+    issue, grid = row.get("issue", ""), row.get("grid", "")
+    ct = F.load(Path(repo) / "issues" / issue, "count.json")
+    zs = {z.get("grid"): z for z in (ct or {}).get("puzzles", [])}
+    before = confirmed_links(repo, issue).get(grid)
+    if grid not in zs and not before:
+        raise ValueError("confirm only a grid count.json counted, or one decided before")
+    rec = {"at": _now(), "issue": issue, "what": "link confirmed", "grid": grid,
+           "pid": zs[grid]["pid"] if grid in zs else before["pid"],
+           **({"undoes": before["at"]} if before and not row.get("agree", True) and before.get("agree", True) else {}),
+           "agree": bool(row.get("agree", True)), "by": row["by"].strip(),
+           "source": (row.get("source") or "").strip() or "the results page (blitz puzzle serve --harvest)",
+           "count_json": F.text_sha(Path(repo) / "issues" / issue / "count.json"),
+           **({"note": row["note"]} if row.get("note") else {})}
+    _append(Path(repo) / "issues" / issue / DECISIONS, rec)
+    return {"added": 1}
+
+
 def confirmed_parts(repo: Path, issue: str) -> dict[str, dict]:
     """{grid: the latest decision on it} for grids a person said are part of another grid of the same printed puzzle
     (the grid finder split one grid in two), or not (agree false)."""
