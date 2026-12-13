@@ -814,3 +814,42 @@ def test_an_old_scan_takes_its_tiles_from_its_ocr_records(tmp_path):
     # the note, once written, wins
     HC.note_tiles(["a"], pages, 2)
     assert HC.scans_to_do(["a"], pages, 2, records=recs) == []
+
+
+def test_a_puzzle_printed_again_in_a_later_issue_is_a_confirmed_reprint(tmp_path: Path):
+    """The Richmond Planet's 1924-10-25 printed 10-18's puzzle again under its answer: count counted it as a puzzle of
+    its own (and pairing held it, no key fitting). A person's `repeat confirmed` with same_as <issue>/<grid> records the
+    black-square check with the decision and sends the folder out; another size is refused; an undo brings it back."""
+    from blitz.harvest import count as C
+    (tmp_path / "rules").mkdir()
+    (tmp_path / "rules" / "harvest.json").write_text(json.dumps(RULES), encoding="utf-8")
+    cells = ["..#..", ".....", "#...#", ".....", "..#.."]
+    for issue in ("1980-03-01", "1980-03-08"):
+        idir = tmp_path / "issues" / issue
+        idir.mkdir(parents=True)
+        pages = [{"id": "s0-L010", "s": 0, "scan": "x" + issue, "leaf": 10, "folio": 10, "records": {}, "blocks": [],
+                  "grids": [{"id": "s0-L010-g1", "box": [0, 0, 50, 50], "rows": 5, "cols": 5, "cells": cells,
+                             "filled": False, "from": "layout"}]}]
+        (idir / "pages.json").write_text(json.dumps({"version": "pages/1", "scans": [{"n": 0, "scan": "x"}], "pages": pages}),
+                                         encoding="utf-8")
+        (idir / "map.json").write_text(json.dumps({"grids": [{"grid": "s0-L010-g1", "page": "s0-L010", "kind": "crossword",
+                                                              "checks": []}], "doubts": []}), encoding="utf-8")
+        C.write(RULES, issue, tmp_path)
+    pid = "games1980-03-08-L010"
+    p = json.loads((tmp_path / "puzzles" / pid / "puzzle.json").read_text(encoding="utf-8"))
+    p["state"] = "held"   # pair held it: no key in its window fits
+    (tmp_path / "puzzles" / pid / "puzzle.json").write_text(json.dumps(p), encoding="utf-8")
+    row = {"issue": "1980-03-08", "grid": "s0-L010-g1", "by": "a", "source": "t"}
+    with pytest.raises(ValueError):   # a later issue is no source for a reprint
+        V.confirm_repeat(tmp_path, {**row, "issue": "1980-03-01", "same_as": "1980-03-08/s0-L010-g1"})
+    with pytest.raises(ValueError):   # a grid that is not a counted puzzle there
+        V.confirm_repeat(tmp_path, {**row, "same_as": "1980-03-01/s0-L099-g1"})
+    V.confirm_repeat(tmp_path, {**row, "same_as": "1980-03-01/s0-L010-g1"})
+    d = [d for d in V.decisions(tmp_path, "1980-03-08") if d["what"] == "repeat confirmed"][-1]
+    assert d["reprint"]["squares_differ"] == 0 and d["reprint"]["same_pid"] == "games1980-03-01-L010" and d["source"] == "t"
+    ct = C.write(RULES, "1980-03-08", tmp_path)
+    assert ct["puzzles"] == [] and ct["repeats_out"] == [pid]
+    p = json.loads((tmp_path / "puzzles" / pid / "puzzle.json").read_text(encoding="utf-8"))
+    assert p["state"] == "out" and p["out"].startswith("a reprint of 1980-03-01/s0-L010-g1: the same puzzle printed again")
+    V.confirm_repeat(tmp_path, {**row, "same_as": "1980-03-01/s0-L010-g1", "agree": False})
+    assert [z["pid"] for z in C.write(RULES, "1980-03-08", tmp_path)["puzzles"]] == [pid]

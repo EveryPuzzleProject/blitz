@@ -68,27 +68,31 @@ def build(rules: dict, issue: str, repo: Path) -> tuple[dict, list[dict]]:
         """The grid this one repeats, when map-collect's check passed or a person confirmed it (decisions.jsonl,
         `repeat confirmed`: an insert over the page fails the check). A repeat that failed its check, or was never
         checked (a map collected before the check), is counted as its own grid, with a doubt."""
+        c = confirmed.get(e["grid"]) or {}
+        if "/" in c.get("same_as", ""):
+            return c["same_as"]   # a reprint of another issue's puzzle (views.reprint_check): not a puzzle of its own
         if not e.get("same_as"):
             return None
         ok = e.get("repeat_ok") is True or (confirmed.get(e["grid"]) or {}).get("same_as") == e["same_as"]
         return e["same_as"] if ok else None
 
     for e in mp["grids"]:  # the map's repeats: the same printed page photographed twice in one scan
-        if repeat(e):
+        if repeat(e) and e.get("same_as"):
             twins.setdefault(e["same_as"], []).append(e["grid"])
     blocks_how = pg["version"]
     puzzles, answer_grids, not_puzzles = [], [], []
     by_grid = {e["grid"]: e for e in mp["grids"]}
     for e in mp["grids"]:
         p, g = grids[e["grid"]]
-        if e["kind"] == "answer grid" or (repeat(e) and by_grid[e["same_as"]]["kind"] == "answer grid"):
+        local = e.get("same_as") if repeat(e) == e.get("same_as") else None   # a repeat within this issue
+        if e["kind"] == "answer grid" or (local and by_grid[local]["kind"] == "answer grid"):
             # a repeat of a key stays a key: the finder may have found one copy whole and the other in pieces
             # (pair takes the best fitting copy of each key)
-            t = by_grid[e["same_as"]] if repeat(e) else e
+            t = by_grid[local] if local else e
             answer_grids.append({"id": g["id"], "page": p["id"], "scan": p["scan"], "leaf": p["leaf"], "folio": p["folio"],
                                  "box": g["box"], "rows": g["rows"], "cols": g["cols"], "filled": g["filled"],
                                  "title": e.get("title") or t.get("title", ""), "answers": e.get("answers") or t.get("answers") or {},
-                                 "twins": twins.get(g["id"], []), **({"same_as": e["same_as"]} if repeat(e) else {})})
+                                 "twins": twins.get(g["id"], []), **({"same_as": local} if local else {})})
             continue
         if repeat(e) or e["grid"] in parts:
             continue
@@ -219,14 +223,16 @@ def write(rules: dict, issue: str, repo: Path, dry: bool = False) -> dict:
     for rc in count.get("repeats_confirmed") or []:
         for d in sorted((Path(repo) / "puzzles").glob(f"*{issue}*")):
             old = F.load(d, "puzzle.json")
-            if not old or d.name in emitted or old.get("issue") != issue or old.get("state") not in ("counted", "located"):
+            # (held too: a reprint's pairing may have held it, with no key fitting in the window)
+            if not old or d.name in emitted or old.get("issue") != issue or old.get("state") not in ("counted", "located", "held"):
                 continue
             if not any(g.get("grid") == rc["grid"] for g in old.get("pages") or []):
                 continue
             old["state"] = "out"
             old["out_from"] = {"repeat_confirmed": rc["grid"], "same_as": rc["same_as"], "by": rc["by"], "at": rc["at"]}
-            old["out"] = (f"a repeat of {rc['same_as']}: the same printed page photographed again, confirmed by {rc['by']} "
-                          f"{rc['at'][:10]} (issues/{issue}/decisions.jsonl)")
+            old["out"] = ((f"a reprint of {rc['same_as']}: the same puzzle printed again in a later issue" if "/" in rc["same_as"]
+                           else f"a repeat of {rc['same_as']}: the same printed page photographed again")
+                          + f", confirmed by {rc['by']} {rc['at'][:10]} (issues/{issue}/decisions.jsonl)")
             old.setdefault("log", []).append({"at": F.now(), "step": "count", "tool": F.TOOL, "state": "out", "says": old["out"]})
             count.setdefault("repeats_out", []).append(d.name)
             if not dry:

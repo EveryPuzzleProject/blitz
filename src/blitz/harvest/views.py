@@ -149,6 +149,29 @@ def confirmed_repeats(repo: Path, issue: str) -> dict[str, dict]:
     return out
 
 
+def reprint_check(repo: Path, issue: str, z: dict, same: str) -> dict:
+    """A reprint: a puzzle printed again in a later issue (the Richmond Planet's 1924-10-25 reprints 10-18's under its
+    answer). `same` is "<issue>/<grid>", a grid count counted as a puzzle in that issue. The check is the black squares
+    of the two grids as pages.json read them: the same size, and how many squares differ. It is the evidence recorded
+    with the person's decision, not a gate (a grey half-tone can read white); a grid of another size is no reprint.
+    {error} when the grid named is not a counted puzzle there."""
+    oi, og = same.split("/", 1)
+    ct = F.load(Path(repo) / "issues" / oi, "count.json") or {}
+    other = next((x for x in ct.get("puzzles", []) if x.get("grid") == og), None)
+    if other is None or oi >= issue:
+        return {"error": f"{same} is not a puzzle count counted in an earlier issue than {issue}"}
+
+    def cells(issue, grid):
+        pg = F.load(Path(repo) / "issues" / issue, "pages.json") or {}
+        return next((g for p in pg.get("pages", []) for g in p["grids"] if g["id"] == grid), {})
+    a, b = cells(issue, z["grid"]), cells(oi, og)
+    if (a.get("rows"), a.get("cols")) != (b.get("rows"), b.get("cols")):
+        return {"error": f"{same} is {b.get('rows')}x{b.get('cols')}, this grid {a.get('rows')}x{a.get('cols')}: not a reprint"}
+    differ = sum(x != y for ra, rb in zip(a.get("cells") or [], b.get("cells") or []) for x, y in zip(ra, rb))
+    return {"same_pid": other["pid"], "size": f"{a['rows']}x{a['cols']}",
+            "squares_differ": differ, "says": f"{differ} of {a['rows'] * a['cols']} squares differ (pages.json, both read from pixels)"}
+
+
 def confirm_repeat(repo: Path, row: dict) -> dict:
     """Record that a person looked at a grid the map said repeats another, whose check did not pass (an insert over
     the page, a photo at another angle), and agrees it is the same printed page (or not: agree false). Count then
@@ -162,14 +185,17 @@ def confirm_repeat(repo: Path, row: dict) -> dict:
     z = next((z for z in (ct or {}).get("puzzles", []) if z.get("grid") == grid), None)
     named = z is not None and any(d.startswith("repeat unchecked") and f"repeats {same};" in d for d in z.get("doubts") or [])
     before = confirmed_repeats(repo, issue).get(grid)   # a grid decided before (count no longer lists a confirmed repeat)
-    if not named and not (before and before.get("same_as") == same):
+    check = reprint_check(repo, issue, z, same) if "/" in same and z is not None else None
+    if check is not None and "error" in check:
+        raise ValueError(check["error"])
+    if not named and check is None and not (before and before.get("same_as") == same):
         raise ValueError("decide only a grid count.json counted with a repeat the map named and its check did not pass, "
-                         "or one decided before")
+                         "a reprint of another issue's grid (same_as <issue>/<grid>), or one decided before")
     rec = {"at": _now(), "issue": issue, "what": "repeat confirmed", "grid": grid, "same_as": same,
-           "pid": z["pid"] if z else before["pid"],
+           "pid": z["pid"] if z else before["pid"], **({"reprint": check} if check else {}),
            **({"undoes": before["at"]} if before and not row.get("agree", True) and before.get("agree", True) else {}),
            "agree": bool(row.get("agree", True)), "by": row["by"].strip(),
-           "source": "the results page (blitz puzzle serve --harvest), what waits: counted, not located",
+           "source": (row.get("source") or "").strip() or "the results page (blitz puzzle serve --harvest), what waits: counted, not located",
            "count_json": F.text_sha(Path(repo) / "issues" / issue / "count.json"),
            **({"note": row["note"]} if row.get("note") else {})}
     _append(Path(repo) / "issues" / issue / DECISIONS, rec)
