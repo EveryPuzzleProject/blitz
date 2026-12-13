@@ -793,3 +793,49 @@ def test_a_pins_reason_names_who_said_it():
         "said to read it unsolved by Claude for the owner: 2026-12-13: read it unsolved; its key is added when found"
     assert PR.pin_said("that no key was printed", {"by": "owner", "note": ""}) == "said that no key was printed by owner"
     assert "person" not in PR.pin_said("to read it unsolved", {"by": "", "note": ""})
+
+
+def test_a_puzzle_held_for_no_key_keeps_its_reason_when_pairing_runs_again(tmp_path):
+    # the Journal and Guide, 1925-01-31: held by the first pair, then paired again: held with no reason left
+    d = tmp_path / "puzzles" / "jguide1925-01-31"
+    d.mkdir(parents=True)
+    p = {"state": "located", "pages": [{"scan": "a", "leaf": 0, "role": "grid", "area": [0, 0, 1, 1]}], "located_by": {}, "log": []}
+    (d / "puzzle.json").write_text(json.dumps(p), encoding="utf-8")
+    none = {"issue": "1925-01-31", "puzzles": [{"pid": "jguide1925-01-31", "decision": "none"}]}
+    for _ in range(2):
+        PR.apply(tmp_path, none)
+        got = json.loads((d / "puzzle.json").read_text(encoding="utf-8"))
+        assert got["state"] == "held" and got["located_by"]["held"] == [
+            "pages (solution): no printed key in the window fits the puzzle's black squares"]
+
+
+def test_a_held_puzzle_says_where_the_nearest_key_was():
+    from blitz.harvest import pair as PR
+    m = {"issue": "1925-02-07", "scan": "journal-and-guide-1925-02-07", "leaf": 0, "box": [1984, 1755, 2328, 2103],
+         "mismatches": 31, "limit": 6, "from": "drawn by Claude for the owner (rules/grids.tsv, 2026-12-13: mottled blacks)"}
+    says = PR.nearest_says(m)
+    assert "1925-02-07" in says and "drawn by Claude for the owner" in says and "31 squares disagree, at most 6" in says
+    assert PR.nearest_says(None) == ""
+
+
+def test_a_share_just_under_its_bar_does_not_print_as_the_bar():
+    from blitz.harvest import map as M
+    assert M.pct(43 / 48, 0.9) == "89.6%" and M.pct(0.95, 0.9) == "95%" and M.pct(0.9, 0.9) == "90.0%"
+
+
+def test_a_pairing_with_a_drawn_key_that_disagrees_is_held_for_a_person(tmp_path):
+    # the Courier, 1925-04-04: its key on 04-11 was drawn, only 3 blacks read from the pixels; 9 squares off
+    d = tmp_path / "puzzles" / "courier1925-04-04"
+    d.mkdir(parents=True)
+    p = {"state": "located", "pages": [{"scan": "a", "leaf": 0, "role": "grid", "area": [0, 0, 1, 1]}], "located_by": {}, "log": []}
+    (d / "puzzle.json").write_text(json.dumps(p), encoding="utf-8")
+    paired = {"issue": "1925-04-11", "source": "scan", "scan": "k", "leaf": 0, "page": "s0-L000", "box": [1, 2, 3, 4],
+              "by": "drawn grid", "drawn": "drawn by Claude for the owner (rules/grids.tsv, 2026-12-13: x)", "key": "s0-L000-g2",
+              "mismatches": 9, "relation": "next issue", "pointer": False, "title_match": True}
+    PR.apply(tmp_path, {"issue": "1925-04-04", "puzzles": [{"pid": "courier1925-04-04", "decision": "paired", "paired": paired}]})
+    got = json.loads((d / "puzzle.json").read_text(encoding="utf-8"))
+    assert got["state"] == "held" and "drawn by Claude for the owner" in got["located_by"]["held"][0]
+    assert "the drawn grid (s0-L000-g2)" in [pg for pg in got["pages"] if pg["role"] == "solution"][0]["area_from"]
+    # exact: no hold
+    PR.apply(tmp_path, {"issue": "1925-04-04", "puzzles": [{"pid": "courier1925-04-04", "decision": "paired", "paired": {**paired, "mismatches": 0}}]})
+    assert json.loads((d / "puzzle.json").read_text(encoding="utf-8"))["state"] == "located"

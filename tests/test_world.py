@@ -286,3 +286,16 @@ def test_a_key_both_readers_reject_is_recorded_and_the_puzzle_relinked(tmp_path,
 
 def test_numbers_arg():
     assert W.numbers_arg("35-37,40") == [35, 36, 37, 40]
+
+
+def test_a_title_that_is_only_the_series_heading_becomes_its_number(tmp_path):
+    # the Pittsburgh Courier, 1925: "CROSS WORD PUZZLE—NO. 1" is the paper's heading and number, not a title
+    rule = {"title_numbers": [{"pattern": r"CROSS[- ]?WORD PUZZLE\s*[-\u2014]+\s*NO\.?\s*(\d+)", "why": "the series heading", "source": "t"}],
+            "headers_not_printed": [{"header": "Title", "why": "no titles", "source": "t"},
+                                    {"header": "Author", "why": "no makers", "source": "t"}]}
+    d = make(tmp_path, "Title: CROSS WORD PUZZLE--NO. 1\n\n\n" + GRID + CLUES, rule)
+    out = settle(d, tmp_path)
+    xd = (d / "transcription.xd").read_text(encoding="utf-8")
+    assert out["decision"] == "ship" and "Number: 1" in xd and "Title:" not in xd.split("\n\n\n")[0]
+    assert any(r["rule"] == "title_numbers" for r in out["rule_applied"])
+    assert "is the series heading and its number: Number: 1" in xd

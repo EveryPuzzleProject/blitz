@@ -112,6 +112,7 @@ def run(puzzle: Path) -> dict:
             w = F.doubt_where(d.get("where", ""))
             if d.get("confidence", "").strip().lower() == "guess" and w not in called:
                 wait_on(w, f"reading {n} guessed “{d.get('wrote', '')}” ({d.get('why', '')})")
+    numbered = title_number(m["headers"], F.run_rules(puzzle))
     not_printed = headers_not_printed(m["headers"], F.run_rules(puzzle))
     for c in chk["checks"]:
         if c["ok"] is False:
@@ -159,6 +160,9 @@ def run(puzzle: Path) -> dict:
         notes.append("Left unreadable by a person: " + short(unread))
     for v in misprints:
         notes.append(f"Misprint, as printed: {v.split(':', 1)[-1]} (proposed correction: {called[v]['correction']})")
+    if numbered:
+        notes.append(f"Publication rule: {numbered['header']} “{numbered['said']}” is the series heading and its number: "
+                     f"Number: {numbered['number']}: {numbered['why']} (rules/run.json title_numbers; {numbered['source']})")
     for r in not_printed:
         notes.append(f"Publication rule: no {r['header']}: {r['why']} (rules/run.json headers_not_printed; {r['source']})")
     if ruled:
@@ -181,7 +185,8 @@ def run(puzzle: Path) -> dict:
            "misprints_waiting": held_back, "key_letters_from_sense": keyed,
            "marked_wrong": sorted(wrong), "unsettled": m["unsettled"], "doubts": doubt_rows, "waits_on": on,
            "numbers": numbers(m["grid"]),
-           **({"rule_applied": ([ruled] if ruled else []) + not_printed} if ruled or not_printed else {}),
+           **({"rule_applied": ([ruled] if ruled else []) + ([numbered] if numbered else []) + not_printed}
+              if ruled or numbered or not_printed else {}),
            "transcription": F.text_sha(puzzle / "transcription.xd"),
            "inputs": F.inputs(puzzle, [f"readings/{n}.{e}" for n in (a, b) for e in ("xd", "doubts.tsv")]
                               + ["compare.json", "trace.json", "checks.json", "calls.jsonl", F.RUN_RULES])}
@@ -210,6 +215,22 @@ def section_feature(headers: dict, rules: dict) -> dict | None:
     for r in rules.get("not_features") or [] if v else []:
         if _norm(v) == _norm(r["name"]):
             return {"rule": "not_features", "said": v, "name": r["name"], "why": r.get("why", ""), "source": r.get("source", "")}
+    return None
+
+
+def title_number(headers: dict, rules: dict) -> dict | None:
+    """The run rule `title_numbers` (rules/run.json, each {pattern, why, source}): a decided Title or Feature that is
+    only the series heading and its number ("CROSS WORD PUZZLE—NO. 1", the Pittsburgh Courier 1925) becomes
+    Number: n, and the heading is dropped. Changes `headers` in place; the record of what it did, or None."""
+    for r in rules.get("title_numbers") or []:
+        for h in ("Title", "Feature"):
+            v = headers.get(h)
+            mt = re.fullmatch(r["pattern"], v.strip(), flags=re.I) if v else None
+            if mt and not headers.get("Number"):
+                del headers[h]
+                headers["Number"] = mt.group(1)
+                return {"rule": "title_numbers", "header": h, "said": v, "number": mt.group(1), "why": r.get("why", ""),
+                        "source": r.get("source", "")}
     return None
 
 
