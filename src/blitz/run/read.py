@@ -81,7 +81,14 @@ def task_text(p: dict, names: dict[str, str]) -> str:
         lines.append("  Its clues may also be on " + ", ".join(names[f"{pg['scan']}/{pg['leaf']}"] for pg in others)
                      + "; other puzzles may share these pages: transcribe only this one.")
     sol = next((pg for pg in p["pages"] if pg["role"] == "solution"), None)
-    if sol:
+    if sol and sol.get("form") == "word list":
+        lines.append(f"  Its printed answers are on {names[sol['scan'] + '/' + str(sol['leaf'])]}, printed as a list of words, "
+                     "not a solved grid (the publication's rule for this era: the answers ran in a later issue). Find the "
+                     "list for this puzzle (its heading names the puzzle or its date) and take each answer's letters only "
+                     "from it, by the number or squares it is printed with. Say which list you used, and how you knew it, "
+                     "in notes.md (`Key used: <image name>: <why>`). If no list there is this puzzle's, write every letter "
+                     "square as `.`, solve nothing, and say so in notes.md.")
+    elif sol:
         where = f" The key that the key finder matched to this grid is outlined in {names[sol['scan'] + '/' + str(sol['leaf'])]}_where.jpg; check it is this puzzle's." if sol.get("area") else ""
         lines.append(f"  Its printed answer key is on {names[sol['scan'] + '/' + str(sol['leaf'])]}.{where}")
     elif candidates(p):

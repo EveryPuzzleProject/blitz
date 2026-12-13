@@ -90,6 +90,32 @@ def era_rank(rule: dict, rel: str) -> int:
     return len(where)
 
 
+def word_list(rule: dict, issue: str, order: list[str], pagess: dict) -> dict | None:
+    """An era whose answers ran as a list of words, not a solved grid (rules.json `keys`: `"form": "word list"`,
+    `"at"`: how many issues later; the Afro-American's own puzzles of 1924-25, answered two weeks later in a puzzle
+    corner): the page of the issue `at` issues on, as this puzzle's solution page. No pattern can fit a list, so this
+    is the rule's pairing, not a match: it has no box, and the readers are told it is a list and to check it is this
+    puzzle's (as with the World's printed pointer). None when the rule names no list, the issue is past the
+    issue list, or that issue has not one main-scan page (or one with an answers heading) to name."""
+    if rule.get("form") != "word list":
+        return None
+    j = order.index(issue) + int(rule.get("at", rule.get("window", 1)))
+    if j >= len(order) or order[j] not in pagess:
+        return None
+    ki = order[j]
+    main = [p for p in pagess[ki]["pages"] if p["s"] == 0]
+    if len(main) > 1:
+        main = [p for p in main if any(ptr["kind"] == "answer-heading" for ptr in p.get("pointers") or [])]
+    if len(main) != 1:
+        return None
+    p = main[0]
+    return {"issue": ki, "source": _src(pagess[ki], p), "scan": p["scan"], "leaf": p["leaf"], "page": p["id"], "box": None,
+            "by": "the era rule (word list)", "key": "word list", "mismatches": None, "relation": relation(issue, ki, order),
+            "pointer": False, "title_match": False, "form": "word list",
+            "how": f"the era rule (rules/harvest.json keys: answers printed as a list of words {rule.get('at', rule.get('window', 1))} "
+                   "issue(s) later, not a solved grid); no pattern can fit a list, so the readers check it is this puzzle's"}
+
+
 def pins(rules: dict) -> dict[tuple[str, int], dict]:
     """{(puzzle issue, grid leaf): pin} from rules/pins.tsv (issue, leaf, key_issue, key_scan, key_leaf, key_box,
     by, note)."""
@@ -300,6 +326,11 @@ def pair(rules: dict, repo: Path, issues: list[str], xword_ocr: Path, cache: Pat
         cands.sort(key=lambda c: c["rank"])
         rec["candidates"] = cands
         if not cands:
+            wl = word_list(rule, i, order, pagess)
+            if wl:   # no key grid fits, and the era printed its answers as a list of words: the rule's page, unchecked
+                rec["decision"] = "paired"
+                rec["paired"] = wl
+                continue
             rec["decision"] = "none"
             continue
         top = [c for c in cands if c["rank"][:4] == cands[0]["rank"][:4]]
@@ -375,7 +406,9 @@ def apply(repo: Path, pairing: dict) -> None:
             s = r["paired"]
             pages.append({"source": f"{s.get('source', 'ia')}:{s['scan']}",
                           "scan": s["scan"], "leaf": s["leaf"], "role": "solution", "area": s.get("box"),
+                          **({"form": s["form"]} if s.get("form") else {}),
                           "area_from": ("pinned by a person" if dec == "pinned" else
+                                        "no area: a list of words, not a grid, named by the era rule" if s.get("form") else
                                         f"the {s['by']} ({s['key']}): {s['mismatches']} squares disagree with the puzzle's"),
                           "how": s.get("how") or (f"paired (pair/1): {s['relation']}"
                                                   + (", the page the issue points to" if s.get("pointer") else "")

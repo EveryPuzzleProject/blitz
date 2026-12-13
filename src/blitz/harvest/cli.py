@@ -60,6 +60,20 @@ def same_content(old: dict | None, new: dict) -> bool:
     return old is not None and strip(old) == strip(new)
 
 
+def scan_env(rules: dict) -> dict:
+    """The environment for the pinned `xword-ocr pages`: the publication's `ocr.tiles` (rules/harvest.json) as
+    XWORD_OCR_TILES, which xword-ocr 1.0.1 reads (the setting goes into each page's ocr record). Small newspaper type
+    on a whole page needs the tiles (the World's pages, nyw-1914-s2); `blitz world pages` already passed them, and
+    harvest scan did not, so a publication harvested from a page folder was read whole whatever its rules said."""
+    env = {**os.environ, "PYTHONUTF8": "1"}
+    tiles = int((rules.get("ocr") or {}).get("tiles", 1) or 1)
+    if tiles > 1:
+        env["XWORD_OCR_TILES"] = str(tiles)
+    else:
+        env.pop("XWORD_OCR_TILES", None)
+    return env
+
+
 def shipped_issues(repo: Path) -> set[str]:
     """The issues with a shipped puzzle (a puzzle folder in state shipped, or a shipped.tsv row not withdrawn, which also
     covers puzzles shipped before puzzle folders): their harvest records are left alone unless named (see guarded)."""
@@ -117,7 +131,7 @@ def main(a) -> None:
                                    "--workers", str(a.workers))
             if folder:
                 args += ["--folder", str(folder)]
-            subprocess.run(args, check=True)
+            subprocess.run(args, check=True, env=scan_env(rules))
     elif a.step == "pages":
         keep, held = guarded(a, repo), []
         for i in issues:

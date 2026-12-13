@@ -530,3 +530,34 @@ def test_a_map_task_made_again_sets_the_last_agents_answer_aside(tmp_path):
     M.task({"publication": "test"}, "2000-01-01", repo, cache, out)
     assert not (out / "map.json").exists() and not (out / ".drive-task.json").exists()
     assert len(list((out / "previous").glob("*/map.json"))) == 1
+
+
+def test_scan_env_passes_the_publications_ocr_tiles(monkeypatch):
+    from blitz.harvest.cli import scan_env
+    monkeypatch.setenv("XWORD_OCR_TILES", "3")
+    assert scan_env({"ocr": {"tiles": 2}})["XWORD_OCR_TILES"] == "2"
+    assert "XWORD_OCR_TILES" not in scan_env({})                  # no rule: read whole, whatever the shell had
+    assert "XWORD_OCR_TILES" not in scan_env({"ocr": {"tiles": 1}})
+
+
+def test_word_list_era_names_the_page_of_the_issue_its_rule_says():
+    order = ["1924-12-13", "1924-12-20", "1924-12-27"]
+    page = {"id": "s0-L000", "s": 0, "scan": "afro-american-1924-12-27", "leaf": 0, "pointers": []}
+    pagess = {i: {"scans": [{"n": 0, "source": "folder"}], "pages": [dict(page, scan=f"afro-american-{i}")]} for i in order}
+    rule = {"where": ["later issue"], "window": 2, "form": "word list", "at": 2}
+    wl = PR.word_list(rule, "1924-12-13", order, pagess)
+    assert wl["issue"] == "1924-12-27" and wl["box"] is None and wl["form"] == "word list" and wl["source"] == "folder"
+    assert wl["relation"] == "later issue"
+    assert PR.word_list(rule, "1924-12-20", order, pagess) is None          # past the issue list
+    assert PR.word_list({"where": ["later issue"], "window": 2}, "1924-12-13", order, pagess) is None   # a grid era
+    two = {**pagess, "1924-12-27": {"scans": pagess["1924-12-27"]["scans"],
+                                    "pages": [page, dict(page, id="s0-L001", leaf=1)]}}
+    assert PR.word_list(rule, "1924-12-13", order, two) is None             # two pages, neither headed as answers
+
+
+def test_a_word_list_solution_tells_the_readers_it_is_a_list():
+    from blitz.run import read as RD
+    p = {"pages": [{"scan": "a", "leaf": 0, "role": "grid", "area": [0, 0, 1, 1]},
+                   {"scan": "b", "leaf": 0, "role": "solution", "area": None, "form": "word list"}]}
+    t = RD.task_text(p, {"a/0": "page1", "b/0": "page2"})
+    assert "list of words" in t and "page2" in t and "_where" not in t.split("page2")[1].split("\n")[0]
