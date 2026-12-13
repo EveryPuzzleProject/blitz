@@ -207,27 +207,40 @@ function repeatsOut(b) {
     <ul class="items">${b.repeats_out.map(w => `<li>${w.thumb ? `<span class="th" data-th="${esc(JSON.stringify(w.thumb))}"></span>` : ""}<a href="${esc(callLink(`/review/count/?pub=${w.pub}&issue=${w.issue}`))}">${esc(w.pid)}</a> ${esc(w.title || "")} <span class="muted">the same page as ${esc(w.same_as)}, confirmed by ${esc(w.by)} ${esc((w.at || "").slice(0, 10))}</span>${!SITE ? ` <button data-rp="${esc(JSON.stringify({pub: w.pub, issue: w.issue, grid: w.grid, same_as: w.same_as}))}" data-agree="0">Undo: not the same</button>` : ""}</li>`).join("")}</ul>`;
 }
 // a publication rule the run proposes (rules/run.json standing_headings, not yet decided): one question for the
-// owner, with every puzzle that waits on it; Yes / No record who decided and when in the rule
+// owner, with every puzzle that waits on it. The answer is the owner's alone: Yes / No show only on the live page and
+// only to an account in edition_publishers (as "Publish the edition"), and go to the rule_decisions table by account
+// id (site/schema-11-rule-decisions.sql), never a typed name; blitz puzzle take-rules writes it into the rule
 function rulesProposed(b) {
   if (!(b.rules_proposed || []).length) return "";
-  return `<div class="small" style="margin-top:6px"><b>Publication rules waiting for a decision</b> <span class="muted">(rules/run.json; the puzzles take the answer in at their next decide)</span></div>
-    <ul class="items">${b.rules_proposed.map(r => `<li><b>Is “${esc(r.name)}” the paper's standing heading (a ${esc(r.as)}), not each puzzle's title?</b>
+  return `<div class="small" style="margin-top:6px"><b>Publication rules waiting for the owner's decision</b> <span class="muted">(rules/run.json; answered here by the owner's account, taken in by <code>blitz puzzle take-rules</code>; the puzzles take it in at their next decide)</span></div>
+    <ul class="items">${b.rules_proposed.map(r => { const d = JSON.stringify({pub: r.pub, rule: r.rule, name: r.name, as_header: r.as}), live = RULELIVE[`${r.pub}|${r.rule}|${r.name}`];
+      return `<li><b>Should “${esc(r.name)}” be recorded as each puzzle's ${esc(r.as)} on the ${r.pids.length} puzzle(s) that print it?</b>
       <div class="small muted">${esc(r.why)} (${esc(r.source)})</div>
-      <div class="small">${r.pids.length} puzzle(s) wait on it: ${r.pids.map(p => `<a href="${esc(callLink(PAGE_OF(p)))}">${esc(p)}</a>`).join(", ")}</div>
-      ${!SITE ? `<button data-rule="${esc(JSON.stringify({pub: r.pub, rule: r.rule, name: r.name}))}" data-agree="1">Yes: a ${esc(r.as)}, not a title</button> <button data-rule="${esc(JSON.stringify({pub: r.pub, rule: r.rule, name: r.name}))}" data-agree="0">No: leave it as read</button>` : ""}</li>`).join("")}</ul>`;
+      <div class="small">waiting on it: ${r.pids.map(p => `<a href="${esc(callLink(`/review/puzzle/?p=${p}`))}">${esc(p)}</a>`).join(", ")}</div>
+      ${live ? `<div class="small">answered on the site ${esc((live.at || "").slice(0, 10))}: ${live.agree ? "yes" : "no"}; <code>blitz puzzle take-rules</code> takes it in</div>` : ""}
+      ${SITE && AM_PUBLISHER ? `<button data-rule="${esc(d)}" data-agree="1">Yes: ${esc(r.as)} on all</button> <button data-rule="${esc(d)}" data-agree="0">No: leave it as read</button>` : ""}</li>`; }).join("")}</ul>`;
 }
-const PAGE_OF = p => `/review/puzzle/?p=${p}`;
+let RULELIVE = {};
+async function ruleAnswers() {
+  if (!SITE) return;
+  try {
+    const rows = await fetch(`${SITE.supabaseUrl}/rest/v1/rule_decisions?select=pub,rule,name,agree,at&order=at`, {headers: {apikey: SITE.supabaseAnonKey}, cache: "no-cache"}).then(r => r.ok ? r.json() : []);
+    for (const r of rows) RULELIVE[`${r.pub}|${r.rule}|${r.name}`] = r;
+  } catch (e) { /* no table yet */ }
+}
 document.addEventListener("click", async ev => {
   const b = ev.target.closest("button[data-rule]");
-  if (!b) return;
-  const by = document.getElementById("who").value.trim();
-  if (!by) { alert("Type your name first (it is recorded with the decision)."); return; }
-  localStorage.setItem("blitz-name", by);
-  const r = await fetch("/api/results/decide-rule", {method: "POST", headers: {"Content-Type": "application/json"},
-    body: JSON.stringify({...JSON.parse(b.dataset.rule), by, agree: b.dataset.agree === "1"})});
-  if (!r.ok) { alert((await r.json()).error); return; }
-  b.parentElement.insertAdjacentHTML("beforeend", ` <span class="pill pass">recorded in rules/run.json: the puzzles take it in at their next decide</span>`);
-  b.parentElement.querySelectorAll("button[data-rule]").forEach(x => x.disabled = true);
+  if (!b || !SB || !AM_PUBLISHER) return;
+  const data = JSON.parse(b.dataset.rule), agree = b.dataset.agree === "1";
+  if (!confirm(agree ? `Record “${data.name}” as each puzzle's ${data.as_header}?` : `Leave “${data.name}” as the readers read it?`)) return;
+  b.disabled = true;
+  try {
+    const {data: {session}} = await SB.auth.getSession();
+    if (!session) throw new Error("not signed in");
+    const w = await SB.from("rule_decisions").upsert({...data, agree, user_id: session.user.id, note: "answered on the results page", at: new Date().toISOString()});
+    if (w.error) throw w.error;
+    await ruleAnswers(); main();
+  } catch (e) { b.disabled = false; b.insertAdjacentHTML("afterend", `<span class="small" style="color:var(--red)"> not recorded: ${esc(e.message || e)}</span>`); }
 });
 function partsOut(b) {   // a grid a person said is part of another (the finder split one printed grid in two)
   if (!(b.parts_out || []).length) return "";
@@ -429,7 +442,7 @@ async function main() {
       const t = document.createElement("span"); t.textContent = x.textContent; t.title = "this puzzle's folder is not on the site yet"; x.replaceWith(t); });
   }
 }
-publisher().then(main, main);
+Promise.all([publisher(), ruleAnswers()]).then(main, main);
 </script>
 </body>
 </html>

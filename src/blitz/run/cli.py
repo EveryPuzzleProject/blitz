@@ -13,6 +13,7 @@ steps, as the harvest's do (src/blitz/harvest/cli.py).
     serve       the puzzle page, the call and the results page on a local server; site-files: their files for R2
     site-upload  a site-files folder to R2, its puzzles/index.json and results/index.json merged with the bucket's (run/upload.py)
     take-calls  the site's calls into each puzzle's calls.jsonl
+    take-rules  the owner's answers to proposed publication rules (the live results page) into rules/run.json; give the publication repo
     record-call  a person's call relayed from chat into calls.jsonl, as the call page records it (run/calls.py relay)
     audit-how   record how the auditor checked a part (--value grids --choice "spot check" --said --source)
     audit-name  record another name (or --account, a site account) as an audit's auditor's, with --source (run/audit.py)
@@ -23,7 +24,7 @@ from __future__ import annotations
 from pathlib import Path
 
 STEPS = ["locate", "read", "collect", "compare", "trace", "adjudicate", "checks", "decide", "ship", "withdraw", "results",
-         "audit-sample", "serve", "site-files", "site-upload", "take-calls", "record-call", "attribute", "audit-name", "audit-how"]
+         "audit-sample", "serve", "site-files", "site-upload", "take-calls", "take-rules", "record-call", "attribute", "audit-name", "audit-how"]
 
 
 def add_parser(sub, fn) -> None:
@@ -233,6 +234,21 @@ def main(a) -> None:
             out = AU.draw(repo, a.batch, pids, a.seed, a.lines, a.grids, again=a.again, auditor=a.auditor,
                           why=a.why or "")
             print(f"{repo}: {out['path']}: seed {out['seed']}, drawn {out['drawn']}" + ("" if out["changed"] else " (unchanged)"))
+        return
+    if a.step == "take-rules":
+        from . import decide as D
+        from .. import ship as SH
+        import json as _json
+        rows, source = D.rule_decision_rows()
+        for repo in map(Path, a.folders):
+            pub = _json.loads((repo / "rules" / "harvest.json").read_text(encoding="utf-8")).get("publication", "")
+            out = D.take_rule_decisions(repo, rows, source, SH.rule_of(repo).owner_ids, pub)
+            print(f"{repo}: {source}: {len(out['taken'])} answer(s) taken into rules/run.json, {out['already']} taken before, "
+                  f"{len(out['refused'])} refused")
+            for name, key in out["taken"]:
+                print(f"  {name}: {key}: remake its puzzles with  blitz puzzle decide")
+            for name, why in out["refused"]:
+                print(f"  refused: {name}: {why}")
         return
     if a.step == "results":
         from . import results as RS

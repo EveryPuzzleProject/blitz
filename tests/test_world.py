@@ -374,7 +374,7 @@ def test_a_run_rule_holds_only_between_its_dates(tmp_path):
     assert decide.in_force({"until": "1914-08-30"}, "1914-08-30") and not decide.in_force({"until": "1914-08-29"}, "1914-08-30")
 
 
-def test_the_owner_answers_a_proposed_heading_rule_with_a_button(tmp_path):
+def test_only_the_owners_account_answers_a_proposed_heading_rule(tmp_path):
     from blitz.run import results as RS
     heading = {"name": "Try Your Luck With This Deep One", "as": "Feature", "why": "the same every week", "source": "t"}
     rules = {"headers_not_printed": [{"header": "Title", "why": "x", "source": "t"}, {"header": "Author", "why": "x", "source": "t"}],
@@ -385,15 +385,27 @@ def test_the_owner_answers_a_proposed_heading_rule_with_a_button(tmp_path):
     rp = RS.rules_proposed([RS.puzzle_row(d)], tmp_path)
     assert rp == [{"pub": "nyw", "rule": "standing_headings", "name": heading["name"], "as": "Feature",
                    "why": "the same every week", "source": "t", "pids": ["nyw1914-08-30"]}]
-    with pytest.raises(ValueError):   # a decision names who made it
-        decide.decide_rule(tmp_path, {"rule": "standing_headings", "name": heading["name"], "by": " "})
-    with pytest.raises(ValueError):
-        decide.decide_rule(tmp_path, {"rule": "standing_headings", "name": "no such heading", "by": "o"})
-    decide.decide_rule(tmp_path, {"rule": "standing_headings", "name": heading["name"], "by": "the owner", "agree": False})
+    owner, other = "00000000-0000-0000-0000-00000000000a", "00000000-0000-0000-0000-00000000000b"
+    row = lambda who, agree, at, **k: {"pub": "nyw", "rule": "standing_headings", "name": heading["name"], "as_header": "Feature",
+                                      "agree": agree, "user_id": who, "at": at, "note": "", **k}
+    take = lambda rows: decide.take_rule_decisions(tmp_path, rows, "supabase:t", [owner], "nyw")
+    run_json = lambda: json.loads((tmp_path / "rules" / "run.json").read_text(encoding="utf-8"))["standing_headings"][0]
+    # no local or typed path: an account that is not the owner's records nothing, whatever name it gives
+    out = take([row(other, True, "2026-12-13T10:00:00Z", note="the owner said yes")])
+    assert out["taken"] == [] and out["refused"] and "decided" not in run_json()
+    assert take([row(owner, True, "2026-12-13T10:00:00Z", pub="other")])["taken"] == []   # another publication's row
+    # a row that answered another question (the rule now proposes a different header) is refused
+    assert take([row(owner, True, "2026-12-13T10:00:00Z", as_header="Title")])["refused"]
+    out = take([row(owner, False, "2026-12-13T10:00:00Z")])
+    assert out["taken"] == [(heading["name"], "declined")] and run_json()["declined"]["account"] == owner
     assert settle(d, tmp_path)["decision"] == "wait"   # a no: the readers' difference waits as before
-    decide.decide_rule(tmp_path, {"rule": "standing_headings", "name": heading["name"], "by": "the owner"})
-    r = json.loads((tmp_path / "rules" / "run.json").read_text(encoding="utf-8"))["standing_headings"][0]
-    assert r["decided"]["by"] == "the owner" and "declined" not in r and r["was"][0]["declined"]["by"] == "the owner"
+    assert take([row(owner, False, "2026-12-13T10:00:00Z")]) == {"taken": [], "already": 1, "refused": []}
+    out = take([row(owner, False, "2026-12-13T10:00:00Z"), row(owner, True, "2026-12-13T11:00:00Z")])   # the latest stands
+    r = run_json()
+    assert out["taken"] == [(heading["name"], "decided")] and r["decided"] == {
+        "by": "owner", "account": owner, "at": "2026-12-13T11:00:00Z",
+        "source": "supabase:t rule_decisions (the results page, signed in as the owner's account)"}
+    assert "declined" not in r and r["was"][0]["declined"]["account"] == owner
     out = settle(d, tmp_path)
     assert out["decision"] == "ship" and "rule_proposed" not in out
     assert RS.rules_proposed([RS.puzzle_row(d)], tmp_path) == []

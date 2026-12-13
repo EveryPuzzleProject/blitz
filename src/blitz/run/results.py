@@ -105,7 +105,8 @@ def audit(d: Path) -> dict:
 def rules_proposed(rows: list[dict], repo: Path) -> list[dict]:
     """The publication rules the run proposes and no one has decided (decide's `rule_proposed`, rules/run.json
     standing_headings with no `decided`), each once with every puzzle that waits on it: one question for the owner,
-    answered with the results page's buttons (decide_rule), never by editing run.json by hand."""
+    answered by the owner's signed-in account on the live results page (rule_decisions), taken into run.json by
+    `blitz puzzle take-rules`, never by editing run.json by hand or a local button."""
     out: dict = {}
     for r in rows:
         rp = r.get("rule_proposed")
@@ -167,8 +168,9 @@ REPEAT = "repeat unchecked"
 ASKS = [
     ("publication rule proposed", "a publication rule the run proposes, not yet decided, would answer this (rules/run.json "
                                   "standing_headings): every puzzle it covers waits on the same question, asked once under "
-                                  "“Publication rules waiting for a decision”. Its Yes or No there records who decided and "
-                                  "when in the rule; the puzzles take it in at their next decide."),
+                                  "“Publication rules waiting for a decision”. The owner answers it on the live results page, "
+                                  "signed in; blitz puzzle take-rules records the answer in the rule (account, when), and the "
+                                  "puzzles take it in at their next decide."),
     ("no box on the page", "the trace found no box for this clue, so nobody has checked it against the scan. Open it: "
                            "the call shows the page. If the clue reads as printed, press “Both readings” (or the reading "
                            "that matches); if not, press Typed… and say what the page says."),

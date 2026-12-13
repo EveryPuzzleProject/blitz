@@ -239,7 +239,7 @@ def standing_heading(m: dict, readings: list[dict], rules: dict, issue: str = ""
     the paper printed over every puzzle, the same each week ("Try Your Luck With This Deep One", the Richmond Planet
     1924-25), which a reader may take for the Title and the other for a Feature. When every Title and Feature both
     readings and the decided headers give is that heading (case and spacing aside), the rule answers which header it
-    is: decided ({by, at}), it sets that header (`as`, Feature by default) to the heading, drops the Title, and the two
+    is: decided ({by, at}), it sets that header (`as`, Feature by default) to the heading, drops the other, and the two
     readings' difference over it settles; proposed (no `decided`), the puzzle waits on the one question, for the owner,
     in place of the readers' difference. Changes `m` in place; the record of what it did, or None."""
     for r in rules.get("standing_headings") or []:
@@ -260,30 +260,66 @@ def standing_heading(m: dict, readings: list[dict], rules: dict, issue: str = ""
     return None
 
 
-def decide_rule(repo: Path, row: dict) -> dict:
-    """A person's yes or no on a proposed publication rule (the results page's buttons): rules/run.json
-    standing_headings gets `decided` ({by, at, source}) on a yes, or `declined` on a no, and nothing else changes; the
-    puzzles it covers take it in at their next decide (run.json is one of decide's inputs). A no leaves the heading as
-    the readers read it: their differences wait as before. A later answer replaces an earlier one (the earlier is kept
-    under `was`)."""
+def take_rule_decisions(repo: Path, rows: list[dict], source: str, owner_ids, pub: str) -> dict:
+    """The owner's answers to proposed publication rules, from the live results page's table (rule_decisions,
+    site/schema-11-rule-decisions.sql), into rules/run.json: `decided` on a yes, `declined` on a no, each
+    {by: "owner", account, at, source}. The answer is the owner's alone and goes by account id, never by a name: a row
+    counts only when its account is one of `owner_ids` (the publication's fixes/ship-rule.json); any other is refused,
+    and nothing else writes a decision here (no local button, no typed name). Only this publication's rows (`pub`).
+    The latest row for a rule stands; a different answer than the one recorded replaces it, the earlier kept under
+    `was`; the same answer taken again changes nothing. A row whose question proposed another header than the rule now
+    does (`as_header`) is refused: it answered a different question. The puzzles take the answer in at their next
+    decide (run.json is one of decide's inputs). Returns {taken, already, refused}."""
     import json as _json
-    by = (row.get("by") or "").strip()
-    if not by:
-        raise ValueError("a decision needs a name (by)")
-    if row.get("rule") != "standing_headings":
-        raise ValueError("only a standing_headings rule is decided here")
     f = Path(repo) / "rules" / "run.json"
     rules = _json.loads(f.read_text(encoding="utf-8")) if f.exists() else {}
-    r = next((x for x in rules.get("standing_headings") or [] if x.get("name") == row.get("name")), None)
-    if r is None:
-        raise ValueError("rules/run.json proposes no such heading")
-    said = {"by": by, "at": F.now(), "source": (row.get("source") or "").strip() or "the results page (blitz puzzle serve)"}
-    before = {k: r.pop(k) for k in ("decided", "declined") if k in r}
-    if before:
-        r["was"] = [*r.get("was", []), before]
-    r["decided" if row.get("agree", True) else "declined"] = said
-    f.write_text(_json.dumps(rules, indent=1, ensure_ascii=False) + "\n", encoding="utf-8", newline="\n")
-    return {"rule": "standing_headings", "name": r["name"], "decided" if row.get("agree", True) else "declined": said}
+    owners = set(owner_ids or ())
+    out = {"taken": [], "already": 0, "refused": []}
+    latest: dict = {}
+    for row in sorted((r for r in rows if r.get("pub") == pub), key=lambda r: r.get("at", "")):
+        if row.get("user_id") not in owners:
+            out["refused"].append((row.get("name", ""), "not the owner's account (fixes/ship-rule.json owner_ids)"))
+            continue
+        latest[(row.get("rule"), row.get("name"))] = row
+    changed = False
+    for (rule, name), row in latest.items():
+        r = next((x for x in rules.get(rule) or [] if x.get("name") == name), None) if rule == "standing_headings" else None
+        if r is None:
+            out["refused"].append((name, f"rules/run.json proposes no such {rule}"))
+            continue
+        if row.get("as_header") and row["as_header"] != r.get("as", "Feature"):
+            out["refused"].append((name, f"answered a question about {row['as_header']}; the rule now proposes {r.get('as', 'Feature')}"))
+            continue
+        key = "decided" if row.get("agree") else "declined"
+        said = {"by": "owner", "account": row["user_id"], "at": row.get("at", ""),
+                "source": f"{source} rule_decisions (the results page, signed in as the owner's account)",
+                **({"note": row["note"]} if row.get("note") else {})}
+        if (r.get(key) or {}).get("account") == said["account"] and (r.get(key) or {}).get("at") == said["at"]:
+            out["already"] += 1
+            continue
+        before = {k: r.pop(k) for k in ("decided", "declined") if k in r}
+        if before:
+            r["was"] = [*r.get("was", []), before]
+        r[key] = said
+        out["taken"].append((name, key))
+        changed = True
+    if changed:
+        f.write_text(_json.dumps(rules, indent=1, ensure_ascii=False) + "\n", encoding="utf-8", newline="\n")
+    return out
+
+
+def rule_decision_rows() -> tuple[list[dict], str]:
+    """Every row of the site's rule_decisions table and its source, supabase:<project ref> (SUPABASE_URL and
+    SUPABASE_SERVICE_KEY); none when the table is not there yet."""
+    import urllib.error
+    from urllib.parse import urlparse
+    from ..site import _env, _rest_all
+    url, = _env("SUPABASE_URL")
+    try:
+        rows = _rest_all("rule_decisions?select=*&order=at")
+    except urllib.error.HTTPError:   # no rule_decisions table yet (site/schema-11-rule-decisions.sql not run)
+        rows = []
+    return rows, "supabase:" + (urlparse(url).hostname or url).split(".")[0]
 
 
 def section_feature(headers: dict, rules: dict, issue: str = "") -> dict | None:
