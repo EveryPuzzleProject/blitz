@@ -192,13 +192,23 @@ def word_list(rule: dict, issue: str, order: list[str], pagess: dict) -> dict | 
 
 
 def nearest_says(m: dict | None) -> str:
-    """Where the closest key of the right size was, for a puzzle held with none that fits: the person's next look
-    (the Journal and Guide's 1925-01-31: its key is printed on 02-07, drawn, but its mottled blacks read white)."""
+    """Where the closest key was, for a puzzle held with none that fits: the person's next look. A key of the right size
+    whose squares are too far off (the Journal and Guide's 1925-01-31: its key is printed on 02-07, drawn, but its
+    mottled blacks read white), or a key headed with the puzzle's title read at another size (GAMES 1988-03's Quizword:
+    the puzzle 8x15, its key 8x14, the key finder having lost its last column). The size is never loosened: the hold
+    names the key, and a person pins it (rules/pins.tsv) or the misread stage is fixed."""
     if not m:
         return ""
     src = f", {m['from']}" if m.get("from") else ""
-    return (f" (nearest: {m['issue']} {m['scan']} leaf {m['leaf']} box {m['box']}{src}: {m['mismatches']} squares"
-            f" disagree, at most {m['limit']} for a fit)")
+    where = f"{m['issue']} {m['scan']} leaf {m['leaf']} box {m['box']}{src}"
+    if m.get("key_size"):   # another size: no fit is taken, only said
+        title = f"headed “{m['title']}”, " if m.get("title_match") else ""
+        inside = (f"; its squares on the puzzle's, where it lies inside it: {m['mismatches']} disagree"
+                  if m.get("mismatches") is not None else "")
+        return (f" (nearest: a key {title}{where}, read {m['key_size']} against the puzzle's {m['grid_size']}{inside}: "
+                "a size misread, the key's or the grid's; not paired, since a key of another size is never taken: pin it "
+                "(rules/pins.tsv) once a person has checked it)")
+    return (f" (nearest: {where}: {m['mismatches']} squares disagree, at most {m['limit']} for a fit)")
 
 
 def pin_said(what: str, pin: dict) -> str:
@@ -389,12 +399,22 @@ def pair(rules: dict, repo: Path, issues: list[str], xword_ocr: Path, cache: Pat
             continue
         pb = blacks(g["cells"])
         lim = near_limit(g["rows"], g["cols"])
-        cands, misses = [], []
+        cands, misses, sizes = [], [], []
         for wi in w["win"]:
             for a in counts[wi]["answer_grids"]:
                 ap = next(p for p in pagess[wi]["pages"] if p["id"] == a["page"])
                 ag = next(x for x in ap["grids"] if x["id"] == a["id"])
                 f = answer_fit(pb, blacks(ag["cells"]))
+                titled = bool(_norm(z["title"])) and _norm(z["title"]) in (_norm(a.get("title", "")),
+                                                                         _norm((a.get("answers") or {}).get("title", "")))
+                if f is None and titled and (ag["rows"], ag["cols"]) != (g["rows"], g["cols"]):
+                    # a key headed with the puzzle's title, read at another size: never a candidate (the size is the
+                    # test), but kept to name in the hold; where it is smaller, how its squares lie inside the puzzle's
+                    inner = fit_grid(blacks(ag["cells"]), pb) if ag["rows"] <= g["rows"] and ag["cols"] <= g["cols"] else None
+                    sizes.append({"issue": wi, "scan": ap["scan"], "leaf": ap["leaf"], "box": ag["box"], "key": a["id"],
+                                  "title": a.get("title", ""), "title_match": True, "key_size": f"{ag['rows']}x{ag['cols']}",
+                                  "grid_size": f"{g['rows']}x{g['cols']}", "mismatches": inner[0] if inner else None,
+                                  "off": abs(ag["rows"] - g["rows"]) + abs(ag["cols"] - g["cols"]), "from": ag.get("from", "")})
                 if f is not None and f[0] > lim:   # the right size, too many squares off: kept to say where it was
                     misses.append({"issue": wi, "scan": ap["scan"], "leaf": ap["leaf"], "box": ag["box"], "key": a["id"],
                                    "mismatches": f[0], "limit": lim, "from": ag.get("from", "")})
@@ -444,7 +464,9 @@ def pair(rules: dict, repo: Path, issues: list[str], xword_ocr: Path, cache: Pat
                 rec["paired"] = wl
                 continue
             rec["decision"] = "none"
-            if misses:
+            if sizes:   # a key headed with its title outranks a stranger of the right size (Quizword: a 15x15 window, 29 off)
+                rec["nearest"] = min(sizes, key=lambda m: (m["off"], m["mismatches"] is None, m["mismatches"] or 0))
+            elif misses:
                 rec["nearest"] = min(misses, key=lambda m: m["mismatches"])
             if gone := not_saved(rules, i, order):
                 rec["not_saved"] = gone
