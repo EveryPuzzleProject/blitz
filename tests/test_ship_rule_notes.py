@@ -6,7 +6,7 @@ changed writes nothing (blitz #185)."""
 import hashlib
 import json
 
-from blitz.ship import AGENT, PRINTED_HEAD, plan, provenance, rule_notes, without_rule_notes, write
+from blitz.ship import AGENT, PRINTED_HEAD, plan, provenance, rule_notes, in_header_order, same_but_header_order, without_rule_notes, write
 
 from test_ship import CHECK, PLAIN, PLAIN_OCR
 from test_ship_edits import AI_BY, BOTH, P, said, shipped, xd_of
@@ -121,6 +121,56 @@ def test_a_first_ship_carries_the_rules_note_with_no_reform(tmp_path):
     assert f"{PRINTED_HEAD}\n{NOTE['text']}\n" in xd_of(repo) and "reform" not in provenance(repo)[-1]
 
 
+def _reorder(repo):
+    """The shipped xd with its header lines in another order (as apply-rules' set_header once left a header it re-added:
+    at the end, where the xd had it 2nd)."""
+    f = repo / "xd" / "games1978-03-01.xd"
+    head, sep, rest = f.read_text(encoding="utf-8").partition("\n\n")
+    lines = head.split("\n")
+    assert len(lines) > 2
+    f.write_bytes(("\n".join(lines[1:] + lines[:1]) + sep + rest).encode())
+    return f.read_bytes()
+
+
+def test_header_order_alone_is_no_change():
+    a = "Title: T\nFeature: Crossword\nAuthor: A\n\n\nAB\n"
+    assert same_but_header_order(a, "Feature: Crossword\nTitle: T\nAuthor: A\n\n\nAB\n")
+    assert not same_but_header_order(a, "Title: T\nAuthor: A\n\n\nAB\n")
+    assert not same_but_header_order(a, "Title: T\nFeature: Puzzler\nAuthor: A\n\n\nAB\n")
+    assert not same_but_header_order(a, a.replace("AB", "AC"))
+
+
+def test_a_shipped_xd_whose_headers_are_only_in_another_order_stays_as_shipped(tmp_path):
+    repo, proofs, p = shipped(tmp_path, said(AI_BY, AGENT, {}), CHECK)
+    write(repo, p, "2026-11-16")
+    was = _reorder(repo)
+    before = _tree(repo)
+    for reform in (False, True):
+        p = plan(repo, proofs, BOTH, "b", reform=reform)
+        (row,) = [r for r in p["rows"] if r["pid"] == P]
+        assert row["status"] == "shipped" and "reform" not in row
+        write(repo, p, "2026-12-13")
+    assert (repo / "xd" / "games1978-03-01.xd").read_bytes() == was
+    assert not {k for k, v in _tree(repo).items() if before.get(k) != v} & {"xd/games1978-03-01.xd", "provenance.jsonl"}
+
+
+def test_a_rule_note_on_a_shipped_xd_with_its_headers_reordered_still_needs_reform(tmp_path):
+    """The 24 Collegian puzzles of 2026-12-13: header order plus the rule's note is a note-only change, held for
+    --reform and recorded as one, not re-shipped as an ordinary change."""
+    repo, proofs, p = shipped(tmp_path, said(AI_BY, AGENT, {}), CHECK)
+    write(repo, p, "2026-11-16")
+    _reorder(repo)
+    _ruled(proofs)
+    p = plan(repo, proofs, BOTH, "b")
+    (row,) = [r for r in p["rows"] if r["pid"] == P]
+    assert row["status"] == "shipped" and row["reform"]["pending"]
+    p = plan(repo, proofs, BOTH, "b", reform=True)
+    (row,) = [r for r in p["rows"] if r["pid"] == P]
+    assert row["status"] == "shippable" and "shipped again (--reform)" in row["why"]
+    write(repo, p, "2026-12-13")
+    assert provenance(repo)[-1]["reform"]["notes"][0]["text"] == NOTE["text"]
+
+
 FEATURE_RULE = "a publication rule, not read from this page (fixes.toml [publication] feature, 1977-12-01 to 1981-05-15)"
 
 
@@ -146,7 +196,7 @@ def test_a_rule_given_header_on_a_shipped_puzzle_needs_reform_too(tmp_path):
     _feature(proofs)
     p = plan(repo, proofs, BOTH, "b")
     (row,) = [r for r in p["rows"] if r["pid"] == P]
-    assert row["status"] == "shipped" and row["reform"]["pending"] and "give Feature: Crossword" in row["why"]
+    assert row["status"] == "shipped" and row["reform"]["pending"] and "give it Feature: Crossword" in row["why"]
     assert FEATURE_RULE in row["why"] and "ship with --reform" in row["why"]
     write(repo, p, "2026-12-13")
     assert xd_of(repo) == first and len(provenance(repo)) == 1
@@ -165,7 +215,7 @@ def test_a_rule_given_header_and_note_together_need_one_reform(tmp_path):
     write(repo, p, "2026-11-16")
     _feature(proofs, note=True)
     (row,) = [r for r in plan(repo, proofs, BOTH, "b")["rows"] if r["pid"] == P]
-    assert row["status"] == "shipped" and "give Feature: Crossword and place 1 printed note(s)" in row["why"]
+    assert row["status"] == "shipped" and "give it Feature: Crossword and place 1 printed note(s)" in row["why"]
     write(repo, plan(repo, proofs, BOTH, "b", reform=True), "2026-12-13")
     r = provenance(repo)[-1]["reform"]
     assert [h["header"] for h in r["headers"]] == ["Feature"] and r["notes"][0]["text"] == NOTE["text"]
@@ -180,22 +230,21 @@ def test_a_header_no_rule_gave_re_ships_as_before(tmp_path):
     (row,) = [r for r in plan(repo, proofs, BOTH, "b")["rows"] if r["pid"] == P]
     assert row["status"] == "shippable" and "reform" not in row
 
-
-def test_a_rule_given_header_the_shipped_xd_has_elsewhere_is_a_move_and_needs_reform(tmp_path):
-    """The Collegian's 24: a person's record gave Feature: Crossword at ship, in its own place; the rule now gives the
-    same value at the end of the headers. Only the place differs: as shipped without --reform, a move with it."""
+def test_a_rule_given_header_the_shipped_xd_has_elsewhere_is_no_change(tmp_path):
+    """The Collegian's 24: the shipped xd has Feature: Crossword 2nd; the rule's packet has it at the end. Only the place
+    differs: it stays as shipped, --reform or not, nothing written."""
     repo, proofs, p = shipped(tmp_path, said(AI_BY, AGENT, {}), CHECK)
     write(repo, p, "2026-11-16")
     f = repo / "xd" / "games1978-03-01.xd"
     f.write_text(f.read_text(encoding="utf-8").replace("Title: T\n", "Title: T\nFeature: Crossword\n"), encoding="utf-8", newline="\n")
-    first = xd_of(repo)
     _feature(proofs)
-    (row,) = [r for r in plan(repo, proofs, BOTH, "b")["rows"] if r["pid"] == P]
-    assert row["status"] == "shipped" and "(there already, in another place)" in row["why"]
-    write(repo, plan(repo, proofs, BOTH, "b"), "2026-12-13")
-    assert xd_of(repo) == first
-    write(repo, plan(repo, proofs, BOTH, "b", reform=True), "2026-12-13")
-    assert provenance(repo)[-1]["reform"]["headers"][0]["moved"] is True
+    before = _tree(repo)
+    for reform in (False, True):
+        p = plan(repo, proofs, BOTH, "b", reform=reform)
+        (row,) = [r for r in p["rows"] if r["pid"] == P]
+        assert row["status"] == "shipped" and "reform" not in row
+        write(repo, p, "2026-12-13")
+    assert not {k for k, v in _tree(repo).items() if before.get(k) != v} & {"xd/games1978-03-01.xd", "provenance.jsonl"}
 
 
 def test_a_rule_header_over_another_shipped_value_is_a_change_like_any_other(tmp_path):
@@ -206,3 +255,24 @@ def test_a_rule_header_over_another_shipped_value_is_a_change_like_any_other(tmp
     _feature(proofs)
     (row,) = [r for r in plan(repo, proofs, BOTH, "b")["rows"] if r["pid"] == P]
     assert row["status"] == "shippable" and "reform" not in row
+
+
+def test_in_header_order_keeps_the_shipped_order_and_appends_the_new():
+    shipped_ = "Author: A\nTitle: T\nFeature: Crossword\n\n\nAB\n"
+    assert in_header_order("Title: T\nAuthor: B\nEditor: E\nFeature: Crossword\n\n\nAB\n", shipped_) == \
+        "Author: B\nTitle: T\nFeature: Crossword\nEditor: E\n\n\nAB\n"
+
+
+def test_a_reformed_xd_keeps_the_shipped_files_header_order(tmp_path):
+    """Under --reform the re-shipped xd has its headers where the shipped file had them, the rule's Feature after them:
+    its diff is the rule's lines alone."""
+    repo, proofs, p = shipped(tmp_path, said(AI_BY, AGENT, {}), CHECK)
+    write(repo, p, "2026-11-16")
+    _reorder(repo)
+    first = xd_of(repo)
+    _feature(proofs, note=True)
+    write(repo, plan(repo, proofs, BOTH, "b", reform=True), "2026-12-13")
+    head, new = first.partition("\n\n")[0], xd_of(repo).partition("\n\n")[0]
+    assert new == head + "\nFeature: Crossword"
+    r = provenance(repo)[-1]["reform"]
+    assert r["headers"][0]["header"] == "Feature" and r["notes"][0]["text"] == NOTE["text"]
