@@ -138,7 +138,7 @@ def main(a) -> None:
             rec = P.build(rules, i, run / "pages")
             old = F.load(repo / "issues" / i, "pages.json")
             if old and [s["page_scan"] for s in old["scans"]] == [s["page_scan"] for s in rec["scans"]] \
-                    and old.get("version") == rec["version"]:
+                    and old.get("version") == rec["version"] and old.get("clue_number_dash") == rec.get("clue_number_dash"):
                 print(f"{i}: pages.json stands (same page scans)")
                 continue
             if same_content(old, rec):   # a new VERSION that changes nothing here: the old file stands

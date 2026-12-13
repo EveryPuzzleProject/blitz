@@ -39,6 +39,10 @@ POINTERS = [
 ]
 CLUE_LINE = re.compile(r"^\s*\d{1,3}\s*[.,:)]?\s+\S")
 CLUE_NUM = re.compile(r"^\s*(\d{1,3})\s*[.,:)]?\s+\S")
+# rules/harvest.json `clue_number_dash`: a clue's number joined to its text by a dash, "1-The end", "12—To explore"
+# (1920s newspapers: the Afro-American's bought-in puzzles of 1925). A publication rule, not the default: on GAMES
+# pages 1,351 lines on 516 pages read so ("3-D glasses", page furniture), and their maps were made without them
+CLUE_NUM_DASH = re.compile(r"^\s*(\d{1,3})\s*(?:[.,:)]?\s+\S|[-\u2013\u2014]+\s*[A-Za-z])")
 HEADING = re.compile(r"^\s*(across|down)\b", re.I)
 
 
@@ -57,10 +61,11 @@ def numbers(s: str) -> list[int]:
 # ---- text blocks ------------------------------------------------------------------------------------
 
 
-def blocks(lines: list[list]) -> list[dict]:
+def blocks(lines: list[list], dash: bool = False) -> list[dict]:
     """OCR lines grouped into blocks: lines that overlap in x and follow each other closely in y. Numbered in
-    reading order (left column first, then down). Each: box, the lines' indexes, how many look like clue lines,
-    whether one is an ACROSS or DOWN heading."""
+    reading order (left column first, then down). Each: box, the lines' indexes, how many look like clue lines
+    (dash: a number and a dash count too, CLUE_NUM_DASH), whether one is an ACROSS or DOWN heading."""
+    num = CLUE_NUM_DASH if dash else CLUE_NUM
     n = len(lines)
     if not n:
         return []
@@ -91,8 +96,8 @@ def blocks(lines: list[list]) -> list[dict]:
     for g in groups.values():
         g.sort(key=lambda i: (lines[i][2], lines[i][1]))
         box = [min(lines[i][1] for i in g), min(lines[i][2] for i in g), max(lines[i][3] for i in g), max(lines[i][4] for i in g)]
-        nums = sorted({int(m.group(1)) for i in g if (m := CLUE_NUM.match(lines[i][0]))})
-        out.append({"box": box, "lines": g, "clue_lines": sum(1 for i in g if CLUE_LINE.match(lines[i][0])),
+        nums = sorted({int(m.group(1)) for i in g if (m := num.match(lines[i][0]))})
+        out.append({"box": box, "lines": g, "clue_lines": sum(1 for i in g if num.match(lines[i][0])),
                     "numbers": nums, "first": lines[g[0]][0].strip()[:60],
                     "heading": next((lines[i][0].strip().upper()[:5] for i in g if HEADING.match(lines[i][0])), None)})
     colw = max(40.0, 12 * lh)
@@ -395,7 +400,7 @@ def build(rules: dict, issue: str, scans_dir: Path) -> dict:
             boxes = [g["box"] for g in p["grids"]]
             outside = [l for l in p["lines"] if not any(b[0] <= (l[1] + l[3]) / 2 <= b[2] and b[1] <= (l[2] + l[4]) / 2 <= b[3]
                                                         for b in boxes)]
-            bl = blocks(outside)
+            bl = blocks(outside, dash=bool(rules.get("clue_number_dash")))
             grids = join_split([{"id": grid_id(s, p["leaf"], g["k"]), "box": g["box"], "quad": g["quad"], "rows": g["rows"],
                                  "cols": g["cols"], "filled": g["filled"], "cells": g["cells"], "pitch": g["pitch"],
                                  "from": g["from"]} for g in p["grids"]])
@@ -415,7 +420,8 @@ def build(rules: dict, issue: str, scans_dir: Path) -> dict:
         for ptr in p["pointers"]:
             ptr["leaves"] = sorted({lf for n in ptr["folios"] for lf in by_folio.get((p["s"], n), [])})
     return {"format": FORMAT, "version": VERSION, "issue": issue, "publication": rules["publication"],
-            "made": F.now(), "tool": F.TOOL, "scans": out_scans, "pages": pages, "duplicates": dups,
+            "made": F.now(), "tool": F.TOOL, **({"clue_number_dash": True} if rules.get("clue_number_dash") else {}),
+            "scans": out_scans, "pages": pages, "duplicates": dups,
             "counts": {"pages": len(pages), "grids": sum(len(p["grids"]) for p in pages),
                        "filled": sum(1 for p in pages for g in p["grids"] if g["filled"]),
                        "joined": sum(1 for p in pages for g in p["grids"] if g.get("joined")),

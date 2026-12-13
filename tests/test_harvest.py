@@ -572,3 +572,13 @@ def test_map_clue_pages_shows_a_clue_page_whose_grid_the_finder_missed():
     assert M.task_pages(pg) == []                                   # unchanged without the rule (GAMES, the Collegian)
     shown = M.task_pages(pg, {"map_clue_pages": True})
     assert [p["id"] for p in shown] == ["s0-L000"] and "may have missed" in shown[0]["why"][0]
+
+
+def test_clue_number_dash_is_a_rule():
+    lines = [[t, 10, 10 + 20 * k, 200, 28 + 20 * k, 0.9] for k, t in
+             enumerate(["1-The end", "12—To explore pryingly", "17--Herb used", "20 Toward", "3-4 not a clue"])]
+    plain = P.blocks(lines)
+    assert sum(b["clue_lines"] for b in plain) == 1 and [n for b in plain for n in b["numbers"]] == [20]
+    dash = P.blocks(lines, dash=True)
+    assert sum(b["clue_lines"] for b in dash) == 4
+    assert sorted(n for b in dash for n in b["numbers"]) == [1, 12, 17, 20]
