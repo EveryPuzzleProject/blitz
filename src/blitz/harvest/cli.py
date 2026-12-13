@@ -64,13 +64,29 @@ def tiles_of(rules: dict) -> int:
     return int((rules.get("ocr") or {}).get("tiles", 1) or 1)
 
 
-def scans_to_do(scans: list[str], pages: Path, tiles: int, force: bool = False) -> list[str]:
+def recorded_tiles(records: Path | None, scan: str) -> int | None:
+    """The OCR tiles a scan's pages were actually read with, from xword-ocr's own records (the publication repo's
+    pipeline/scan/<scan>.json, each page's `ocr` record's settings; no `tiles` there is 1). None when there is no
+    record, or its pages disagree."""
+    f = Path(records) / f"{scan}.json" if records else None
+    if not f or not f.exists():
+        return None
+    got = {int((st["ocr"].get("settings") or {}).get("tiles", 1) or 1)
+           for st in json.loads(f.read_text(encoding="utf-8")).values() if isinstance(st, dict) and "ocr" in st}
+    return got.pop() if len(got) == 1 else None
+
+
+def scans_to_do(scans: list[str], pages: Path, tiles: int, force: bool = False, records: Path | None = None) -> list[str]:
     """The scans to scan: those with no page scan yet, or scanned with other OCR tiles than the rules give now
-    (pages/scan-tiles.json, written by the scan step; a scan from before it was kept is taken as 1)."""
+    (pages/scan-tiles.json, written by the scan step). A scan from before that file was kept takes the tiles its OCR
+    records say it was read with (recorded_tiles), else 1: so a scan read with the rules' tiles is not read again just
+    because the note is new (the Richmond Planet, Courier, Journal and Guide, 2026-12-13: all read with 2)."""
     f = Path(pages) / "scan-tiles.json"
     was = json.loads(f.read_text(encoding="utf-8")) if f.exists() else {}
+    def had(s):
+        return int(was[s]) if s in was else (recorded_tiles(records, s) or 1)
     return [s for s in dict.fromkeys(scans)
-            if force or not (Path(pages) / f"{s}.json").exists() or int(was.get(s, 1)) != tiles]
+            if force or not (Path(pages) / f"{s}.json").exists() or had(s) != tiles]
 
 
 def note_tiles(scans: list[str], pages: Path, tiles: int) -> None:
@@ -166,7 +182,7 @@ def main(a) -> None:
     t0 = time.time()
     if a.step == "scan":
         scans = [s["scan"] for i in issues for s in R.scans(rules, i)]
-        todo = scans_to_do(scans, run / "pages", tiles_of(rules), a.force)
+        todo = scans_to_do(scans, run / "pages", tiles_of(rules), a.force, repo / "pipeline" / "scan")
         print(f"{len(scans)} scan(s), {len(todo)} to scan", flush=True)
         if todo:
             args = toolset.command(toolset.pinned(a.xword_ocr), "--records", str(repo / "pipeline"), "pages", *todo,
