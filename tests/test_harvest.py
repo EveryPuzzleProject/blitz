@@ -670,3 +670,13 @@ def test_a_scan_is_done_again_when_the_tiles_change(tmp_path):
     assert HC.scans_to_do(["a"], tmp_path, 2) == ["a"]        # scanned before the note: taken as 1
     HC.note_tiles(["a"], tmp_path, 2)
     assert HC.scans_to_do(["a"], tmp_path, 2) == [] and HC.scans_to_do(["a"], tmp_path, 1) == ["a"]
+
+
+def test_a_blank_pattern_pairs_only_with_an_answer_grid_of_its_own_size():
+    blank4 = [[False] * 4 for _ in range(4)]
+    key4 = [[False] * 4 for _ in range(4)]
+    key8 = [[c == 0 for c in range(8)] for _ in range(8)]
+    assert PR.answer_fit(blank4, key4) == (0, 0, 0)
+    assert PR.answer_fit(blank4, key8) is None             # it would fit at 0 off inside the 8x8
+    some = [[r == c for c in range(4)] for r in range(4)]
+    assert PR.answer_fit(some, key8) is not None           # a pattern with black squares still fits a window

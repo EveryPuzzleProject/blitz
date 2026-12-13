@@ -27,7 +27,7 @@ from ..run import folder as F
 from . import rules as R
 
 FORMAT = "issue-pairing/1"
-VERSION = "pair/2"  # 2: no fit for a grid with no black square (a blank pattern fits any empty patch); unsolved pins
+VERSION = "pair/2"  # 2: a grid with no black square: no page-patch fit, only an answer grid of its own size (a blank pattern fits any empty patch); unsolved pins
 DEFAULT_PITCH = (10, 60)
 
 
@@ -42,6 +42,14 @@ def blacks(cells: list[str]) -> list[list[bool]]:
 
 def mismatch(a: list[list[bool]], b: list[list[bool]], r0: int = 0, c0: int = 0) -> int:
     return sum(1 for r, row in enumerate(a) for c, x in enumerate(row) if x != b[r0 + r][c0 + c])
+
+
+def answer_fit(puz: list[list[bool]], key: list[list[bool]]) -> tuple[int, int, int] | None:
+    """fit_grid on a found answer grid, except that a puzzle with no black square (its pattern fits inside anything)
+    fits only an answer grid of its own size, whole: GAMES's blank 4x4s and picture grids keep their keys."""
+    if not any(any(r) for r in puz) and (len(key), len(key[0]) if key else 0) != (len(puz), len(puz[0])):
+        return None
+    return fit_grid(puz, key)
 
 
 def fit_grid(puz: list[list[bool]], key: list[list[bool]]) -> tuple[int, int, int] | None:
@@ -307,11 +315,11 @@ def pair(rules: dict, repo: Path, issues: list[str], xword_ocr: Path, cache: Pat
         pb = blacks(g["cells"])
         lim = near_limit(g["rows"], g["cols"])
         cands = []
-        for wi in (w["win"] if any(any(r) for r in pb) else []):
+        for wi in w["win"]:
             for a in counts[wi]["answer_grids"]:
                 ap = next(p for p in pagess[wi]["pages"] if p["id"] == a["page"])
                 ag = next(x for x in ap["grids"] if x["id"] == a["id"])
-                f = fit_grid(pb, blacks(ag["cells"]))
+                f = answer_fit(pb, blacks(ag["cells"]))
                 if f is None or f[0] > lim:
                     continue
                 cands.append({"issue": wi, "page": ap["id"], "scan": ap["scan"], "source": _src(pagess[wi], ap), "leaf": ap["leaf"], "folio": ap["folio"],
