@@ -1980,7 +1980,14 @@ def _printed_edits(head: list[str], after: list[str], edits: dict, ocr: dict | N
             done.append(k)
     if cant:
         return after, [], cant
-    new = block_lines(printed_lines(ocr or {}, review or {}, edits))
+    return _write_block(after, block_lines(printed_lines(ocr or {}, review or {}, edits))), done, cant
+
+
+def _write_block(after: list[str], new: list[str]) -> list[str]:
+    """The lines after an xd's grid with its "Printed with puzzle:" block written as `new` (block_lines()): replaced,
+    taken out with the blank lines after it when nothing is kept, or put first in the notes, after the clue lines."""
+    after = list(after)
+    at = next((i for i, ln in enumerate(after) if ln == PRINTED_HEAD), None)
     if at is not None and new:
         after[at + 1:_block(after, at)] = new
     elif at is not None:  # nothing kept any more: the block goes, with the blank lines after it (the ones before
@@ -1996,7 +2003,59 @@ def _printed_edits(head: list[str], after: list[str], edits: dict, ocr: dict | N
             after += ["", "", PRINTED_HEAD, *new]
         else:
             after[first:first] = [PRINTED_HEAD, *new, ""]
-    return after, done, cant
+    return after
+
+
+def _with_block(text: str, new: list[str]) -> str:
+    """An xd's text with its "Printed with puzzle:" block written as `new` (_write_block)."""
+    head, grid, *rest = text.replace("\r\n", "\n").rstrip("\n").split("\n\n\n")
+    after = _write_block("\n\n\n".join(rest).split("\n") if rest else [], new)
+    return head + "\n\n\n" + grid + ("\n\n\n" + "\n".join(after) if after else "") + "\n"
+
+
+def _block_of(text: str) -> list[str] | None:
+    """The lines of an xd's "Printed with puzzle:" block ([] with none); None for an xd with no notes section to read."""
+    parts = text.replace("\r\n", "\n").rstrip("\n").split("\n\n\n")
+    if len(parts) < 2:
+        return None
+    after = "\n\n\n".join(parts[2:]).split("\n") if len(parts) > 2 else []
+    at = next((i for i, ln in enumerate(after) if ln == PRINTED_HEAD), None)
+    return after[at + 1:_block(after, at)] if at is not None else []
+
+
+RULE_BY = "publication rule"  # xword-ocr pubrules note_line: a printed line its rule labelled and kept (ocr.json lines' `by`)
+
+
+def rule_notes(text: str, ocr: dict, review: dict) -> tuple[str, list[dict], str]:
+    """The printed lines a publication rule placed in the packet (xword-ocr pubrules note_line, applied by apply-rules
+    or a packet build: a line `by` "publication rule", kept) that the xd's "Printed with puzzle:" block hasn't got,
+    written into it, so the shipped xd carries the note the proof page shows, not only the edition. Returns (the
+    text, the lines placed [{n, text, label, rule}], why nothing was placed when something should have been: "" or
+    in words). Only a block that is the packet's other kept lines, as the text step wrote it, is written again."""
+    lines = printed_lines(ocr, review)
+    ruled = {ln.get("n") for ln in (ocr or {}).get("lines") or [] if ln.get("by") == RULE_BY and ln.get("keep")}
+    if not ruled:
+        return text, [], ""
+    have = _block_of(text)
+    want = block_lines(lines)
+    if have is None or have == want:
+        return text, [], ""
+    seen = set(have)
+    placed = [ln for ln in lines if ln["n"] in ruled and ln["keep"] and not set(ln["text"].split("\n")) <= seen]
+    if block_lines([{**ln, "keep": ln["keep"] and ln not in placed} for ln in lines]) != have:
+        return text, [], "the xd's printed lines aren't the packet's other kept lines, so the rule's note has no place in it"
+    src = {ln.get("n"): ln for ln in (ocr or {}).get("lines") or []}
+    return _with_block(text, want), [{"n": ln["n"], "text": ln["text"], "label": ln["label"],
+                                      "rule": src[ln["n"]].get("rule", "")} for ln in placed], ""
+
+
+def without_rule_notes(text: str, placed: list[dict]) -> str:
+    """An xd's text as it would be without the lines rule_notes() placed: their lines taken out of its block."""
+    block, drop = list(_block_of(text) or []), [t for x in placed for t in x["text"].split("\n")]
+    for t in drop:
+        if t in block:
+            block.remove(t)
+    return _with_block(text, block)
 
 
 def apply_printed(text: str, edits: dict, ocr: dict | None, review: dict | None) -> tuple[str, list[str], list[str]]:
@@ -2161,7 +2220,7 @@ def _where(proof_root: Path) -> tuple[Path, str, str]:
 
 
 def plan(repo: Path, proof_root: Path, rule: Rule, batch: str = "", site: dict | None = None, pub: str = "",
-         _grading: bool = False, scope: dict | None = None) -> dict:
+         _grading: bool = False, scope: dict | None = None, reform: bool = False) -> dict:
     """What shipping the batch would do, written nowhere: every puzzle of the run with its status
     (shipped: in xd/ as it stands; shippable: passes, not written yet; held, with the reason; out: set
     aside or not a crossword), and the xd text and provenance of each one that passes.
@@ -2170,6 +2229,10 @@ def plan(repo: Path, proof_root: Path, rule: Rule, batch: str = "", site: dict |
     packet-stale (the packet doesn't show its xd), incomplete (the ship check's: no Ready makes a
     puzzle whole), edits-differ (two reviewers changed one thing two ways), edits-unapplied (a kind of
     edit the import doesn't apply), xd-exists (xd/ has another file under its id).
+
+    reform: a shipped puzzle whose xd the publication's rules alone would change (a printed note a note_line rule
+    places: rule_notes) ships again, the reason in its provenance row's `reform`; without it, the puzzle stays as
+    shipped and its row says what --reform would change.
 
     Every row carries its grade (grade_of; `held` for a puzzle the rule would hold with every grade on, which a second
     pass of this function, _grading, works out), and the plan the digest's facts (digest).
@@ -2420,6 +2483,7 @@ def plan(repo: Path, proof_root: Path, rule: Rule, batch: str = "", site: dict |
         if partial:
             hold("candidate-partial", "a candidate list was taken into the puzzle, and it isn't whole: " + "; ".join(partial))
             continue
+        placed = []  # the printed notes the publication's rules place in the xd (ordinary puzzles: below)
         if linked(text):  # its own kinds of edit, each applied whole or the puzzle held with what can't be
             text, done, cant = apply_linked(text, edits, pk["ocr"], pk["review"])
             if cant:
@@ -2444,6 +2508,10 @@ def plan(repo: Path, proof_root: Path, rule: Rule, batch: str = "", site: dict |
                 continue
             done += sorted(k for k in edits if k.startswith("keep:"))
         else:
+            # the notes a publication rule placed (xword-ocr note_line) into the printed lines' block: the xd carries them
+            text, placed, unplaced = rule_notes(text, pk["ocr"], pk["review"])
+            if unplaced:
+                st = {**st, "why": st["why"] + f"; {unplaced}"}
             text, done = apply_edits(text, edits)
             text, ldone, cant = apply_printed(text, edits, pk["ocr"], pk["review"])
             if cant:
@@ -2464,6 +2532,7 @@ def plan(repo: Path, proof_root: Path, rule: Rule, batch: str = "", site: dict |
         row["review"] = review_of(st, pk)
         passing[pid] = {"text": text, "edits": done, "edit_values": edits, "edit_sources": sources, "standing": st, "row": row,
                         **({"partial": part} if part else {}),
+                        **({"rule_notes": placed} if placed else {}),
                         "packet": f"{rel}/{pid}", "xd_fp": review.get("xd_fp", ""), "typed": typed}
     _record_edits(passing, packs, rule)  # each one's record of every edit, its misprint notes; none without (edit-unrecorded)
     for pid, x in passing.items():
@@ -2476,7 +2545,21 @@ def plan(repo: Path, proof_root: Path, rule: Rule, batch: str = "", site: dict |
         f = repo / "xd" / f"{xdid}.xd"
         row["xdid"] = x["xdid"] = xdid
         ours = (prov.get(pid) or {}).get("xdid") == xdid
-        if f.exists() and f.read_text(encoding="utf-8") == x["text"] and ours:
+        now = f.read_text(encoding="utf-8") if f.exists() else None
+        if now is not None and ours and now != x["text"] and x.get("rule_notes") and now == without_rule_notes(x["text"], x["rule_notes"]):
+            # shipped, and the publication's rules alone would change its xd (a printed note they place): a change to a
+            # shipped xd, made only when the person shipping says so (--reform), the reason kept in its provenance row
+            notes = "; ".join(repr(n["text"]) for n in x["rule_notes"])
+            why = (f"the publication's rules place {len(x['rule_notes'])} printed note(s) in its xd ({notes}): "
+                   + "; ".join(dict.fromkeys(n["rule"] for n in x["rule_notes"] if n["rule"])))
+            if not reform:
+                row.update(status="shipped", reason="", why=f"in xd/ as {xdid}: {(prov[pid].get('shipped') or {}).get('why', '')}; "
+                           f"not shipped again: {why}; ship with --reform to put them in the shipped xd")
+                row["reform"] = {"pending": True, "why": why}
+                x["text"] = now  # what it ships as stays the shipped file (its as-shipped record, the edition's transcription)
+                continue
+            x["reform"] = {"why": why, "notes": x["rule_notes"], "was": fingerprint(now)}
+        if now is not None and now == x["text"] and ours:
             row.update(status="shipped", reason="", why=f"in xd/ as {xdid}: {(prov[pid].get('shipped') or {}).get('why', '')}")
         elif f.exists() and not ours and xdid not in rule.replace:
             row.update(reason="xd-exists", why=f"xd/{xdid}.xd is another file (an earlier import's): replace it by hand, or drop it")
@@ -2486,7 +2569,8 @@ def plan(repo: Path, proof_root: Path, rule: Rule, batch: str = "", site: dict |
                 was = by_xdid.get(xdid) or {}
                 x["replaces"] = {"xdid": xdid, "pid": was.get("pid", ""), "batch": was.get("batch", ""), "xd": fingerprint(f.read_text(encoding="utf-8"))}
             row.update(status="shippable", reason="", why=x["standing"]["why"] + (
-                f"; replaces xd/{xdid}.xd, shipped from {x['replaces']['pid'] or 'another source'}" if x.get("replaces") else ""))
+                f"; replaces xd/{xdid}.xd, shipped from {x['replaces']['pid'] or 'another source'}" if x.get("replaces") else "")
+                + (f"; shipped again (--reform): {x['reform']['why']}" if x.get("reform") else ""))
     for row in rows:  # a puzzle shipped earlier that the rule now holds: still in xd/, and said so
         p = prov.get(row["pid"])
         if row["status"] == "held" and p and (repo / "xd" / f"{p['xdid']}.xd").exists():
@@ -2494,7 +2578,8 @@ def plan(repo: Path, proof_root: Path, rule: Rule, batch: str = "", site: dict |
     if _grading:  # the pass that asks what the rule holds with every grade on: its rows are all the caller reads
         return {"rows": rows}
     # held: what the rule holds whatever the grade. This plan's own answer when it ships by every grade, else one more pass
-    would = rows if set(rule.ship_grades) >= set(SHIPS) else plan(repo, proof_root, replace(rule, ship_grades=SHIPS), batch, site, pub, _grading=True, scope=scope)["rows"]
+    would = rows if set(rule.ship_grades) >= set(SHIPS) else plan(repo, proof_root, replace(rule, ship_grades=SHIPS), batch, site, pub, _grading=True, scope=scope,
+                                                                                    reform=reform)["rows"]
     for row, w in zip(rows, would):
         held_grade(row, w)
     groups = queues(rows)
@@ -3372,7 +3457,8 @@ def write(repo: Path, p: dict, today: str = "") -> dict:
                **({"partial": x["partial"]} if x.get("partial") else {}),
                "review": x["row"].get("review", ""),  # how it was reviewed, in words: to find the rest if an error turns up
                "grade": grade_record(x["row"]),  # how far to trust it, with the doubts left open and the gaps named (formats/ship-record.md)
-               **({"replaces": x["replaces"]} if x.get("replaces") else {}),  # the earlier ship of this xdid it took the place of  # shipped as it stands: the gaps a person waived, and why  # waiting for the owner; the export never reads them
+               **({"replaces": x["replaces"]} if x.get("replaces") else {}),
+               **({"reform": x["reform"]} if x.get("reform") else {}),  # shipped again with --reform: why, the notes placed  # the earlier ship of this xdid it took the place of  # shipped as it stands: the gaps a person waived, and why  # waiting for the owner; the export never reads them
                "check": x["row"]["check"], "codes": x["row"]["codes"],
                "sources": {k: _header(x["text"], h) for k, h in (("grid", "Source"), ("clues", "Clue-Source"), ("key", "Solution-Source"))
                            if _header(x["text"], h)},
