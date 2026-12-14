@@ -10,9 +10,12 @@ Agents read a doubted key square blind from its crop (xword-ocr 0.x `key-reads`,
 a letter and `how`. When both read the same letter in the square itself, the read is recorded in the packet
 (`supplied['cell:..']`, proof-packet.md). Most reads settle the doubt: the key reader misread an E as a B, and the
 crossings agree with the read. The rest are **true conflicts**: the readers agree on the print, and the AI review
-(from the crossing words), the letter our xd had, or the published edition says another letter. Only a person can
-say which. Collegian run2, 2026-12-14: 49 squares in 32 puzzles, 7 of them in published puzzles (the 7 the
-shipped-reads table in the notes found), and the K-for-H kind in 1979-04-10.
+(from the crossing words), the AI proof review's edit, gxd's near answer, the letter our xd had, or what shipped
+says another letter. Only a person can say which. Collegian run2, 2026-12-14: 62 squares in 38 puzzles. Among them:
+the 7 published squares the shipped-reads table found; one more published square where only gxd differs
+(1979-09-07 r1c12, GMEN against gxd's TMEN); 1979-04-24's six (the print N, N, N, C, C, P against the proof
+reviewer's W, W, W, O, O, T); the K-for-H kind in 1979-04-10; and the "print against gxd" holds (BISK/OMSK,
+ENTI/ENTO, RANP/RAMP).
 
 Splits and "?" reads are not on this page: they go to a third reader first (the Collegian lane's part i). A read
 inferred from the word (`how: "word"`) is not either.

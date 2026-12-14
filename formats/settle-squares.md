@@ -24,8 +24,10 @@ It reads only what is recorded:
 - each packet's `review.json`: `supplied['cell:rRcC']`, the square's read (proof-packet.md, "An answer square read
   from the key's crop"), `findings` (the AI review's `key-misread` findings), `xd_fp`, and `cell_changes`;
 - each packet's `puzzle.xd`: the answers and clues through the square, as they stand now;
+- each packet's `ai_review.json` (the AI proof review's `review.edits`), and the run's triage `gxdcheck.json`;
 - the publication repo's `shipped.tsv` (rows `shipped` or `published`, matched to the packet by the `p=` of their
-  `proof_url`) and the edition file it names, read only when its SHA-256 is the one `shipped.tsv` records;
+  `proof_url`), the batch's as-shipped file for the packet, and the edition file `shipped.tsv` names, read only when
+  its SHA-256 is the one `shipped.tsv` records;
 - the publication repo's `fixes/ship-rule.json` (`owner`) and `fixes/decisions.jsonl` (`square:` records).
 
 **Which squares.** A `cell:` read is listed when both readings are the same letter, both say `how: "square"`, and at
@@ -34,11 +36,14 @@ least one of these says another letter:
 | source | the letter | cites |
 |---|---|---|
 | `AI review` | the `suggest` of a `key-misread` finding: the finding's own `cells` entry for the square, else its suggested answer, letter by letter, when the finding's `target` runs through the square and is as long | `review.json findings n=<n>` |
+| `proof review` | the AI proof review's edit on the square, applied at ship (`ai_review.json` `review.edits["cell:.."]`) | `ai_review.json review.edits` |
+| `gxd` | gxd's near answer for an answer through the square (triage's `gxdcheck.json`, `key_near` and `text_key_near`, at `<harvest>/triage/<run>/` beside `<harvest>/proof/<run>/`): its letter at the square, when it is as long as ours | `triage gxdcheck.json key_near` (or `text_key_near`) |
 | `before the read` | the read's `was` (the xd's letter before the read), when it is neither the read letter nor the key reader's: someone had changed the square. Who: the `cell_changes` entry that made it, or "not recorded" | `review.json supplied.was` |
-| `published` | the published edition's letter at the square | the edition file |
+| `published` | the letter that shipped: the batch's ship record's last edit on the square (`pipeline/ship/<batch>/as-shipped/<pid>.json`, `edits.packet` then `edits.records`, its `after`: the same rule as the proof page's mark, blitz #225), else the published edition's letter at the square | the as-shipped file, or the edition file |
 
 A read where the readers split, or where either read from the word (`how: "word"`), is not listed here; `left_out`
-says so. A published edition that is not the copy `shipped.tsv` records is not cited, and `left_out` says so.
+says so. Squares the readers did not settle (splits, "?") are not in the packet until the third reader's
+`record-reads` records them; the list reads them from the packet then, and shows nothing for them before. A published edition that is not the copy `shipped.tsv` records is not cited, and `left_out` says so.
 The key reader's letter (`key_read`) alone never lists a square: the read was there to correct it.
 
 Top level:
@@ -65,7 +70,7 @@ Each square:
 | `read` | `{letter, at, by, readings, context, kind}`: the read as `supplied` records it (`readings` as written: `{text, by, how}`) |
 | `image`, `box`, `square` | the key image, the crop the readers saw on it, and the square's box: `[x0, y0, x1, y1]` in the image's pixels, as the read records them |
 | `now` | the square's letter in the packet's xd now |
-| `candidates` | `[{letter, words, from}]`: one per letter said; the read letter first. `words`: `{label: answer}`, our xd's answers through the square with that letter in it. `from`: `[{source, short, detail, cites}]`, each source that says this letter (`blind readers`, `key reader`, `AI review`, `before the read`, `published`), `short` the page's line, `detail` the whole of it, `cites` the record |
+| `candidates` | `[{letter, words, from}]`: one per letter said; the read letter first. `words`: `{label: answer}`, our xd's answers through the square with that letter in it. `from`: `[{source, short, detail, cites}]`, each source that says this letter (`blind readers`, `key reader`, `AI review`, `proof review`, `gxd`, `before the read`, `published`), `short` the page's line, `detail` the whole of it, `cites` the record |
 | `across`, `down` | `{label, answer, clue, i, n}`: the answers through the square in our xd now, the square at index `i` of `n` |
 | `published` | whether the puzzle is published (an edition letter was cited) |
 | `proof` | the proof page at the square (`?p=<pid>&k=cell:<cell>`) |
@@ -118,5 +123,5 @@ review site). `undecided` settles nothing. Anyone else's answer is shown, on the
 letter) no longer settles it.
 
 Nothing reads a `square:` record to change a puzzle yet: `blitz ship` and xword-ocr 0.x pass over it (checked on
-the Collegian ledger: every standing the same with 98 of them appended). Applying a settled square is the next
+the Collegian ledger: every standing the same with 124 of them appended). Applying a settled square is the next
 slice (design/settle-squares.md).

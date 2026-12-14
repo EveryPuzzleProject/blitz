@@ -237,3 +237,45 @@ def test_the_site_build_writes_the_page_with_the_sites_config(tmp_path):
     out = site.build(tmp_path)
     page = (out / "settle" / "index.html").read_text(encoding="utf-8")
     assert '<script src="../config.js"></script>' in page and "square_calls" in page and "<!--LOCAL-->" not in page
+
+
+def test_the_proof_reviews_edit_and_gxds_near_answer_are_sources(tmp_path):
+    # laid out as a harvest is: <harvest>/proof/<run>/<pid> and <harvest>/triage/<run>/gxdcheck.json
+    d = packet(tmp_path / "proof", cells={"r2c2": cell_read(), "r1c1": cell_read(letters=("C", "C"), was="C", key_read="C")},
+               findings=[])
+    (d / "ai_review.json").write_text(json.dumps({"by": "Claude (AI proof reviewer)", "at": "2026-12-14T01:00:00Z",
+                                                  "review": {"edits": {"cell:r2c2": "w"}}}), encoding="utf-8")
+    tri = tmp_path / "triage" / "packets"
+    tri.mkdir(parents=True)
+    (tri / "gxdcheck.json").write_text(json.dumps({PID: {
+        "key_near": [{"label": "A1", "clue": "Feline", "ours": "CAT", "gxd": "BAT", "dist": 1, "n": 9}],
+        "text_key_near": [{"label": "A1", "clue": "Feline", "ours": "CAT", "gxd": "BAT", "dist": 1, "n": 9},
+                          {"label": "A4", "clue": "Mineral", "ours": "OKE", "gxd": "OKAY", "dist": 2, "n": 1}]}}), encoding="utf-8")
+    repo(tmp_path)
+    res = settle.build(tmp_path / "proof" / "packets", "pub", tmp_path / "pub", batch="b1", out=tmp_path / "list.json")
+    sq = {s["cell"]: s for s in res["squares"]}
+    pr = {c["letter"]: c for c in sq["r2c2"]["candidates"]}["W"]["from"]
+    assert [f["source"] for f in pr] == ["proof review"] and pr[0]["cites"] == "ai_review.json review.edits"
+    gx = {c["letter"]: c for c in sq["r1c1"]["candidates"]}["B"]["from"]
+    assert [f["source"] for f in gx] == ["gxd"] and "BAT" in gx[0]["short"]   # once, though both lists name it
+    # a near answer of another length says nothing about the square (OKAY against OKE)
+    assert all(f["source"] != "gxd" for c in sq["r2c2"]["candidates"] for f in c["from"])
+
+
+def test_the_shipped_letter_is_the_ship_records_last_edit_on_the_square(tmp_path):
+    packet(tmp_path, cells={"r2c2": cell_read()}, findings=[])
+    r = repo(tmp_path, published=XD)   # the edition has K, as read; the ship record says the edit made it D
+    tsv = (r / "shipped.tsv").read_text(encoding="utf-8").splitlines()
+    head = tsv[0] + "\tbatch"
+    (r / "shipped.tsv").write_text("\n".join([head, tsv[1] + "\tb1"]) + "\n", encoding="utf-8")
+    a = r / "pipeline" / "ship" / "b1" / "as-shipped"
+    a.mkdir(parents=True)
+    (a / f"{PID}.json").write_text(json.dumps({"at": "2026-12-13", "edits": {
+        "packet": [{"key": "cell:r2c2", "after": "R", "by": "text step"}],
+        "records": [{"key": "cell:r2c2", "after": "D", "by": "Claude (AI proof reviewer)", "misprint": {"printed": "K", "meant": "D"}}]}}),
+        encoding="utf-8")
+    s = build(tmp_path)["squares"][0]
+    pub = {c["letter"]: c for c in s["candidates"]}["D"]["from"][0]
+    assert pub["source"] == "published" and pub["cites"].endswith(f"as-shipped/{PID}.json edits")
+    assert "printed K, corrected to D" in pub["short"]
+    assert "R" not in {c["letter"] for c in s["candidates"]}   # the last edit on the square is what shipped

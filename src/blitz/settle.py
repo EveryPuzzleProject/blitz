@@ -36,7 +36,7 @@ LETTER = re.compile(r"[A-Z0-9#]")  # what a key square holds here: one letter, a
 CELL = re.compile(r"r(\d+)c(\d+)")
 PROOF_PAGE = "https://blitz.xwordapp.com/review/?p="
 LOCAL_TEST = "local test"  # the via of a row taken in from the local server's file: nobody's decision
-SOURCES = ("blind readers", "key reader", "AI review", "before the read", "published")
+SOURCES = ("blind readers", "key reader", "AI review", "proof review", "gxd", "before the read", "published")
 
 
 def _now() -> str:
@@ -60,11 +60,37 @@ def _shipped(repo: Path) -> dict[str, dict]:
     return out
 
 
-def _published(repo: Path, row: dict | None, r: int, c: int) -> dict | None:
-    """The published edition's letter at (r, c), citing the file and its sha256 as shipped.tsv records it. A file
-    that is not the one shipped.tsv records is not cited: None, with the mismatch said."""
+def _as_shipped(repo: Path, row: dict, pid: str, cell: str) -> dict | None:
+    """The shipped letter as the batch's ship record holds it (pipeline/ship/<batch>/as-shipped/<pid>.json): the last
+    edit recorded on the square, the packet's then the reviewers' (`edits.packet`, `edits.records`), its `after`; the
+    same rule as the proof page's mark (blitz #225, readMarks). None when the file records no edit on the square."""
+    f = Path(repo) / "pipeline" / "ship" / (row.get("batch") or "") / "as-shipped" / f"{pid}.json"
+    a = _load(f) if row.get("batch") else None
+    if not a:
+        return None
+    eds = [e for e in [*((a.get("edits") or {}).get("packet") or []), *((a.get("edits") or {}).get("records") or [])]
+           if e.get("key") == f"cell:{cell}"]
+    if not eds or not str(eds[-1].get("after") or "").strip():
+        return None
+    e = eds[-1]
+    who = e.get("by") or e.get("stage") or "a recorder not named"
+    mis = e.get("misprint") or {}
+    return {"letter": str(e["after"]).strip().upper(), "source": "published",
+            "cites": f"pipeline/ship/{row['batch']}/as-shipped/{pid}.json edits",
+            "short": f"shipped {row.get('shipped_at', '')}: the edit by {who}"
+                     + (f" (printed {mis.get('printed')}, corrected to {mis.get('meant')})" if mis else ""),
+            "detail": f"{row['status']} {row.get('shipped_at', '')}; as-shipped record {a.get('at', '')}: {e.get('note') or e.get('why') or ''}"}
+
+
+def _published(repo: Path, row: dict | None, r: int, c: int, pid: str = "", cell: str = "") -> dict | None:
+    """The published letter at (r, c): the ship record's last edit on the square (_as_shipped), else the published
+    edition's letter, citing the file and its sha256 as shipped.tsv records it. A file that is not the one shipped.tsv
+    records is not cited: no letter, with the mismatch said."""
     if not row:
         return None
+    got = _as_shipped(repo, row, pid, cell) if pid else None
+    if got:
+        return got
     f = Path(repo) / row["edition"]
     if not f.exists():
         return {"letter": "", "source": "published", "short": "not recorded", "detail": f"{row['edition']}: not in the repo",
@@ -111,10 +137,39 @@ def _side(labels: dict, at: dict, d: str, r: int, c: int) -> dict | None:
     return {"label": lab, "answer": ans, "clue": clue, "i": sq.index((r, c)), "n": len(sq)}
 
 
-def squares_of(d: Path, repo: Path, shipped: dict) -> tuple[list[dict], list[str]]:
+def _proof_review(ai: dict | None, cell: str) -> list[dict]:
+    """The AI proof review's edit on the square (the packet's ai_review.json, review.edits), applied at ship."""
+    v = str((((ai or {}).get("review") or {}).get("edits") or {}).get(f"cell:{cell}") or "").strip().upper()
+    if not v:
+        return []
+    return [{"letter": v, "source": "proof review", "cites": "ai_review.json review.edits",
+             "short": f"the AI proof reviewer's edit ({ai.get('by') or 'by: not recorded'}"
+                      + (f", {str(ai['at'])[:10]}" if ai.get("at") else "") + ")",
+             "detail": f"ai_review.json: {ai.get('by', '')} {ai.get('record', '')} {ai.get('at', '')}: edits cell:{cell} = {v}"}]
+
+
+def _gxd(g: dict, labels: dict, r: int, c: int) -> list[dict]:
+    """gxd's near answer for an answer through the square (triage's gxdcheck.json, key_near and text_key_near): the
+    letter its answer has there, when it is as long as ours."""
+    out, seen = [], set()
+    for k in ("key_near", "text_key_near"):
+        for x in g.get(k) or []:
+            sq = (labels.get(x.get("label")) or ((), "", ""))[0]
+            ans = str(x.get("gxd") or "")
+            if (r, c) not in sq or len(ans) != len(sq) or (x.get("label"), ans) in seen:
+                continue
+            seen.add((x.get("label"), ans))
+            out.append({"letter": ans[sq.index((r, c))].upper(), "source": "gxd", "cites": f"triage gxdcheck.json {k}",
+                        "short": f"{x['label']} {ans} in gxd ({x.get('n', '?')} times) for '{x.get('clue', '')}'",
+                        "detail": f"{x['label']}: ours {x.get('ours', '')}, gxd {ans}, {x.get('n', '?')} times, distance {x.get('dist', '?')}"})
+    return out
+
+
+def squares_of(d: Path, repo: Path, shipped: dict, gxd: dict | None = None) -> tuple[list[dict], list[str]]:
     """(the squares to settle in one packet, notes on reads left out and why)."""
     from .squares import label_clues, parse_xd
     rev = _load(d / "review.json") or {}
+    gxd = gxd or {}
     cells = {k[5:]: v for k, v in (rev.get("supplied") or {}).items() if k.startswith("cell:")}
     if not cells or not (d / "puzzle.xd").exists():
         return [], []
@@ -139,13 +194,15 @@ def squares_of(d: Path, repo: Path, shipped: dict) -> tuple[list[dict], list[str
             notes.append(f"{d.name} {cell}: read from the word by a reader (inferred), not in the square: left out")
             continue
         others = _ai(rev.get("findings"), labels, r, c, cell)
+        others += _proof_review(_load(d / "ai_review.json"), cell)
+        others += _gxd(gxd.get(d.name) or {}, labels, r, c)
         was = str(v.get("was") or "").upper()
         if was and was not in (read, str(v.get("key_read") or "").upper()):
             by = next((x.get("by", "") for x in reversed(changes) if x.get("cell") == cell and str(x.get("now", "")).upper() == was), "")
             others.append({"letter": was, "source": "before the read", "cites": "review.json supplied.was",
                            "short": f"our xd had {was}" + (f", set by {by}" if by else ""),
                            "detail": f"the xd's letter before the read{f', by {by}' if by else ' (who set it: not recorded)'}"})
-        pub = _published(repo, shipped.get(d.name), r, c)
+        pub = _published(repo, shipped.get(d.name), r, c, d.name, cell)
         if pub:
             others.append(pub)
         notes += [f"{d.name} {cell}: {o['detail']}" for o in others if not o["letter"]]
@@ -190,9 +247,11 @@ def build(packets: Path, pub: str, repo: Path, batch: str = "", pids: list[str] 
     if not dirs:
         raise Stop(f"No {pub} packets in {packets}.")
     shipped = _shipped(repo)
+    # triage's gxd check for this run, where it sits beside the run's packets (<harvest>/triage/<run>/gxdcheck.json)
+    gxd = _load(packets.parent.parent / "triage" / packets.name / "gxdcheck.json") or {}
     squares, notes = [], []
     for d in dirs:
-        s, n = squares_of(d, repo, shipped)
+        s, n = squares_of(d, repo, shipped, gxd)
         squares += s
         notes += n
     ledger = records(repo)
