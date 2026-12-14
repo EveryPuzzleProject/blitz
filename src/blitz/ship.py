@@ -2796,6 +2796,11 @@ NOTES_HEAD = "Answer key corrected:"  # the xd notes block ship writes: one line
 EDIT_STAGE = "proof review"
 READING, UNCLASSED, DECISION, KEY_FIX = "reading", "unclassed", "decision", "key correction"  # an applied edit's class
 TYPED = "typed"  # a clue a person typed where the packet had no text for it (filled_by): nothing was read, so not a reading fix
+INFERRED = "inferred from the words"  # an applied edit's class: a key letter illegible in the print, taken from its crossing words
+INFERRED_HEAD = "Answer key illegible:"  # the xd notes block ship writes: one line per key letter inferred from its words
+INFERRED_STAGE = "inferred from the words"
+INFERRED_VIA = ("recorded in the packet by xword-ocr record-reads: illegible in the key (three blind readers, no two alike "
+                "in the square), the only letter its crossing words take")
 TYPED_HEAD = "Typed by hand:"  # the xd notes block ship writes: one line per clue a person typed where none was read
 # Whose misprint marks take effect: the owner's and the AI proof reviewer's (2026-11-11), and since 2026-11-13 any
 # person's (Rule.marks "people", the default; counts_for). With Rule.marks "owner", a helper's or a guest's is a
@@ -3593,6 +3598,37 @@ def read_in_records(ocr: dict, pid: str = "") -> list[dict]:
     return out
 
 
+def inferred_squares(review: dict, text: str, pid: str = "") -> tuple[list[str], list[dict]]:
+    """The key letters that ship inferred, not read (owner, 2026-12-14, "yes go ahead with the three-part solution for
+    conflicts", part ii; his 2026-12-08 precedent: letter fixes publish unconfirmed with a note): each square the packet
+    records as illegible (review.json's illegible['cell:...'], xword-ocr record-reads) with a letter its crossing words
+    give, where the xd that ships has that letter. Returns (the notes for the xd's INFERRED_HEAD block, the edit
+    records: class INFERRED). A square whose shipped letter is another (a reviewer's edit) has neither: triage holds
+    that puzzle (key-corrected-unread)."""
+    _, grid, _ = _read(text)
+    notes, recs = [], []
+    for key, row in sorted((review.get("illegible") or {}).items(),
+                           key=lambda kv: tuple(int(n) for n in re.findall(r"\d+", kv[0]))):
+        m = re.fullmatch(r"cell:r(\d+)c(\d+)", key)
+        letter = str(row.get("letter") or "").upper() if isinstance(row, dict) else ""
+        if not (m and letter):
+            continue
+        r, c = int(m[1]) - 1, int(m[2]) - 1
+        if not (r < len(grid) and c < len(grid[r]) and grid[r][c] == letter):
+            continue
+        note = str(row.get("note") or f"The answer key's square {key[5:].upper()} is illegible in the print; its letter "
+                   f"{letter} is inferred from the crossing words, not read.").rstrip()
+        note += " No person has confirmed it."
+        notes.append(note)
+        recs.append({"key": key, "what": "key square", "class": INFERRED, "before": str(row.get("was") or ""), "after": letter,
+                     "by": str(row.get("by") or ""), "kind": "ai", "via": INFERRED_VIA, "at": str(row.get("at") or ""),
+                     "stage": INFERRED_STAGE, "note": note, "words": row.get("words") or {},
+                     "evidence": {"proof": f"{PROOF_PAGE}{pid}&k={key}", **({"image": row["image"], "box": row["box"]} if row.get("box") else {}),
+                                  "readings": row.get("readings") or [], "fits": row.get("fits") or [],
+                                  **({"key_read": row["key_read"]} if row.get("key_read") else {})}})
+    return notes, recs
+
+
 def _record_edits(passing: dict, packs: dict, rule: Rule) -> None:
     """Every passing puzzle's xd as it ships (a clue's or header's misprint as printed, a misprinted key letter
     corrected and noted), its edit records and its corrections; a puzzle with an edit that has no whole record
@@ -3637,6 +3673,13 @@ def _record_edits(passing: dict, packs: dict, rule: Rule) -> None:
         reads = read_records(packs[pid]["review"], packs[pid]["xd"], e["text"], pid, {h["key"] for h in e["records"]})
         x.update(edit_records=read_in_records(packs[pid]["ocr"], pid) + reads + e["records"], corrections=e["corrections"], notes=e["notes"], text=e["text"],
                  proposals=e.get("proposals") or [])
+        # a key letter illegible in the print ships as its crossing words give it, said in the xd's notes and kept on
+        # the list to return to (blitz inferred-squares)
+        inf_notes, inf_recs = inferred_squares(packs[pid]["review"], x["text"], pid)
+        if inf_notes:
+            x["text"] = with_notes(x["text"], inf_notes, INFERRED_HEAD)
+            x["edit_records"] = x["edit_records"] + inf_recs
+            x["row"]["inferred"] = [{"key": h["key"], "letter": h["after"], "words": h["words"], "note": h["note"]} for h in inf_recs]
         if x["proposals"]:
             x["row"]["proposals"] = [{k: p[k] for k in ("key", "printed", "meant", "what", "says", "status", "kind")} for p in x["proposals"]]
         # what the packet's puzzle.xd doesn't show: the ship record carries it, the proof page draws it
@@ -3677,6 +3720,21 @@ def backfill(repo: Path, p: dict, today: str = "") -> list[dict]:
 
 
 # ---- writing -------------------------------------------------------------------------------
+
+def inferred_list(repo: Path) -> list[dict]:
+    """The list to return to (owner, 2026-12-14): every key letter that shipped inferred from its crossing words, not
+    read (an edit record of class INFERRED in a standing provenance row): {xdid, pid, key, letter, words, readings,
+    proof (the row on the proof page), note, at}."""
+    out = []
+    for r in provenance(repo):
+        for h in (r.get("edits") or {}).get("records") or []:
+            if h.get("class") == INFERRED:
+                ev = h.get("evidence") or {}
+                out.append({"xdid": r["xdid"], "pid": r.get("pid", ""), "key": h["key"], "letter": h.get("after", ""),
+                            "words": h.get("words") or {}, "readings": ev.get("readings") or [], "proof": ev.get("proof", ""),
+                            "note": h.get("note", ""), "at": h.get("at", "")})
+    return sorted(out, key=lambda x: (x["pid"], x["key"]))
+
 
 def provenance(repo: Path) -> list[dict]:
     """provenance.jsonl's standing rows: the last one written for each xdid."""
@@ -4107,6 +4165,8 @@ def as_shipped(p: dict, rec: dict, public: bool = True) -> dict[str, dict]:
             "proposals": [pub(q) for q in x.get("proposals", [])],
             # clues a person typed where no text was read: in the xd's notes too (TYPED_HEAD)
             "typed": [pub(t) for t in x.get("typed") or []],
+            # key letters illegible in the print, shipped as their crossing words give them: in the xd's notes too (INFERRED_HEAD)
+            "inferred": (x.get("row") or {}).get("inferred") or [],
             # its grade, as the record's row has it: how far to trust this text, the doubts left open, the gaps named
             "grade": grade_record(row),
             "printed": _printed(pk["ocr"], pk["review"], {k: v for k, v in (x.get("edit_values") or {}).items() if k in x["edits"]}),

@@ -898,6 +898,20 @@ def cmd_proof_ready(a) -> None:
           f"{packets} --write` ships by it; commit and push the publication repo")
 
 
+def cmd_inferred_squares(a) -> None:
+    from . import ship
+
+    repo = Path(a.repo or f"../{a.pub}").resolve()
+    rows = ship.inferred_list(repo)
+    if a.json:
+        print(json.dumps(rows, indent=1, ensure_ascii=False))
+        return
+    for x in rows:
+        print(f"{x['pid']} {x['key'][5:]}: {x['letter']} from {', '.join(f'{k} {v}' for k, v in x['words'].items())}; "
+              f"read {', '.join((y.get('text') or '?') + '/' + (y.get('how') or '-') for y in x['readings'])}  {x['proof']}")
+    print(f"{len(rows)} key letter(s) shipped inferred from their words, not read ({repo / 'provenance.jsonl'})")
+
+
 def cmd_ship_export(a) -> None:
     from . import ship
 
@@ -1150,6 +1164,12 @@ def main(argv=None) -> None:
                                                          "this does not publish the edition (the owner's Publish the edition on the batch page does)")
     q.add_argument("--json", action="store_true")
     q.set_defaults(fn=cmd_ship)
+    q = sub.add_parser("inferred-squares", help="the list to return to: every key letter that shipped inferred from its "
+                       "crossing words (illegible in the key), from provenance.jsonl")
+    q.add_argument("pub")
+    q.add_argument("--repo", help="the publication's checkout (default ../<pub>)")
+    q.add_argument("--json", action="store_true")
+    q.set_defaults(fn=cmd_inferred_squares)
     q = sub.add_parser("ship-export", help="the gxd export of the publication's shipped puzzles, as files: nothing is sent")
     q.add_argument("pub")
     q.add_argument("--dest", required=True, help="where to write it, e.g. ../blitz-work/gxd-export-games")
