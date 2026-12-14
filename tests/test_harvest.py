@@ -1500,3 +1500,133 @@ def test_a_features_rule_gives_a_series_one_kind(tmp_path: Path, monkeypatch):
     rules2 = {**rules, "scope": RULES["scope"]}
     z = C.build(rules2, "1980-03-01", tmp_path)[0]["puzzles"][0]
     assert (z["kind"], z["state"], z["letter_grid"]) == ("arrowword", "out", True)
+
+
+def _shipped_folder(tmp_path: Path, pid: str = "p1", extra_lb: dict | None = None) -> tuple[Path, dict]:
+    d = tmp_path / "puzzles" / pid
+    d.mkdir(parents=True)
+    p = {"id": pid, "state": "shipped", "decision": {"decision": "ship", "grade": "clean"},
+         "pages": [{"role": "grid", "scan": "x", "leaf": 28, "area": [1, 2, 3, 4]},
+                   {"role": "clues", "scan": "x", "leaf": 28, "area": [5, 6, 7, 8]}],
+         "located_by": {"pairing": {"decision": "choose"}, **(extra_lb or {})},
+         "shipped": {"xdid": "x1992-02-01c"}, "log": []}
+    (d / "puzzle.json").write_text(json.dumps(p), encoding="utf-8")
+    return d, p
+
+
+PIN = {"pid": "p1", "decision": "pinned",
+       "paired": {"issue": "1992-02-01", "source": "ia", "scan": "x", "leaf": 39, "box": [3080, 740, 4361, 2035],
+                  "how": "said which key this is (a pin) by someone", "pinned": True}}
+
+
+def test_a_pin_reaches_a_shipped_folder_and_changes_only_its_solution_page(tmp_path: Path):
+    """A pin for a folder already shipped (a `choose` pairing the readers settled by eye) gives it the pinned key as
+    its solution page; its state, decision, shipped record and other pages stand, and the candidates go."""
+    d, p = _shipped_folder(tmp_path, extra_lb={"solution_candidates": [{"scan": "x", "leaf": 39, "box": [1, 1, 9, 9]}]})
+    PR.apply(tmp_path, {"issue": "1992-02-01", "puzzles": [PIN]})
+    q = json.loads((d / "puzzle.json").read_text(encoding="utf-8"))
+    assert q["state"] == "shipped" and q["decision"] == p["decision"] and q["shipped"] == p["shipped"]
+    assert [g for g in q["pages"] if g["role"] != "solution"] == p["pages"]
+    sol = [g for g in q["pages"] if g["role"] == "solution"]
+    assert len(sol) == 1 and sol[0]["leaf"] == 39 and sol[0]["area"] == [3080, 740, 4361, 2035]
+    assert sol[0]["area_from"] == "pinned in rules/pins.tsv"
+    assert "solution_candidates" not in q["located_by"] and q["located_by"]["pairing"]["decision"] == "pinned"
+    assert len(q["log"]) == 1 and "trace runs again" in q["log"][0]["says"] and "state" not in q["log"][0]
+    PR.apply(tmp_path, {"issue": "1992-02-01", "puzzles": [PIN]})   # the same pin again: no write, no log line
+    assert json.loads((d / "puzzle.json").read_text(encoding="utf-8")) == q
+
+
+def test_a_pin_replaces_a_wrong_solution_page_of_a_shipped_folder(tmp_path: Path):
+    """A shipped folder paired to the wrong key (a window of one box drawn over three keys) gets the pinned key in its
+    place: one solution page, the pinned one."""
+    d, p = _shipped_folder(tmp_path)
+    p["pages"].append({"role": "solution", "scan": "x", "leaf": 40, "area": [1731, 859, 4317, 3460], "area_from": "finder"})
+    (d / "puzzle.json").write_text(json.dumps(p), encoding="utf-8")
+    PR.apply(tmp_path, {"issue": "1992-02-01", "puzzles": [PIN]})
+    q = json.loads((d / "puzzle.json").read_text(encoding="utf-8"))
+    sol = [g for g in q["pages"] if g["role"] == "solution"]
+    assert len(sol) == 1 and sol[0]["area"] == PIN["paired"]["box"] and "was x leaf 40" in q["log"][-1]["says"]
+
+
+def test_a_pairing_that_is_not_a_pin_never_reaches_a_shipped_folder(tmp_path: Path):
+    """Only a pin (a person's word on which key) reaches a folder past `located`: a fitted pairing leaves it alone."""
+    d, p = _shipped_folder(tmp_path)
+    rec = {"pid": "p1", "decision": "paired", "candidates": [],
+           "paired": {"scan": "x", "leaf": 2, "box": [1, 2, 3, 4], "by": "key finder", "key": "k", "mismatches": 0,
+                      "relation": "same issue", "pointer": False, "title_match": False}}
+    PR.apply(tmp_path, {"issue": "1992-02-01", "puzzles": [rec]})
+    assert json.loads((d / "puzzle.json").read_text(encoding="utf-8")) == p
+    PR.apply(tmp_path, {"issue": "1992-02-01", "puzzles": [{**PIN, "carried": "a folder already worked on"}]})
+    assert json.loads((d / "puzzle.json").read_text(encoding="utf-8")) == p   # a carried pin record is not applied
+
+
+def _pinned(area):
+    return {"pages": [{"role": "solution", "area": area, "area_from": "pinned in rules/pins.tsv",
+                       "how": "said which key this is (a pin) by Claude: why"},
+                      {"role": "grid", "area": [0, 0, 10, 10], "area_from": "the grid finder"}]}
+
+
+def test_a_pinned_key_box_names_the_pin_and_says_it_was_not_compared():
+    """A pinned area divided evenly names the pin, not the key finder, and says its black squares were not compared
+    with the grid (no key fit limited to a box yet); a grid page that is not pinned keeps the tool's words."""
+    from blitz.run import trace as T
+    pin = [100, 100, 400, 400]
+    cells = T.even_boxes(pin, 3, 3)
+    sq = {"solution": {"tightness": "loose", "from": T.FINDERS_OUTLINE + ", divided evenly", "cells": cells, "black_mismatches": None},
+          "grid": {"tightness": "loose", "from": T.FINDERS_OUTLINE + ", divided evenly", "cells": T.even_boxes([0, 0, 10, 10], 3, 3)}}
+    T.pinned_from(sq, _pinned(pin))
+    f = sq["solution"]["from"]
+    assert f.startswith("the area pinned in rules/pins.tsv (said which key this is (a pin) by Claude: why), divided evenly")
+    assert T.PIN_UNCHECKED in f and "key finder" not in f and sq["solution"]["cells"] == cells
+    assert sq["grid"]["from"] == T.FINDERS_OUTLINE + ", divided evenly"
+
+
+def test_a_matching_grid_outside_the_pin_is_not_the_key():
+    """xword-ocr's trace takes any grid on the page whose black squares match exactly, before the area: a twin grid
+    below the pinned printed key (GAMES October 1992 leaf 44, the solver's handwritten grid) must not stand for the
+    key. The pinned box is divided evenly instead, with no mismatch count from the other grid."""
+    from blitz.run import trace as T
+    pin, twin = [3097, 718, 4382, 2009], [3097, 2225, 4382, 3507]
+    sq = {"solution": {"tightness": "tight", "black_mismatches": 0, "cells": T.even_boxes(twin, 15, 15),
+                       "from": "the grid finder (layout/11 x): grid 15x15, every black square where the readings have one"}}
+    T.pinned_from(sq, _pinned(pin))
+    s = sq["solution"]
+    assert s["tightness"] == "loose" and s["black_mismatches"] is None and s["cells"] == T.even_boxes(pin, 15, 15)
+    assert s["from"].startswith("the area pinned in rules/pins.tsv") and "not used, outside the pinned box: the grid finder" in s["from"]
+    # the same grid inside the pin stands, its words saying so
+    sq = {"solution": {"tightness": "tight", "black_mismatches": 0, "cells": T.even_boxes([3110, 730, 4370, 2000], 15, 15),
+                       "from": "the grid finder (layout/11 x): grid 15x15"}}
+    T.pinned_from(sq, _pinned(pin))
+    assert sq["solution"]["tightness"] == "tight" and sq["solution"]["cells"] == T.even_boxes([3110, 730, 4370, 2000], 15, 15)
+    assert sq["solution"]["from"].endswith("the grid lies inside the area pinned in rules/pins.tsv (said which key this is (a pin) by Claude: why)")
+
+
+def test_xword_ocr_trace_words_and_division_are_the_ones_pinned_from_expects():
+    """pinned_from recognises xword-ocr trace's words for an area divided evenly and divides a pinned box as it does:
+    the pinned toolset's (xword-ocr 1.1.0) wording and numbers, read from its source."""
+    from blitz import toolset
+    from blitz.run import trace as T
+    try:
+        src = (toolset.pinned(None) / "src" / "xword_ocr" / "trace.py").read_text(encoding="utf-8")
+    except Exception:
+        pytest.skip("the pinned xword-ocr toolset is not at $XWORD_OCR (or ~/Projects/xword-ocr)")
+    assert '"the key finder\'s outline (puzzle.json pages[].area), divided evenly"' in src
+    ns: dict = {}
+    body = src[src.index("def even_boxes"):src.index("def trace_squares")]
+    exec(body, ns)
+    assert ns["even_boxes"]([3097, 718, 4382, 2009], 15, 15) == T.even_boxes([3097, 718, 4382, 2009], 15, 15)
+
+
+def test_a_form_only_reship_from_a_pin_says_which_pin():
+    """A re-ship whose only change is the Solution-Source line a pinned key page brings says so in its provenance row,
+    naming the pin, and carries decide's verdict (the transcription is the shipped one)."""
+    from blitz.run import ship as S
+    p = {"pages": [{"role": "solution", "scan": "x", "leaf": 39, "area": [1, 2, 3, 4], "area_from": "pinned in rules/pins.tsv",
+                    "how": "said which key this is (a pin) by Claude: why"}]}
+    drift = "--- a\n+++ b\n@@ -6,0 +7 @@\n+Solution-Source: https://archive.org/details/x/page/n39/mode/2up\n"
+    fc = S.form_change(p, drift, {"xd_fp": "abc"})
+    assert fc["why"].startswith("the key page came from a pin (x leaf 39 [1, 2, 3, 4]): said which key this is (a pin) by Claude")
+    assert fc["added"] == ["Solution-Source: https://archive.org/details/x/page/n39/mode/2up"] and fc["removed"] == []
+    assert fc["was"] == "abc" and fc["verdict"].startswith("carried")
+    p["pages"][0]["area_from"] = "the key finder"
+    assert S.form_change(p, drift, {})["why"].startswith("the form alone changed")
