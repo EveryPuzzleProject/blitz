@@ -2955,7 +2955,7 @@ function addRow(s, key, label, box, flags = [], src = null) {
     // the recorded source crop is the row's evidence as it is: no wider view is worked out around it
     const cap = document.createElement('div');
     cap.className = 'srccap';
-    cap.textContent = `${sup.readings ? 'The crop this was read from' : 'The crop the text step read this from'}: ${sup.from}` + (sup.lines ? (sup.lines[0] === sup.lines[1] ? `, line ${sup.lines[0]}` : `, lines ${sup.lines[0]}–${sup.lines[1]}`) + ' from its top' : '');
+    cap.textContent = (sup.readings ? `The crop this was read from: ${sup.from}` : `The crop the text step read this from: ${sup.from}`) + (sup.lines ? (sup.lines[0] === sup.lines[1] ? `, line ${sup.lines[0]}` : `, lines ${sup.lines[0]}–${sup.lines[1]}`) + ' from its top' : '');
     sc.append(cap, scanLink(im, box), stageLink(im));
   } else if (box) {
     const hh = history(key), who = hh.length > 1 ? hh[hh.length - 1].who : '';
