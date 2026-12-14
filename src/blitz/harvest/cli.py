@@ -116,7 +116,7 @@ def scan_env(rules: dict) -> dict:
     XWORD_OCR_TILES, which xword-ocr 1.0.1 reads (the setting goes into each page's ocr record). Small newspaper type
     on a whole page needs the tiles (the World's pages, nyw-1914-s2); `blitz world pages` already passed them, and
     harvest scan did not, so a publication harvested from a page folder was read whole whatever its rules said."""
-    env = {**os.environ, "PYTHONUTF8": "1"}
+    env = toolset.grid_env(rules, {**os.environ, "PYTHONUTF8": "1"})   # and its grid settings (grid.shaded_blocks)
     tiles = tiles_of(rules)
     if tiles > 1:
         env["XWORD_OCR_TILES"] = str(tiles)

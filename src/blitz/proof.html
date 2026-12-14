@@ -838,10 +838,29 @@ async function aiRound(fp) {
     + (Object.keys(edits).length ? `: it changed ${Object.entries(edits).map(([k, v]) => `${k} to “${v}”`).join(', ')}` : '')
     + (comments.length ? ` and left ${comments.length} comment(s)` : '') + '.';
   const from = ai.record ? ` (the ledger's ${ai.record} record${ai.at ? ', ' + when(ai.at) : ''})` : '';
-  return [{who, ai: true, stale: !same, edits: same ? {...edits} : {}, comments: same ? [...comments] : [],
+  return [{who, ai: true, xd: ai.xd_fp || '', stale: !same, edits: same ? {...edits} : {}, comments: same ? [...comments] : [],
     typos: same ? r.typos || [] : [], key_corrections: same ? r.key_corrections || [] : [],
     summary: [stale, ai.answer === 'ready' ? 'Said ready.' : ai.answer === 'notready' ? 'Said not ready.' : '', ...bad, r.note].filter(Boolean).join(' ') + from}];
 }
+
+// <carried-rules> (pure; tests/test_proof_carried.py runs this block under node)
+// Why a verdict made on an earlier version of the puzzle still counts on this one, from what the packet records
+// (review.json): its xd_fp_same lists the version's fingerprint, and its xd_fp_rules (xword-ocr proofpacket.carried,
+// apply-rules) names the publication rules whose header lines are the only change. Nothing here compares the
+// versions. A packet that carries a version with no xd_fp_rules says the rule is not recorded: a packet made before
+// the record, or one where only how we made the puzzle differs. '' when the verdict was made on this version, or
+// on one the packet doesn't carry (that round is stale, and says so itself).
+function carriedBy(xd, rev) {
+  const fp = rev?.xd_fp || '';
+  if (!xd || !fp || xd === fp || !(rev.xd_fp_same || []).includes(xd)) return '';
+  const rules = rev.xd_fp_rules || [];
+  if (!rules.length) return `Made on an earlier version of the puzzle (xd ${xd}) that this packet carries (review.json's xd_fp_same), `
+    + 'so it counts on this one. Which publication rule carried it: not recorded (xd_fp_rules).';
+  return `Made on an earlier version of the puzzle (xd ${xd}); it counts on this one because the only change since is `
+    + rules.map(r => `${r.header}: ${r.value}`).join(', ') + ', added by a publication rule (review.json\'s xd_fp_rules): '
+    + rules.map(r => r.rule || 'the rule not recorded').join('; ') + '.';
+}
+// </carried-rules>
 
 // what a field held before any reviewer: the OCR's reading
 function base(key) {
@@ -1179,7 +1198,8 @@ function render() {
   if (summaries.length) {
     const s = document.createElement('section');
     s.innerHTML = `<h2>What earlier reviewers said</h2><div style="padding:10px 14px" class="margin">` +
-      summaries.map(r => noteHtml(r, r.summary) + (r === rounds[0] ? findingsList() : '')).join('') + '</div>';
+      summaries.map(r => noteHtml(r, r.summary) + (carriedBy(r.xd, rev) ? `<div class="note carried" style="border-left-color:${r.color}"><span class="by" style="color:${r.color}">${esc(r.who)}: why it still counts</span>${esc(carriedBy(r.xd, rev))}</div>` : '')
+        + (r === rounds[0] ? findingsList() : '')).join('') + '</div>';
     main.append(s);
   }
   if (ocr.lines && ocr.evidence && rev.model !== 'xword-ocr assembly') main.append(opsList());

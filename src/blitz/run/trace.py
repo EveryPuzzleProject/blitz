@@ -210,7 +210,8 @@ def run_fit(jobs: list[dict], records: Path, cache: Path, xword_ocr: Path) -> di
                                extra=extra)
         for _ in range(2):   # once more on a failure: a GPU busy with another job fails the call now and then
             p = subprocess.run(args, check=False, capture_output=True, text=True, encoding="utf-8", errors="replace",
-                               env={**os.environ, "PYTHONIOENCODING": "utf-8"})
+                               env=toolset.grid_env(toolset.repo_rules(toolset.records_repo(records)),
+                                                   {**os.environ, "PYTHONIOENCODING": "utf-8"}))
             if p.returncode == 0 and out.exists():
                 return {f["id"]: f for f in json.loads(out.read_text(encoding="utf-8"))["fits"]}
         raise RuntimeError(f"xword-ocr fit-keys failed (exit {p.returncode}): {(p.stderr or p.stdout)[-2000:]}")
@@ -258,7 +259,8 @@ def run_tool(req: dict, records: Path, store: Path, cache: Path, xword_ocr: Path
         args = toolset.command(xo, "--records", str(records), "trace", str(rq), "--out", str(out), "--cache", str(cache),
                                "--store", str(store))
         p = subprocess.run(args, check=False, capture_output=True, text=True, encoding="utf-8", errors="replace",
-                           env={**os.environ, "PYTHONIOENCODING": "utf-8"})
+                           env=toolset.grid_env(toolset.repo_rules(toolset.records_repo(records)),
+                                                   {**os.environ, "PYTHONIOENCODING": "utf-8"}))
         if p.returncode != 0 or not out.exists():
             raise RuntimeError(f"xword-ocr trace failed: {(p.stderr or p.stdout)[-2000:]}")
         return json.loads(out.read_text(encoding="utf-8"))

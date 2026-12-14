@@ -538,6 +538,8 @@ def test_scan_env_passes_the_publications_ocr_tiles(monkeypatch):
     assert scan_env({"ocr": {"tiles": 2}})["XWORD_OCR_TILES"] == "2"
     assert "XWORD_OCR_TILES" not in scan_env({})                  # no rule: read whole, whatever the shell had
     assert "XWORD_OCR_TILES" not in scan_env({"ocr": {"tiles": 1}})
+    assert scan_env({"grid": {"shaded_blocks": True}})["XWORD_SHADED_BLOCKS"] == "1"   # the World's blocks
+    assert "XWORD_SHADED_BLOCKS" not in scan_env({})
 
 
 def test_word_list_era_names_the_page_of_the_issue_its_rule_says():
@@ -654,6 +656,15 @@ def test_drawn_grids_are_read_again_by_a_new_xword_ocr(tmp_path, monkeypatch):
     assert len(runs) == 2 and list(got.values())[0]["code"] == "xword-ocr==1.1.0"   # a new release reads it again
     store = json.loads((run / "pages" / "drawn.json").read_text(encoding="utf-8"))
     assert [v["code"] for v in store.values()] == ["xword-ocr==1.1.0"]
+    # the publication's grid settings: a changed one reads the squares again, with it set, and is recorded
+    (tmp_path / "rules" / "harvest.json").write_text('{"grid": {"shaded_blocks": true}}', encoding="utf-8")
+    envs = []
+    monkeypatch.setattr(D.subprocess, "run", lambda cmd, check, env: (envs.append(env), fake_run(cmd, check, env)))
+    got = D.cells(tmp_path, run, folder, tmp_path, code="xword-ocr==1.1.0")
+    assert len(runs) == 3 and envs[-1].get("XWORD_SHADED_BLOCKS") == "1"
+    assert list(got.values())[0]["settings"] == {"shaded_blocks": True}
+    D.cells(tmp_path, run, folder, tmp_path, code="xword-ocr==1.1.0")
+    assert len(runs) == 3   # same settings: kept
 
 
 def test_a_confirmed_link_is_recorded_and_reversible(tmp_path):
@@ -1044,6 +1055,12 @@ def test_a_reprint_whose_check_failed_needs_a_note(tmp_path: Path):
     d = [d for d in V.decisions(tmp_path, "1980-03-08") if d["what"] == "repeat confirmed"][-1]
     assert d["reprint"]["ok"] is False and d["reprint"]["squares_differ"] == 10 and d["note"].startswith("the same title")
     C.write(RULES, "1980-03-08", tmp_path)
+    # decided again on the grid now out: the failed check is carried (#205), and still needs a note
+    with pytest.raises(ValueError, match="needs a note"):
+        V.confirm_repeat(tmp_path, {**row, "by": "b"})
+    V.confirm_repeat(tmp_path, {**row, "by": "b", "note": "seen again: the same clues"})
+    d2 = [d for d in V.decisions(tmp_path, "1980-03-08") if d["what"] == "repeat confirmed"][-1]
+    assert d2["reprint"]["ok"] is False and d2["reprint"]["carried_from"] == d["at"] and d2["note"] == "seen again: the same clues"
     V.confirm_repeat(tmp_path, {**row, "agree": False})   # an undo needs no note
     assert [d for d in V.decisions(tmp_path, "1980-03-08") if d["what"] == "repeat confirmed"][-1]["agree"] is False
 
@@ -1263,6 +1280,13 @@ def test_a_reprint_of_a_puzzle_outside_the_publication_names_its_gxd_file(tmp_pa
     assert p["state"] != "out" and p["located_by"]["doubts"][0].startswith("reprint unchecked")
     # made again where the corpus is: checked, and out
     V.confirm_repeat(tmp_path, {**row, "same_as": "gxd:nyw1913-12-21"})
+    assert C.write(RULES, issue, tmp_path)["puzzles"] == []
+    assert json.loads((tmp_path / "puzzles" / pid / "puzzle.json").read_text(encoding="utf-8"))["state"] == "out"
+    # decided again on the grid already out: count no longer lists it, so the check made before is carried (#197)
+    first = [d for d in V.decisions(tmp_path, issue) if d["what"] == "repeat confirmed"][-1]
+    V.confirm_repeat(tmp_path, {**row, "same_as": "gxd:nyw1913-12-21", "by": "b"})
+    d = [d for d in V.decisions(tmp_path, issue) if d["what"] == "repeat confirmed"][-1]
+    assert d["by"] == "b" and d["reprint"]["ok"] is True and d["reprint"]["carried_from"] == first["at"]
     assert C.write(RULES, issue, tmp_path)["puzzles"] == []
     assert json.loads((tmp_path / "puzzles" / pid / "puzzle.json").read_text(encoding="utf-8"))["state"] == "out"
 

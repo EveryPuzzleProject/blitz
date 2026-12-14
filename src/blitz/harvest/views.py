@@ -250,6 +250,9 @@ def confirm_repeat(repo: Path, row: dict) -> dict:
              outside_check(repo, issue, z, same, row.get("gxd")) if outside(same) else None) if z is not None else None
     if check is not None and "error" in check:
         raise ValueError(check["error"])
+    carried = z is None and check is None and before and before.get("same_as") == same and before.get("reprint")
+    if carried:   # decided again on a grid already out: count no longer lists it, so keep the check made before
+        check = {**before["reprint"], "carried_from": before["at"]}
     if check is not None and check.get("ok") is False and row.get("agree", True) and not (row.get("note") or "").strip():
         raise ValueError(f"the reprint check did not pass ({check.get('says', '')}): a decision over it needs a note "
                          "saying what other evidence it stands on (--note)")
