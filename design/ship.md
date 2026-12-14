@@ -30,14 +30,60 @@ One function, `ship.standing()`. Its options are `ship.Rule`, read from the publ
 `fixes/ship-rule.json` and overridden on the command line.
 
 1. The owner's own latest decision wins: the later of the batch page's Ship / Hold and their
-   own proof page's Ready / Not ready. A proof record is the owner's when its `via` is neither
-   `review site` nor `agent review` (their own tools), or when it was made on the review site
-   under one of the names in the rule's `owner` list. It overrides a Not ready by anyone else,
+   own proof page's Ready / Not ready. Which proof records are the owner's is an allow list
+   (below, "Who can give a Ready"). It overrides a Not ready by anyone else,
    earlier or later; the reason then says so ("over a Not ready by ..., given after it").
 2. Otherwise any Not ready that stands holds the puzzle for the owner: a person's, whatever
    version it was given on, or the AI proof reviewer's on the current version.
 3. Otherwise one person's Ready ships it.
 4. Otherwise it waits for a Ready.
+
+### Who can give a Ready
+
+`ship.kind_of` says whose a ledger record is, by its `via` matched exactly (an allow list, since
+2026-12-14). The owner's:
+
+- `review site`, made under one of the names in the rule's `owner` list (any other name there is
+  a helper's);
+- `watch`: the maintainer's own local tools (xword-ocr 0.x's, and the remedy loop's records);
+- `blitz cli`: the owner's own run of `blitz proof-ready` (or `edition-publish`), by
+  `<owner> (blitz cli)`;
+- `agent for the owner`: an agent's run of `blitz proof-ready` on the owner's word, by
+  `Claude for the owner`, only with his words quoted verbatim and the real day he said them
+  (`owner_said: {quote, on}`; edition.owner_said). Without them it counts for nothing.
+
+`agent review` is the AI proof reviewer's (or the ship check's, by `the ship check`). Anything
+else counts as nobody's (kind `none`): no `via`, a label cased or spaced differently, any other
+label. Before 2026-12-14 everything that was neither `review site` nor `agent review` counted as
+the owner's, so a record written by hand with any label was his. Two older forms keep what they
+had then, so that no standing on a real ledger changes (checked on every publication's ledger,
+`blitz ship`'s dry run for the Collegian before and after: identical):
+
+- the GAMES set-asides of 2026-12-02..04 with `via: "owner's word"`, which record his word in
+  `setaside.source`, not `owner_said`;
+- the Collegian's 11 `via: "conversion"` records (2026-12-13: the AI reviewer's Readies rewritten
+  into the page's header keys by its batch manager, `converted` says from what). They count as the
+  owner's, as they did. They are the AI's, and counting them so is a decision for the owner: as
+  the AI's, 10 of the 11 puzzles keep their status (4 shipped, 6 held proof-stale; only the rule
+  and the reason's words change) and collegian1977-01-20 goes from shipped to held (no-ready).
+
+**From the command line** (since 2026-12-14): `blitz proof-ready <pub> --packets <run's proof
+packets> --pid <pid> [--pid ...] [--not-ready] [--note "..."] [--write]` writes a `proof:<pid>`
+record in the publication's ledger, the shape of a review-site Ready with no edits, comments or
+marks, on the packet's current version (its review.json `xd_fp`), so it goes stale like any Ready
+when the puzzle changes. Nothing is applied with it: the packet's xd is what ships. The two modes
+are `blitz edition-publish`'s (Publishing the edition, From the command line): the owner's own
+shell records him (`blitz cli`); an agent's shell is refused unless it quotes him (`--owner-said
+"<his words>" --said-on YYYY-MM-DD`, a real day no later than today) and records `Claude for the
+owner` with the quote. As there, the shell is a guard against mistakes, not a security boundary.
+The dry run (no `--write`) names the version and what `standing()` says now and would say after
+(the rule without the grade; `blitz ship`'s dry run says the rest); a second run on the same
+version writes nothing. `--not-ready` records his Not ready, which holds the puzzle (owner-hold)
+on every version until he says otherwise. The ship record's `said` carries the quote (`said:
+{quote, on}`), and the batch page and the proof page (The xd as it will ship) show who, when and
+the quote; the public copy names `<owner> (blitz cli)` "the owner", as it names his review-site
+account. This loosens the owner's Ready as it loosened Publish the edition: he can give it from a
+device where he isn't signed in, and the quote in the ledger is what an auditor checks it against.
 
 A Ready counts only for the version of the puzzle it was given on (the packet's `xd_fp`, or one
 of `xd_fp_same`). An AI reviewer's Not ready goes stale the same way (since 2026-11-11): once a
