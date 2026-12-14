@@ -2595,10 +2595,20 @@ def plan(repo: Path, proof_root: Path, rule: Rule, batch: str = "", site: dict |
         now = f.read_text(encoding="utf-8") if f.exists() else None
         if now is not None and ours and now != x["text"]:
             x["text"] = in_header_order(x["text"], now)  # its headers where the shipped file has them: a move is no change
-        heads, base = [], x["text"]
+        heads, base, unread = [], x["text"], x["text"]
         if now is not None and ours and now != x["text"]:
+            # printed lines read again from their crops since it shipped (a reading fix, recorded in the packet): shipped
+            # again for that reason, its own, said in the provenance row (`reread`); compared without them for the rest
+            unread, undone = undo_reads(x["text"], packs[pid]["review"])
+            if undone:
+                x["reread"] = {"why": "printed line(s) read again from the crop and corrected: " + "; ".join(
+                    f"{r['line']} \u201c{r['was']}\u201d \u2192 \u201c{r['now']}\u201d, recorded by {r['by']}" for r in undone),
+                    "lines": [{k: r[k] for k in ("key", "was", "now", "by", "at")} for r in undone], "was": fingerprint(now)}
             heads, base = rule_headers_added(x["text"], now, rule_headers(packs[pid]["ocr"]))
             base = without_rule_notes(base, x["rule_notes"]) if x.get("rule_notes") else base
+            base = undo_reads(base, packs[pid]["review"])[0]
+        if unread == now:  # the reads alone: nothing a rule gives is new
+            heads, base = [], x["text"]
         if now is not None and ours and now != x["text"] and (heads or x.get("rule_notes")) and base == now:
             # shipped, and the publication's rules alone would change its xd (header lines they give where it had none:
             # the standing Feature, Byline, Author; printed notes they place): a change to a shipped xd, made only when the
@@ -2613,6 +2623,7 @@ def plan(repo: Path, proof_root: Path, rule: Rule, batch: str = "", site: dict |
                 row.update(status="shipped", reason="", why=f"in xd/ as {xdid}: {(prov[pid].get('shipped') or {}).get('why', '')}; "
                            f"not shipped again: {why}; ship with --reform to put them in the shipped xd")
                 row["reform"] = {"pending": True, "why": why}
+                x.pop("reread", None)  # not shipped again: the reads wait with the rest
                 x["text"] = now  # what it ships as stays the shipped file (its as-shipped record, the edition's transcription)
                 continue
             x["reform"] = {"why": why, **({"headers": heads} if heads else {}),
@@ -2628,7 +2639,8 @@ def plan(repo: Path, proof_root: Path, rule: Rule, batch: str = "", site: dict |
                 x["replaces"] = {"xdid": xdid, "pid": was.get("pid", ""), "batch": was.get("batch", ""), "xd": fingerprint(f.read_text(encoding="utf-8"))}
             row.update(status="shippable", reason="", why=x["standing"]["why"] + (
                 f"; replaces xd/{xdid}.xd, shipped from {x['replaces']['pid'] or 'another source'}" if x.get("replaces") else "")
-                + (f"; shipped again (--reform): {x['reform']['why']}" if x.get("reform") else ""))
+                + (f"; shipped again (--reform): {x['reform']['why']}" if x.get("reform") else "")
+                + (f"; shipped again: {x['reread']['why']}" if x.get("reread") else ""))
     for row in rows:  # a puzzle shipped earlier that the rule now holds: still in xd/, and said so
         p = prov.get(row["pid"])
         if row["status"] == "held" and p and (repo / "xd" / f"{p['xdid']}.xd").exists():
@@ -3339,6 +3351,63 @@ def packet_edits(ocr: dict, review: dict) -> list[dict]:
 READ_IN_STAGE = "re-place"  # xword-ocr read the owner's fixes into the packet before review (linkedends.hint)
 
 
+READ_STAGE = "read from the crop"  # a reading recorded in the packet after its review (xword-ocr record-reads)
+READ_VIA = "recorded in the packet by xword-ocr record-reads: read blind from the crop, applied at ship"
+
+
+def line_reads(review: dict) -> list[dict]:
+    """The printed lines read again from their crops and recorded in the packet (xword-ocr record-reads, a line's read:
+    review.json's line_changes, its crop and readings in supplied['line:B<n>']), one per line: {key, line, was (the text
+    before the first read), now (the last), by, why, at, row (the supplied row)}. Only a line whose correction is still
+    the last read's text: a later correction by anything else is that thing's."""
+    out: dict[str, dict] = {}
+    for c in review.get("line_changes") or []:
+        if not (isinstance(c, dict) and isinstance(c.get("line"), str) and isinstance(c.get("now"), str)):
+            continue
+        k = "line:" + c["line"]
+        out[k] = {"key": k, "line": c["line"], "was": out[k]["was"] if k in out else str(c.get("was") or ""), "now": c["now"],
+                  "by": str(c.get("by") or ""), "why": str(c.get("why") or ""), "at": str(c.get("at") or "")}
+    fixed, sup = review.get("corrections") or {}, review.get("supplied") or {}
+    return [{**r, "row": sup.get(k) if isinstance(sup.get(k), dict) else {}} for k, r in out.items() if fixed.get(k) == r["now"]]
+
+
+def read_records(review: dict, packet_xd: str, text: str, pid: str = "", done: set | None = None) -> list[dict]:
+    """The edit records for printed lines read again from their crops (line_reads): the owner's case 1, a reading fix
+    (ship-edit-records: "applied by blitz ship, provenance only"), one per line whose new text the shipped xd's printed
+    block has and the packet's xd doesn't (a line the packet's xd already holds as read is in its version, and was
+    reviewed as such). Credited to whoever recorded it (`by`: "Claude for the owner", quoting the owner's decision), not
+    to the text step or the AI reviewer; evidence: the crop and the blind readings. done: keys a Ready's own edit records."""
+    shipped, packed = _block_of(text) or [], _block_of(packet_xd) or []
+    out = []
+    for r in line_reads(review):
+        lines = r["now"].split("\n")
+        if r["key"] in (done or set()) or not all(t in shipped for t in lines) or all(t in packed for t in lines):
+            continue
+        row = r["row"]
+        out.append({"key": r["key"], "what": "printed line", "class": READING, "before": r["was"], "after": r["now"],
+                    "by": r["by"], "kind": "ai", "via": READ_VIA, "at": r["at"], "stage": READ_STAGE, **({"why": r["why"]} if r["why"] else {}),
+                    "evidence": {"proof": f"{PROOF_PAGE}{pid}&k={r['key']}", **({"image": row["image"], "box": row["box"]} if row.get("box") else {}),
+                                 **({"readings": row["readings"]} if row.get("readings") else {}),
+                                 **({"decided": row["decided"]} if row.get("decided") else {}), **({"cut": row["cut"]} if row.get("cut") else {})}})
+    return out
+
+
+def undo_reads(text: str, review: dict) -> tuple[str, list[dict]]:
+    """text with the printed lines read again from their crops (line_reads) put back in its printed block as they were
+    before the reads: (that text, the reads it undid). What a shipped xd is compared with, so a re-ship the reads alone
+    make is said to be theirs."""
+    block = _block_of(text)
+    if not block:
+        return text, []
+    b, undone = list(block), []
+    for r in line_reads(review):
+        if "\n" in r["now"] or "\n" in r["was"] or b.count(r["now"]) != 1:
+            continue
+        b[b.index(r["now"])] = r["was"]
+        undone.append(r)
+    return (_with_block(text, b), undone) if undone else (text, [])
+
+
 def read_in_records(ocr: dict, pid: str = "") -> list[dict]:
     """The edit records for what the packet's base values owe to the owner, not to the OCR: the squares, key letters
     and printed numbers the pipeline read in from the owner's fixes on the proof page when it made the packet
@@ -3402,7 +3471,8 @@ def _record_edits(passing: dict, packs: dict, rule: Rule) -> None:
             del passing[pid]
             continue
         # first what the packet itself was made from (the owner's fixes read in before review), then the Readys' edits
-        x.update(edit_records=read_in_records(packs[pid]["ocr"], pid) + e["records"], corrections=e["corrections"], notes=e["notes"], text=e["text"],
+        reads = read_records(packs[pid]["review"], packs[pid]["xd"], e["text"], pid, {h["key"] for h in e["records"]})
+        x.update(edit_records=read_in_records(packs[pid]["ocr"], pid) + reads + e["records"], corrections=e["corrections"], notes=e["notes"], text=e["text"],
                  proposals=e.get("proposals") or [])
         if x["proposals"]:
             x["row"]["proposals"] = [{k: p[k] for k in ("key", "printed", "meant", "what", "says", "status", "kind")} for p in x["proposals"]]
@@ -3517,6 +3587,7 @@ def write(repo: Path, p: dict, today: str = "") -> dict:
                "grade": grade_record(x["row"]),  # how far to trust it, with the doubts left open and the gaps named (formats/ship-record.md)
                **({"replaces": x["replaces"]} if x.get("replaces") else {}),  # the earlier ship of this xdid it took the place of
                **({"reform": x["reform"]} if x.get("reform") else {}),  # shipped again with --reform: why, the rule-given headers and notes it took in, the old xd's fingerprint
+               **({"reread": x["reread"]} if x.get("reread") else {}),  # shipped again for printed lines read again from their crops: why, the lines, the old xd's fingerprint
                "check": x["row"]["check"], "codes": x["row"]["codes"],
                "sources": {k: _header(x["text"], h) for k, h in (("grid", "Source"), ("clues", "Clue-Source"), ("key", "Solution-Source"))
                            if _header(x["text"], h)},

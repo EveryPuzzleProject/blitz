@@ -281,7 +281,7 @@ def test_the_proof_page_draws_the_ai_proof_reviewers_record_as_its_own_round():
     src = Path(__file__).parents[1] / "src" / "blitz"
     page = (src / "proof.html").read_text(encoding="utf-8")
     for needed in ("async function aiRound(fp)", "fetch(dir + 'ai_review.json')", "`AI proof reviewer (${ai.model_id || 'model not recorded'})`",
-                   "rounds = [agent, ...aiRounds, ...remote, ...store.past, store.cur]", "for (const r of [...aiRounds, ...remote])", "Made on another version of the puzzle",
+                   "rounds = [agent, ...reads, ...aiRounds, ...remote, ...store.past, store.cur]", "for (const r of [...aiRounds, ...remote])", "Made on another version of the puzzle",
                    "(rev.xd_fp_same || []).includes(ai.xd_fp)", "the ledger's ${ai.record} record"):
         assert needed in page, needed
     from blitz.site import FILES

@@ -785,6 +785,7 @@ async function load() {
   const agent = {who: (rev.model || 'agent').replace(/^claude-/, '').replace(/-\d.*$/, '').replace(/^./, c => c.toUpperCase()),
     edits: {...rev.corrections}, comments: [], summary: 'verdict' in rev ? rev.verdict : rev.note};
   for (const t of rev.tool_notes || []) if (t.target !== 'other') agent.comments.push({key: t.target, text: t.note});
+  const reads = readRounds(agent);
   for (const [k, v] of Object.entries(rev.unsure || {})) agent.comments.push({key: k, text: 'Not sure: ' + v});
   for (const f of rev.findings || []) {
     if (f.row) agent.comments.push({key: f.row, text: findingText(f)});
@@ -803,7 +804,7 @@ async function load() {
   try { known = localStorage.getItem('proof-who') || ''; } catch (e) {}
   if (!store.cur) store.cur = {who: SITE ? known : 'Reviewer ' + (store.past.length + 2), edits: {}, comments: [], status: {}};
   if (SITE && store.cur.who === 'You' && known && !store.cur.submitted) store.cur.who = known;
-  rounds = [agent, ...aiRounds, ...remote, ...store.past, store.cur];
+  rounds = [agent, ...reads, ...aiRounds, ...remote, ...store.past, store.cur];
   cur = store.cur;
   cur.status = cur.status || {};
   rounds.forEach((r, i) => r.color = i === rounds.length - 1 ? COLORS[4] : COLORS[i % 4]);
@@ -872,6 +873,22 @@ function checksCarried(xd, rev) {
       : 'which publication rule carried it is not recorded (xd_fp_rules).');
 }
 // </carried-rules>
+
+// A reading recorded after the text step (review.json's clue_changes and line_changes: xword-ocr record-reads, a clue or a
+// printed line read blind from its crop): a round of its own for each recorder, so the row's history says who changed
+// it. The text step's round keeps what it had made of the field (the first change's `was`). Drawn from the record.
+function readRounds(agent) {
+  const changes = [...(rev.clue_changes || []).map(c => ['clue:' + c.clue, c]), ...(rev.line_changes || []).map(c => ['line:' + c.line, c])];
+  const first = {}, by = new Map();
+  for (const [k, c] of changes) {
+    if (!(k in first)) first[k] = c.was;
+    if (!by.has(c.by)) by.set(c.by, {who: c.by, edits: {}, comments: [], reads: true});
+    by.get(c.by).edits[k] = c.now;
+    by.get(c.by).comments = by.get(c.by).comments.filter(x => x.key !== k).concat([{key: k, text: c.why}]);
+  }
+  for (const [k, was] of Object.entries(first)) { if (was === base(k)) delete agent.edits[k]; else agent.edits[k] = was; }
+  return [...by.values()];
+}
 
 // what a field held before any reviewer: the OCR's reading
 function base(key) {
@@ -2715,7 +2732,12 @@ function headerSection(hs) {
   const from = {};  // a line's number -> the headers it gives (the Author rides on the Byline's line)
   for (const [f, name] of HEADERS) { const n = headerValue(f)[2]; if (typeof n === 'number' && lineN(n)) (from[n] ||= []).push([f, name]); }
   for (const L of ocr.lines || []) {
-    addRow(hs, 'line:B' + L.n, 'B' + L.n, L.box, [], L.image ? {image: L.image, label: 'B' + L.n, text: L.text} : null);
+    // a line read from a crop and recorded (review.json's supplied['line:B<n>']: xword-ocr record-reads, a line's read):
+    // the row shows that crop and its readings, as a clue's; nothing is matched here
+    const lsup = (rev.supplied || {})['line:B' + L.n];
+    addRow(hs, 'line:B' + L.n, 'B' + L.n, lsup && lsup.box ? lsup.box : L.box, [],
+      lsup && lsup.box ? {label: 'B' + L.n, text: L.text, image: lsup.image === MAIN() ? undefined : lsup.image, supplied: lsup}
+        : L.image ? {image: L.image, label: 'B' + L.n, text: L.text} : null);
     const row = rows[rows.length - 1], ab = row.querySelector('.abox'), gives = from[L.n] || [];
     row.id = 'B' + L.n;
     if (L.text.length > 80) row.querySelectorAll('.scan canvas.strip').forEach(c => { c.style.width = '100%'; });
@@ -2933,7 +2955,7 @@ function addRow(s, key, label, box, flags = [], src = null) {
     // the recorded source crop is the row's evidence as it is: no wider view is worked out around it
     const cap = document.createElement('div');
     cap.className = 'srccap';
-    cap.textContent = `The crop the text step read this from: ${sup.from}` + (sup.lines ? (sup.lines[0] === sup.lines[1] ? `, line ${sup.lines[0]}` : `, lines ${sup.lines[0]}–${sup.lines[1]}`) + ' from its top' : '');
+    cap.textContent = `${sup.readings ? 'The crop this was read from' : 'The crop the text step read this from'}: ${sup.from}` + (sup.lines ? (sup.lines[0] === sup.lines[1] ? `, line ${sup.lines[0]}` : `, lines ${sup.lines[0]}–${sup.lines[1]}`) + ' from its top' : '');
     sc.append(cap, scanLink(im, box), stageLink(im));
   } else if (box) {
     const hh = history(key), who = hh.length > 1 ? hh[hh.length - 1].who : '';
@@ -3033,12 +3055,12 @@ function addRow(s, key, label, box, flags = [], src = null) {
       (isClue && linkedEnds() && !meta && (ocr.clues[label] || {}).printed && pairOf(label) !== ocr.clues[label].printed
         ? `<b class="m-flag" title="The clue is printed with the pair ${esc(ocr.clues[label].printed)}; the numbers in this word's end squares on the blank grid are ${esc(pairOf(label))}.">printed as ${esc(ocr.clues[label].printed)}</b>` : '') +
       (sup && sup.kind === 'withdrawn' ? `<b class="m-flag m-nosrc" title="${sup.wrong === 'unsourced' ? `The OCR read “${esc(sup.reading || '')}” here. The text step replaced it with text that has no recorded source, so neither is in the xd: the clue is missing.` : `The OCR read “${esc(sup.reading || '')}” here, and the text step says it isn’t this clue’s text (${esc(sup.why || sup.wrong || '')}). It is not in the xd: the clue is missing.`}">${esc(sup.says)}</b><div class="reads"><span class="hint">read here, not written:</span> “${esc(sup.reading || '')}”${sup.of ? ` <span class="hint">said to be</span> <a href="#${esc(sup.of)}">${esc(sup.of)}</a><span class="hint">’s</span>` : ''}${sup.why || sup.wrong ? ` <span class="hint">(${esc(sup.why || sup.wrong)})</span>` : ''}</div>`
-        : sup ? `<b class="${sup.sourced ? 'm-src' : 'm-flag m-nosrc'}" title="${esc(sup.applied === false ? 'The text step’s correction added words the OCR didn’t read, or dropped words from inside its reading, and had no recorded source, so it was not applied: the xd has the OCR’s reading. The badge quotes the text that was not applied.' : sup.sourced_by === 'pieced' ? `Every word of this text is the OCR’s own reading: this clue’s and ${(sup.pieced || {}).of || 'another'}’s (“${(sup.pieced || {}).words || ''}”). Code put them together; nothing was typed, so it was not read a second time.` : sup.sourced_by === 'own-crop' ? 'The text step replaced the OCR’s reading and named no crop. The clue’s own crop, above, is recorded as where it read this text.' : sup.sourced ? (sup.box ? (sup.kind === 'corrected' ? 'The crop above is where the text step read this correction, which adds words the OCR didn’t read or drops words from inside its reading.' : sup.kind === 'replaced' ? 'The crop above is the one the text step named as where it read this text; it replaced the OCR’s reading whole.' : 'The crop above is the one the text step named as where it read this text; the OCR read nothing of this clue.') : 'The text step named the crop it read this from, but that crop is on a page this packet doesn’t show.') : 'The text step gave this text and recorded no crop it read it from: check it against the scan.')}">${esc(sup.says)}</b>` : '') +
+        : sup ? `<b class="${sup.sourced ? 'm-src' : 'm-flag m-nosrc'}" title="${esc(sup.applied === false ? 'The text step’s correction added words the OCR didn’t read, or dropped words from inside its reading, and had no recorded source, so it was not applied: the xd has the OCR’s reading. The badge quotes the text that was not applied.' : sup.sourced_by === 'pieced' ? `Every word of this text is the OCR’s own reading: this clue’s and ${(sup.pieced || {}).of || 'another'}’s (“${(sup.pieced || {}).words || ''}”). Code put them together; nothing was typed, so it was not read a second time.` : sup.sourced_by === 'own-crop' ? 'The text step replaced the OCR’s reading and named no crop. The clue’s own crop, above, is recorded as where it read this text.' : sup.sourced ? (sup.box ? (key.startsWith('line:') ? 'The crop above is where this printed line was read, blind, by the readers below; the badge says who recorded it and what the OCR read.' : sup.kind === 'corrected' ? 'The crop above is where the text step read this correction, which adds words the OCR didn’t read or drops words from inside its reading.' : sup.kind === 'replaced' ? 'The crop above is the one the text step named as where it read this text; it replaced the OCR’s reading whole.' : 'The crop above is the one the text step named as where it read this text; the OCR read nothing of this clue.') : 'The text step named the crop it read this from, but that crop is on a page this packet doesn’t show.') : 'The text step gave this text and recorded no crop it read it from: check it against the scan.')}">${esc(sup.says)}</b>` : '') +
       // a typed clue read again from the same crop, blind (review.json's supplied: readings, agree): both readings, as recorded
-      (sup && sup.readings ? `<div class="reads" title="${sup.kind === 'corrected' ? 'The text step’s correction added or dropped words, read from a crop.' : sup.kind === 'replaced' ? 'The text step replaced the OCR’s reading whole from a crop.' : 'The clue was typed: the OCR read nothing.'} It was read a second time from the same crop by another agent that had not seen the first reading.">`
-        + `<b class="${sup.agree ? 'm-ok' : 'm-flag'}">${sup.agree ? 'read twice, the same' : 'read twice, differently'}</b> `
+      (sup && sup.readings ? `<div class="reads" title="${key.startsWith('line:') ? `The printed line was read from this crop ${sup.readings.length === 3 ? 'three times' : 'twice'}, each time by an agent that saw only the crop: not the OCR’s reading, nor another’s.${sup.decided ? ' Two of the three readings are the same: they decide the text.' : ''}` : (sup.kind === 'corrected' ? 'The text step’s correction added or dropped words, read from a crop.' : sup.kind === 'replaced' ? 'The text step replaced the OCR’s reading whole from a crop.' : 'The clue was typed: the OCR read nothing.') + ' It was read a second time from the same crop by another agent that had not seen the first reading.'}">`
+        + `<b class="${sup.agree || sup.decided ? 'm-ok' : 'm-flag'}">${sup.readings.length === 3 ? (sup.agree ? 'read three times, the same' : sup.decided ? `read three times, ${esc(sup.decided)} the same` : 'read three times, differently') : sup.agree ? 'read twice, the same' : 'read twice, differently'}</b> `
         + sup.readings.map(r => `<span class="hint">${esc(r.by)}:</span> “${esc(r.text) || '(nothing)'}”${r.unsure ? ` <span class="hint">(${esc(r.unsure)})</span>` : ''}`).join(' · ')
-        + '</div>' : '') +
+        + (sup.cut ? ` <span class="hint">(${esc(sup.cut)})</span>` : '') + '</div>' : '') +
       (moved ? `<b class="m-flag" title="the reviewer moved this text from where the OCR put it; the scan line came with it">printed line found in ${esc(src.label)}'s crop</b>` : '') +
       flags.filter(f => !f.startsWith('number-corrected') && !f.startsWith('fill-in blank')).map(f => `<b class="m-flag" title="${esc(f)}">${esc(f.split(':')[0])}</b>`).join('') +
       flags.filter(f => f.startsWith('fill-in blank')).map(f => {

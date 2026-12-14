@@ -163,6 +163,17 @@ crop like any doubted line.
 | `written` | `false`: not written, the clue stays missing and the row says so. Either the text step typed it and named no source crop (no text on the row), or the row is `withdrawn` (its reading shown, not written) |
 | `reading`, `why`, `wrong`, `of` | a `withdrawn` row's: the OCR's reading that was not written, the text step's reason, `another-clue`, `cut-off` or `unsourced` (the text step replaced the reading whole and its text had no source: neither is written, and `says` quotes the text not written), and the clue the reading is (when named). Always `written: false`; `reading` is never empty, `wrong` is one of the three, `of` a clue's label (`check-format` holds each) |
 
+**A printed line read from its crop** (since 2026-12-14, xword-ocr `record-reads`, a `line` read; the owner:
+"Yes correct ocr errors."): `supplied['line:B6']`, a row of its own kind (`check-format`'s `check_line_read`):
+`kind` (`supplied`, `replaced` or `corrected`, as the OCR's reading compares with the text), `says`, `sourced:
+true`, `sourced_by: named`, `from`, `box`, `image`, `by` (who recorded it: never one of the readers),
+`readings` (two or three `{text, by}`, each by a reader that saw only the crop), `agree` (every reading the
+same, exactly) or else `decided: "2 of 3"` (a third read settled a split), `why`, `at`, and `cut` (in words)
+when the readers marked where the print is cut. A line's correction may mend letters only, so it needs no
+`added` or `dropped`. The text is in `corrections['line:B6']`; ocr.json keeps the line as read. Each change
+is in `line_changes`, `[{line: "B6", was, now, by, why, at}]` (a clue's in `clue_changes`, `[{clue, ...}]`):
+`check-format` holds a line whose last change isn't its correction, or that has no row.
+
 A typed clue is written only with its source crop (2026-11-26); `check-format` notes a packet made
 before that, whose unsourced typed clues were written. What holds is the source, not the
 agreement (the owner, 2026-11-26): a typed clue with a recorded crop is triage's
