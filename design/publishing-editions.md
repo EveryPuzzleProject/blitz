@@ -66,7 +66,9 @@ together (GAMES's batches) is one mark per batch, pressed when the series is rea
 **From the command line** (2026-12-14): `blitz edition-publish <pub> --batch <b> ... [--take-back] [--write]` writes the
 same ledger record, either as the owner's own run (a shell with no agent in it: "<owner> (blitz cli)") or as an agent's
 run on the owner's word, which must quote his words verbatim with the day he said them and is recorded "Claude for the
-owner" with the quote. A bare agent record counts for nothing. This loosens the account-only gate of 2026-11-16 because
+owner" with the quote. Only those two and the site's own records count (an allow list); a bare agent record counts
+for nothing. Which shell it is guards against mistakes; it is not proof (an agent that unsets the variables is recorded
+as the owner): the owner's commit and the agent's quote are what make a record checkable. This loosens the account-only gate of 2026-11-16 because
 the button is tied to the one browser whose anonymous account is listed, and the owner, on another device, couldn't see
 it. The rule and the record shapes are in `design/ship.md`, "Publishing the edition".
 

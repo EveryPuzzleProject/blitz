@@ -787,7 +787,7 @@ def cmd_edition_publish(a) -> None:
             raise SystemExit(f"blitz edition-publish: this shell is an agent's ({agent}). An agent publishes only on the owner's "
                              "word: give --owner-said with his words quoted verbatim and --said-on with the day he said them "
                              "(YYYY-MM-DD). Recorded as \"Claude for the owner\" with the quote.")
-        if not edition.DAY.match(on) or on > date.today().isoformat():
+        if not edition.is_day(on) or on > date.today().isoformat():
             raise SystemExit(f"blitz edition-publish: --said-on is a day no later than today, YYYY-MM-DD, not {on!r}")
         said = {"quote": quote, "on": on}
         by, via = edition.FOR_OWNER_BY, edition.FOR_OWNER
@@ -816,6 +816,11 @@ def cmd_edition_publish(a) -> None:
             print(f"{p['batch']}: already {word}" + (f" ({now['at'][:10]} by {now['by']})" if now else "") + ": nothing to record")
         else:
             print(f"{p['batch']}: {n} shipped puzzle(s)' edition(s) would be {word}" + (" (rows go back to held: not-published)" if a.take_back else ""))
+        if p["unshipped"]:
+            print(f"  {len(p['unshipped'])} of them the batch's ship record of {p['record']['at'][:10]} does not count as shipped "
+                  f"({p['record']['shipped']} shipped there); publishing publishes their editions too:")
+            for x, why in p["unshipped"]:
+                print(f"    {x}  {why}")
         if p["stays"]:
             print(f"  {len(p['stays'])} stay held whatever the mark:")
             for x, why in p["stays"]:

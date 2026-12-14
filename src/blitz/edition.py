@@ -450,30 +450,43 @@ def owner_said(r: dict) -> dict | None:
     a day YYYY-MM-DD), else None."""
     s = r.get("owner_said") if isinstance(r.get("owner_said"), dict) else {}
     quote, on = str(s.get("quote") or "").strip(), str(s.get("on") or "").strip()
-    return {"quote": quote, "on": on} if quote and DAY.match(on) else None
+    return {"quote": quote, "on": on} if quote and is_day(on) else None
+
+
+def is_day(on: str) -> bool:
+    """Whether `on` is a real day written YYYY-MM-DD (2026-02-31 is not)."""
+    if not DAY.match(on or ""):
+        return False
+    try:
+        date.fromisoformat(on)
+    except ValueError:
+        return False
+    return True
 
 
 def counts_as_owners(r: dict, rule) -> bool:
-    """Whether a publish-edition:<batch> record is the owner's decision (design/ship.md, "Publishing the edition"):
-    - from the review site: only when its `account` (the site's user_id) is one of the ship rule's `owner_ids`; the
-      name typed on the proof page is never enough, since anyone can type it;
-    - from an AI reviewer (`via: "agent review"`): never;
-    - from an agent acting on the owner's word (`via: "agent for the owner"`, or the older "owner's word"): only with
-      the owner's words quoted and the day he said them (`owner_said: {quote, on}`); a bare agent record counts for
-      nothing. This loosens the account-only gate of 2026-11-16 (the button is tied to one browser, and the owner
-      working from another device can't see it): the quote in the ledger is what an auditor checks it against;
-    - from the owner's own tools (his `blitz edition-publish` run, the watch page): counts."""
-    from .ship import AGENT, SITE, _name
+    """Whether a publish-edition:<batch> record is the owner's decision (design/ship.md, "Publishing the edition"). An
+    allow list: a record counts only when it is one of these, its `via` matched exactly,
+    - from the review site (`via: "review site"`), with an `account` (the site's user_id) among the ship rule's
+      `owner_ids`; the name typed on the proof page is never enough, since anyone can type it;
+    - the owner's own run of `blitz edition-publish` (`via: "blitz cli"`);
+    - an agent's on the owner's word (`via: "agent for the owner"`, or the older "owner's word"), with the owner's
+      words quoted and a real day he said them (`owner_said: {quote, on}`). This loosens the account-only gate of
+      2026-11-16 (the button is tied to one browser, and the owner working from another device can't see it): the
+      quote in the ledger is what an auditor checks it against.
+    Anything else counts for nothing: no `via`, an AI reviewer's (`agent review`), any other label (`agent`, `call`,
+    `watch`, `conversion`), or one cased or spaced differently; and an account on the rule's `ignore` list."""
+    from .ship import SITE, _name
     if _name(r) in rule.ignore:
         return False
     via = r.get("via")
     if via == SITE:
         return bool(r.get("account")) and r.get("account") in rule.owner_ids
-    if via == AGENT:
-        return False
+    if via == CLI:
+        return True
     if via in (FOR_OWNER, OWNERS_WORD):
         return owner_said(r) is not None
-    return True
+    return False
 
 
 def publications(records: list[dict], rule) -> dict[str, dict]:
@@ -495,7 +508,8 @@ def publish_plan(repo: Path, batches: list[str], take_back: bool = False) -> lis
     as the last `blitz edition` or `blitz ship` wrote it): per batch {batch, now: its current mark (publications) or
     None, change: whether a record would be written, rows: {status: n} in shipped.tsv, becomes: the xdids whose row
     would turn published (take back: held), stays: [(xdid, why)] the rows that stay held whatever the mark (their
-    edition is held, or not yet made)}. Raises ValueError for a batch the publication never shipped."""
+    edition is held, or not yet made), record: the batch's ship record {at, shipped} or None, unshipped: [(xdid,
+    why)] rows about to be published that the ship record doesn't count as shipped (they are published too)}. Raises ValueError for a batch the publication never shipped."""
     from .ship import ledger, provenance, rule_of
     repo = Path(repo)
     known = {r.get("batch", "") for r in provenance(repo)} - {""}
@@ -513,8 +527,23 @@ def publish_plan(repo: Path, batches: list[str], take_back: bool = False) -> lis
             becomes = [r["xdid"] for r in rows if r["status"] == "published"
                        or (r["status"] == "held" and r.get("why", "").startswith("not-published") and r.get("edition"))]
         stays = [(r["xdid"], r.get("why", "")) for r in rows if r["status"] == "held" and r["xdid"] not in becomes]
+        # the batch's ship record (pipeline/ship/<batch>.json), where it has one: a row about to be published that the
+        # record does not count as shipped (held there since, e.g. proof-stale), named so the person publishing sees it
+        f = repo / "pipeline" / "ship" / f"{b}.json"
+        rec = json.loads(f.read_text(encoding="utf-8")) if f.exists() else None
+        unshipped = []
+        if rec and not take_back:
+            by_x = {p.get("xdid"): p for p in rec.get("puzzles") or [] if p.get("xdid")}
+            for x in becomes:
+                q = by_x.get(x)
+                if not q:
+                    unshipped.append((x, "not in the ship record"))
+                elif q.get("status") != "shipped":
+                    unshipped.append((x, f"{q.get('status', '')}: {q.get('reason', '')}" + (f" ({q['why']})" if q.get("why") else "")))
         now = marks.get(b)
-        out.append({"batch": b, "now": now, "change": bool(now) == take_back, "rows": counts, "becomes": becomes, "stays": stays})
+        out.append({"batch": b, "now": now, "change": bool(now) == take_back, "rows": counts, "becomes": becomes, "stays": stays,
+                    "record": {"at": rec.get("at", ""), "shipped": (rec.get("counts") or {}).get("shipped")} if rec else None,
+                    "unshipped": unshipped})
     return out
 
 

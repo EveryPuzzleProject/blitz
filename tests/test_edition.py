@@ -255,8 +255,10 @@ def test_another_account_under_the_owners_name_publishes_nothing(tmp_path):
     assert run(repo, "games")["published"] == {} and read_manifest(repo)[X]["status"] == "held"
     ledger_add(repo, publish(account=""))                                                   # no account at all
     assert run(repo, "games")["published"] == {}
-    ledger_add(repo, publish(by="Alex", at="2026-11-16T11:00:00Z"))                         # the owner's own tools (not via the site)
-    assert run(repo, "games")["published"] == {"b": {"at": "2026-11-16T11:00:00Z", "by": "Alex"}}
+    ledger_add(repo, publish(by="Alex", at="2026-11-16T11:00:00Z"))                         # via "watch": not on the allow list
+    assert run(repo, "games")["published"] == {}
+    ledger_add(repo, {**publish(by=f"{OWNER} ({edition.CLI})", at="2026-11-16T12:00:00Z"), "via": edition.CLI})  # the owner's blitz cli
+    assert run(repo, "games")["published"] == {"b": {"at": "2026-11-16T12:00:00Z", "by": f"{OWNER} ({edition.CLI})"}}
 
 
 def test_a_site_publish_mark_reaches_the_ledger_and_the_repo_alone_gives_the_same_manifest(tmp_path):
@@ -698,3 +700,40 @@ def test_other_publications_and_unknown_batches_are_untouched(tmp_path, monkeypa
     with pytest.raises(SystemExit, match="was shipped in games-1999"):                       # a batch the publication never shipped
         from blitz import cli
         cli.main(["edition-publish", "games", "--repo", str(a), "--batch", "games-1999", "--write"])
+
+
+@pytest.mark.parametrize("via", [None, "", "agent", "call", "watch", "conversion", "Agent for the owner", "agent for the owner ",
+                                 " blitz cli", "Blitz CLI", "Review site", "agent review"])
+def test_only_the_allowed_records_count_any_other_via_publishes_nothing(tmp_path, via):
+    """An allow list (counts_as_owners): a bare or mislabelled record counts for nothing, quoted or not."""
+    repo, _ = ship_one(tmp_path)
+    rec = {**agent_rec(), "account": ACCT}                                                  # quoted, and with the owner's account
+    rec.pop("via") if via is None else rec.update(via=via)
+    ledger_add(repo, rec)
+    assert run(repo, "games")["published"] == {} and read_manifest(repo)[X]["status"] == "held"
+
+
+def test_a_day_that_does_not_exist_is_refused_and_does_not_count(tmp_path, monkeypatch):
+    repo, _ = ship_one(tmp_path)
+    ledger_add(repo, agent_rec(said={"quote": "yes", "on": "2026-02-31"}))
+    assert run(repo, "games")["published"] == {}
+    monkeypatch.setenv("CLAUDECODE", "1")
+    with pytest.raises(SystemExit, match="no later than today"):
+        edpub(repo, "--write", "--owner-said", "yes", "--said-on", "2026-02-31")
+
+
+def test_the_dry_run_names_a_row_the_batchs_ship_record_does_not_count_as_shipped(tmp_path, monkeypatch, capsys):
+    repo, proofs = ship_one(tmp_path)
+    run(repo, "games")
+    f = repo / "pipeline" / "ship" / "b.json"
+    f.parent.mkdir(parents=True, exist_ok=True)
+    f.write_text(json.dumps({"batch": "b", "at": "2026-12-14T12:00:00+00:00", "counts": {"shipped": 0},
+                             "puzzles": [{"pid": P, "xdid": X, "status": "held", "reason": "proof-stale", "why": "Ready on an earlier version"}]}),
+                 encoding="utf-8")
+    owner_shell(monkeypatch)
+    edpub(repo)
+    out = capsys.readouterr().out
+    assert "1 of them the batch's ship record of 2026-12-14 does not count as shipped (0 shipped there)" in out
+    assert f"{X}  held: proof-stale (Ready on an earlier version)" in out
+    assert edition.publish_plan(repo, ["b"])[0]["unshipped"] == [(X, "held: proof-stale (Ready on an earlier version)")]
+    assert edition.publish_plan(repo, ["b"], take_back=True)[0]["unshipped"] == []
