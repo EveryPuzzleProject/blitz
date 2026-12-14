@@ -317,7 +317,10 @@ entry is a reading fix; with neither it is `unclassed`, and listed.
 review's `corrections` in `review.json`): `{key, what, before, after, by, stage: "text review",
 why}`, `before` being the reading the packet's `ocr.json` holds for that clue, printed line, key
 square or header (`read: false` when it holds none). The xd's `Text-Review:` header says how many
-there were; this is the list. These are not classed.
+there were; this is the list. These are not classed. A clue or printed line read again from its crop
+(xword-ocr record-reads: its `clue_changes` / `line_changes` entry, while the correction is still that
+read's text) is credited to whoever recorded the read: its `by`, `stage: "read from the crop"`, and `via`
+(collegian #20, 2026-12-14: 13 re-read note lines had been listed as the AI reviewer's text review).
 
 **On the proof page.** The packet's `puzzle.xd` shows neither the key notes ship adds nor the
 corrections it holds back, so the ship record carries both per puzzle (`notes`, `corrections:

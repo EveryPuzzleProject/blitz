@@ -7,7 +7,7 @@ Run with: uv run --with pytest pytest tests/test_ship_edits.py"""
 
 import json
 
-from blitz.ship import (AGENT, NOTES_HEAD, SITE, Rule, apply_edits, backfill, corrected, edit_records, export, packet_edits, plan,
+from blitz.ship import (AGENT, READ_STAGE, READ_VIA, NOTES_HEAD, SITE, Rule, apply_edits, backfill, corrected, edit_records, export, packet_edits, plan,
                         provenance, record, unrecorded, with_notes, write)
 from test_ship import CHECK, OK, XD, _batch, proof
 
@@ -306,6 +306,27 @@ def test_the_packets_own_changes_travel_too():
     assert (sq["what"], sq["before"], sq["after"]) == ("key square", "R", "D") and (title["what"], title["before"], "read" in title) == ("header", "", False)
     assert (a1["before"], a1["after"], a1["by"], a1["stage"], a1["why"]) == ("0ne", "One", "AI reviewer · m", "text review", "zero read for O")
     assert d9["before"] == "" and d9["read"] is False and (b3["what"], b3["before"]) == ("printed line", "For solvers")
+
+
+def test_a_read_from_the_crop_is_credited_to_its_reader_not_the_text_review():
+    # collegian #20 (2026-12-14): record-reads stores its reads in the packet's corrections; packet_edits gave them all to
+    # the packet's AI reviewer, stage "text review", which never made them
+    ocr = {"clues": {"A28": {"text": "Sheridan misspeaker"}, "A1": {"text": "0ne"}},
+           "lines": [{"n": 5, "text": "(Answers in Colleglan)"}, {"n": 6, "text": "Clasifieds"}]}
+    owner = 'Claude for the owner (the owner: "Yes correct ocr errors.", 2026-12-14)'
+    review = {"reviewer_line": "AI reviewer · m",
+              "corrections": {"clue:A1": "One", "clue:A28": "Sheridan's misspeaker", "line:B5": "(Answers in Collegian)",
+                              "line:B6": "Classifieds, by hand"},
+              "clue_changes": [{"clue": "A28", "was": "Sheridan misspeaker", "now": "Sheridan's misspeaker", "by": owner}],
+              "line_changes": [{"line": "B5", "was": "(Answers in Colleglan)", "now": "(Answers in Collegian)", "by": owner},
+                               {"line": "B6", "was": "Clasifieds", "now": "Classifieds", "by": owner}]}
+    by = {e["key"]: e for e in packet_edits(ocr, review)}
+    assert (by["clue:A1"]["by"], by["clue:A1"]["stage"]) == ("AI reviewer · m", "text review")
+    for k in ("clue:A28", "line:B5"):
+        assert (by[k]["by"], by[k]["stage"], by[k]["via"]) == (owner, READ_STAGE, READ_VIA), k
+    assert by["line:B5"]["before"] == "(Answers in Colleglan)" and by["clue:A28"]["after"] == "Sheridan's misspeaker"
+    # a correction that is no longer the read's text (changed after it) isn't the reader's
+    assert (by["line:B6"]["by"], by["line:B6"]["stage"]) == ("AI reviewer · m", "text review")
 
 
 def test_backfill_gives_the_records_to_a_puzzle_shipped_before_they_were_kept(tmp_path):

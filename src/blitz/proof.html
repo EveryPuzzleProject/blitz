@@ -1438,7 +1438,7 @@ function shippedHtml(d) {
       <span class="hint">marked by ${esc(q.by)}</span></li>`).join('')}</ul>` : ''}
     ${(d.proposals || []).filter(q => q.status === 'not taken').length ? `<h3>Marks not taken</h3><ul class="shiprecs">${d.proposals.filter(q => q.status === 'not taken').map(q => `<li>${esc(q.says)}
       <span class="hint">${esc(q.by)}</span></li>`).join('')}</ul>` : ''}
-    ${pk.length ? `<details><summary>${pk.length} change${pk.length > 1 ? 's' : ''} the text review made before any reviewer saw it</summary><ul class="shiprecs">${pk.map(e => `<li>${esc(e.key)}: ${one(e.before)} → ${one(e.after)}${e.why ? ` <span class="hint">${esc(e.why)}</span>` : ''}</li>`).join('')}</ul></details>` : ''}`
+    ${pk.length ? `<details><summary>${pk.length} change${pk.length > 1 ? 's' : ''} the packet recorded before shipping (the text review's${pk.some(e => e.stage && e.stage !== 'text review') ? ', and reads from the crop' : ''})</summary><ul class="shiprecs">${pk.map(e => `<li>${esc(e.key)}: ${one(e.before)} → ${one(e.after)}${e.why ? ` <span class="hint">${esc(e.why)}</span>` : ''}${e.stage && e.stage !== 'text review' ? ` <span class="hint">${esc(e.stage)}, by ${esc(e.by || '')}</span>` : ''}</li>`).join('')}</ul></details>` : ''}`
     + editionHtml(d);
 }
 const editionRow = (pid, k) => `?p=${encodeURIComponent(pid)}&k=${encodeURIComponent(k)}`;
