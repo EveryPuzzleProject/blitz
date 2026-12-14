@@ -148,10 +148,12 @@ def rejection(puzzle: Path, rec: dict) -> dict | None:
     return r if r and r.get("record") == rec.get("record") else None
 
 
-def key_fit(req: dict, records: Path, cache: Path, xword_ocr: Path, fit=None, pitch=FIT_PITCH, puzzle: Path | None = None) -> dict:
+def key_fit(req: dict, records: Path, cache: Path, xword_ocr: Path, fit=None, pitch=FIT_PITCH, puzzle: Path | None = None,
+            grid: dict | None = None) -> dict:
     """The pattern fit for the request's solution page when it has no area, in place: the page gets the fit's box as
     its area when the fit is within the limit. Returns {"solution": the fit as recorded}, or {} when there is nothing
-    to fit (no solution page, an area already, no black square to fit). fit: stands in for run_fit (tests)."""
+    to fit (no solution page, an area already, no black square to fit). fit: stands in for run_fit (tests). grid: the
+    publication's grid settings run() worked out (grid_settings), the fit's environment."""
     pg = next((x for x in req["squares"]["pages"] if x["role"] == "solution"), None)
     cells = pattern(req["squares"]["grid"])
     if not pg or pg.get("area") or not cells:
@@ -162,7 +164,7 @@ def key_fit(req: dict, records: Path, cache: Path, xword_ocr: Path, fit=None, pi
                                     "'_'), and the key finder's pattern fit places black squares: not fitted"}}
     job = {"id": "solution", "item": pg["scan"], "leaf": pg["leaf"], "cells": cells,
            "min_pitch": pitch[0], "max_pitch": pitch[1]}
-    f = (fit or run_fit)([job], records, cache, xword_ocr)["solution"]
+    f = (fit or (lambda *a: run_fit(*a, grid=grid)))([job], records, cache, xword_ocr)["solution"]
     rec = {k: f.get(k) for k in ("found", "mismatches", "near_limit", "box", "pitch", "lettered", "record", "version")
            if f.get(k) is not None}
     rec["squares"], rec["pitch_tried"] = sum(len(r) for r in cells), list(pitch)
@@ -184,11 +186,12 @@ def key_fit(req: dict, records: Path, cache: Path, xword_ocr: Path, fit=None, pi
 
 
 def grid_settings(puzzle: Path) -> dict:
-    """The publication's grid settings (rules/harvest.json `grid`, toolset.grid_settings) seen from a puzzle folder:
+    """The publication's grid settings (rules/harvest.json `grid`, toolset.grid_settings) of the repo a puzzle folder is
+    in (resolved: a name relative to puzzles/ works). run() works it out once and passes that one value to the tools:
     what trace's tools were run with (toolset.grid_env), recorded in trace.json as `grid_settings` ({} not written), so
     a changed rule (the World's grid.shaded_blocks turned on) traces again. Only those settings, not the whole rules
     file: an edit to another harvest rule leaves the trace standing."""
-    return toolset.grid_settings(toolset.repo_rules(Path(puzzle).parent.parent))
+    return toolset.grid_settings(toolset.repo_rules(Path(puzzle).resolve().parent.parent))
 
 
 def carry(was: dict, inputs: dict, req: dict, ns: list[str], stamp: str, puzzle: Path | None = None,
@@ -207,9 +210,16 @@ def carry(was: dict, inputs: dict, req: dict, ns: list[str], stamp: str, puzzle:
     return out
 
 
-def run_fit(jobs: list[dict], records: Path, cache: Path, xword_ocr: Path) -> dict:
+def tool_env(grid: dict | None, records: Path) -> dict:
+    """The environment for trace's xword-ocr calls: the grid settings run() records in trace.json (grid), so what the
+    tool ran with and what the trace says are one value; read from the repo of records only when none is given."""
+    rules = {"grid": grid} if grid is not None else toolset.repo_rules(toolset.records_repo(records))
+    return toolset.grid_env(rules, {**os.environ, "PYTHONIOENCODING": "utf-8"})
+
+
+def run_fit(jobs: list[dict], records: Path, cache: Path, xword_ocr: Path, grid: dict | None = None) -> dict:
     """xword-ocr fit-keys over jobs with the pinned release's code, on a CUDA GPU when it has its gpu extra
-    (harvest/pair.py): {job id: fit}."""
+    (harvest/pair.py): {job id: fit}. grid: the publication's grid settings (tool_env)."""
     from ..harvest.pair import gpu_extra
     xo = Path(xword_ocr) if xword_ocr else toolset.pinned(None)
     extra = ("--extra", "gpu") if gpu_extra(xo) else ()
@@ -220,8 +230,7 @@ def run_fit(jobs: list[dict], records: Path, cache: Path, xword_ocr: Path) -> di
                                extra=extra)
         for _ in range(2):   # once more on a failure: a GPU busy with another job fails the call now and then
             p = subprocess.run(args, check=False, capture_output=True, text=True, encoding="utf-8", errors="replace",
-                               env=toolset.grid_env(toolset.repo_rules(toolset.records_repo(records)),
-                                                   {**os.environ, "PYTHONIOENCODING": "utf-8"}))
+                               env=tool_env(grid, records))
             if p.returncode == 0 and out.exists():
                 return {f["id"]: f for f in json.loads(out.read_text(encoding="utf-8"))["fits"]}
         raise RuntimeError(f"xword-ocr fit-keys failed (exit {p.returncode}): {(p.stderr or p.stdout)[-2000:]}")
@@ -259,9 +268,10 @@ def bounds(squares: dict) -> None:
             sq["area_from"] = "the bounds of its squares' boxes"
 
 
-def run_tool(req: dict, records: Path, store: Path, cache: Path, xword_ocr: Path | None = None) -> dict:
+def run_tool(req: dict, records: Path, store: Path, cache: Path, xword_ocr: Path | None = None,
+             grid: dict | None = None) -> dict:
     """xword-ocr trace on a request, with the pinned release's code (xword_ocr: a checkout run() has pinned): its
-    trace-result/1."""
+    trace-result/1. grid: the publication's grid settings (tool_env)."""
     xo = Path(xword_ocr) if xword_ocr else toolset.pinned(None)
     with tempfile.TemporaryDirectory() as td:
         rq, out = Path(td) / "request.json", Path(td) / "result.json"
@@ -269,8 +279,7 @@ def run_tool(req: dict, records: Path, store: Path, cache: Path, xword_ocr: Path
         args = toolset.command(xo, "--records", str(records), "trace", str(rq), "--out", str(out), "--cache", str(cache),
                                "--store", str(store))
         p = subprocess.run(args, check=False, capture_output=True, text=True, encoding="utf-8", errors="replace",
-                           env=toolset.grid_env(toolset.repo_rules(toolset.records_repo(records)),
-                                                   {**os.environ, "PYTHONIOENCODING": "utf-8"}))
+                           env=tool_env(grid, records))
         if p.returncode != 0 or not out.exists():
             raise RuntimeError(f"xword-ocr trace failed: {(p.stderr or p.stdout)[-2000:]}")
         return json.loads(out.read_text(encoding="utf-8"))
@@ -302,8 +311,9 @@ def run(puzzle: Path, records: Path, store: Path, legacy: Path, xword_ocr: Path 
             return c
         xword_ocr = xo
     pitch = tuple((F.run_rules(puzzle).get("key_fit") or {}).get("pitch") or FIT_PITCH)
-    fits = key_fit(req, records, legacy, xword_ocr, fit, pitch, puzzle) if (fit or tool is None) else {}
-    res = (tool or run_tool)(req, records, store, legacy, xword_ocr)
+    fits = key_fit(req, records, legacy, xword_ocr, fit, pitch, puzzle, grid) if (fit or tool is None) else {}
+    # the one grid value: the environment the tools run with is the one trace.json records
+    res = (tool or (lambda *a: run_tool(*a, grid=grid)))(req, records, store, legacy, xword_ocr)
     values, squares = res["values"], res["squares"]
     fitted(squares, fits)
     bounds(squares)
