@@ -309,7 +309,7 @@ def test_the_proof_page_lists_squares_read_from_the_keys_crop_from_the_packets_r
     from pathlib import Path
 
     page = (Path(__file__).parents[1] / "src" / "blitz" / "proof.html").read_text(encoding="utf-8")
-    for needed in ("function keyReadsNote()", "read by Claude as", "kdNote + keyReadsNote()", "drawImage(ansImg, x0, y0", "cx.strokeRect(sq[0] - x0", "square not recorded",
+    for needed in ("function keyReadsNote()", "read by Claude as", "kdNote + keyReadsNote()", "drawImage(ansImg, x0, y0", "cx.strokeRect(sq[0] - x0", "square not recorded", "const inferredRead = v => v.kind === 'inferred' ||",
                    "...(rev.cell_changes || []).map(c => ['cell:' + c.cell, c])", "x.classList.add('kread')"):
         assert needed in page, needed
 
