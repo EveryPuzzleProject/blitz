@@ -250,7 +250,7 @@ def test_trace_is_not_run_again_by_the_same_release_on_the_same_inputs(tmp_path,
     d = make(tmp_path, HEAD + GRID + CLUES, HEAD + GRID + CLUES)
     calls = []
 
-    def fake_tool(rq, records, store, legacy, xo):
+    def fake_tool(rq, records, store, legacy, xo, grid=None):
         calls.append(xo)
         return {"tool": "xword-ocr==1.0.0", "version": "trace/2", "pages": {}, "squares": {},
                 "values": {i["id"]: {"tightness": "tight", "boxes": []} for i in rq["items"]}}
@@ -264,6 +264,74 @@ def test_trace_is_not_run_again_by_the_same_release_on_the_same_inputs(tmp_path,
     stamp = {"stamp": "xword-ocr==1.0.1", "release": True}
     trace.run(d, tmp_path, tmp_path, tmp_path)
     assert len(calls) == 2          # another release traces again
+
+
+def test_trace_is_run_again_when_the_publications_grid_settings_change(tmp_path, monkeypatch):
+    """trace's tools read grids with the publication's grid settings (toolset.grid_env): trace.json records them, so
+    turning the World's grid.shaded_blocks on traces again; another harvest rule, or none, leaves the trace standing."""
+    d = make(tmp_path, HEAD + GRID + CLUES, HEAD + GRID + CLUES)
+    calls = []
+
+    def fake_tool(rq, records, store, legacy, xo, grid=None):
+        calls.append(grid)
+        return {"tool": "xword-ocr==1.1.0", "version": "trace/3", "pages": {}, "squares": {},
+                "values": {i["id"]: {"tightness": "tight", "boxes": []} for i in rq["items"]}}
+    monkeypatch.setattr(trace, "run_tool", fake_tool)
+    monkeypatch.setattr(trace.toolset, "pinned", lambda p=None: tmp_path)
+    monkeypatch.setattr(trace.toolset, "stamp_of", lambda c: {"stamp": "xword-ocr==1.1.0", "release": True})
+    rules = tmp_path / "rules" / "harvest.json"   # the repo's: make() puts the puzzle at <repo>/puzzles/p1
+    trace.run(d, tmp_path / "pipeline", tmp_path, tmp_path)
+    assert len(calls) == 1 and "grid_settings" not in F.load(d, "trace.json")
+    rules.parent.mkdir()
+    rules.write_text('{"ocr": {"tiles": 2}}', encoding="utf-8")
+    trace.run(d, tmp_path / "pipeline", tmp_path, tmp_path)
+    assert len(calls) == 1          # another harvest rule: the trace stands
+    rules.write_text('{"ocr": {"tiles": 2}, "grid": {"shaded_blocks": true}}', encoding="utf-8")
+    trace.run(d, tmp_path / "pipeline", tmp_path, tmp_path)
+    assert len(calls) == 2 and F.load(d, "trace.json")["grid_settings"] == {"shaded_blocks": True}
+    trace.run(d, tmp_path / "pipeline", tmp_path, tmp_path)
+    assert len(calls) == 2          # recorded: the same setting is not traced again
+    rules.write_text('{"ocr": {"tiles": 2}}', encoding="utf-8")
+    trace.run(d, tmp_path / "pipeline", tmp_path, tmp_path)
+    assert len(calls) == 3 and "grid_settings" not in F.load(d, "trace.json")   # turned off: traced again
+    assert calls == [{}, {"shaded_blocks": True}, {}]   # the tool ran with the value trace.json records
+
+
+def test_trace_from_inside_puzzles_by_a_relative_name_records_what_the_tool_ran_with(tmp_path, monkeypatch):
+    """`cd puzzles; blitz puzzle trace <pid>`: the grid setting is worked out once, from the resolved folder, and that
+    one value is both the tools' environment and trace.json's grid_settings (the review of #211: the record looked in
+    ./rules from a relative name while the environment came from the resolved records)."""
+    d = make(tmp_path, HEAD + GRID + CLUES, HEAD + GRID + CLUES)
+    _with_solution(d)   # a solution page with no area: the key fit runs too
+    (tmp_path / "rules").mkdir()
+    (tmp_path / "rules" / "harvest.json").write_text('{"grid": {"shaded_blocks": true}}', encoding="utf-8")
+    monkeypatch.delenv("XWORD_SHADED_BLOCKS", raising=False)
+    monkeypatch.setattr(trace.toolset, "pinned", lambda p=None: tmp_path)
+    monkeypatch.setattr(trace.toolset, "stamp_of", lambda c: {"stamp": "xword-ocr==1.1.0", "release": True})
+    monkeypatch.setattr("blitz.harvest.pair.gpu_extra", lambda xo: False)
+    envs = {}
+
+    def fake_run(args, check, capture_output, text, encoding, errors, env):   # the pinned xword-ocr, as a stand-in
+        cmd = args[args.index("xword-ocr") + 3]
+        envs[cmd] = env.get("XWORD_SHADED_BLOCKS")
+        out = Path(args[args.index("--out") + 1])
+        if cmd == "fit-keys":
+            out.write_text(json.dumps({"fits": [{"id": "solution", "found": False}]}), encoding="utf-8")
+        else:
+            rq = json.loads(Path(args[args.index("trace") + 1]).read_text(encoding="utf-8"))
+            out.write_text(json.dumps({"tool": "xword-ocr==1.1.0", "version": "trace/3", "pages": {}, "squares": {},
+                                       "values": {i["id"]: {"tightness": "tight", "boxes": []} for i in rq["items"]}}),
+                           encoding="utf-8")
+        return type("P", (), {"returncode": 0, "stdout": "", "stderr": ""})()
+    monkeypatch.setattr(trace.subprocess, "run", fake_run)
+    monkeypatch.chdir(tmp_path / "puzzles")
+    rel = Path("p1")
+    trace.run(rel, rel.resolve().parents[1] / "pipeline" / "ia", tmp_path, tmp_path)   # as run/cli.py names records
+    assert envs == {"fit-keys": "1", "trace": "1"}
+    assert F.load(d, "trace.json")["grid_settings"] == {"shaded_blocks": True}
+    envs.clear()
+    trace.run(d, d.resolve().parents[1] / "pipeline" / "ia", tmp_path, tmp_path)   # by its absolute path: the same
+    assert envs == {}   # not traced again
 
 
 def _with_solution(d: Path, area=None) -> None:
@@ -596,6 +664,7 @@ def test_trace_carries_an_earlier_trace_on_when_no_key_fit_is_needed(tmp_path):
     c = trace.carry(was, inputs, req, ns, "s")
     assert c["request"] == "trace/4" and c["carried_from"] == "trace/3" and c["squares"]["solution"]["area"] == [1, 2, 31, 32]
     assert trace.carry(was, inputs, req, ns, "other toolset") is None
+    assert trace.carry(was, inputs, req, ns, "s", grid={"shaded_blocks": True}) is None   # a grid setting since: trace again
     _with_solution(d)   # a second solution page with no area: the first is used by request(); make the only one area-less
     p = F.load(d, "puzzle.json"); p["pages"] = [x for x in p["pages"] if not (x["role"] == "solution" and x["area"])]; F.save(d, "puzzle.json", p)
     req2, _, _ = trace.request(d)
