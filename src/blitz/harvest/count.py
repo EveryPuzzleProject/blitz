@@ -234,6 +234,29 @@ def build(rules: dict, issue: str, repo: Path) -> tuple[dict, list[dict]]:
     return count, folders
 
 
+LINK = "link confirmed by "   # the doubt line that names who confirmed a clue link (build)
+
+
+def relink(old: dict, new: dict) -> bool:
+    """A folder already worked on keeps everything count would write, but who confirmed its clue link is a label: when
+    the latest `link confirmed` decision on the same grid is another's (an agent's, then the owner's word on it), the
+    folder's located_by.link_confirmed and its doubt line are brought to it, with a log line, and nothing else. The
+    Herald Tribune's December 1925: six waiting folders still named the agent after the owner confirmed. A link
+    taken back is not a label: it stays as it was. Returns whether it changed the folder."""
+    lb, now = old.get("located_by") or {}, new["located_by"]
+    if not lb.get("link_confirmed") or not now.get("link_confirmed") or lb["link_confirmed"] == now["link_confirmed"]:
+        return False
+    line = next((x for x in now.get("doubts", []) if x.startswith(LINK)), None)
+    was = lb["link_confirmed"]
+    lb["link_confirmed"] = now["link_confirmed"]
+    if line is not None:
+        lb["doubts"] = [line if x.startswith(LINK) else x for x in lb.get("doubts", [])]
+    old.setdefault("log", []).append({"at": F.now(), "step": "count", "tool": F.TOOL,
+                                      "says": f"label brought to the latest decision: link confirmed by {now['link_confirmed']['by']} "
+                                              f"{now['link_confirmed']['at'][:10]} (was: {was.get('by')} {str(was.get('at'))[:10]})"})
+    return True
+
+
 def write(rules: dict, issue: str, repo: Path, dry: bool = False) -> dict:
     """Write count.json and the puzzles' folders. A folder already past `located` (read, settled, ...) is kept as
     it is; one this step wrote before is rewritten only when its tier-one or map input changed."""
@@ -248,6 +271,8 @@ def write(rules: dict, issue: str, repo: Path, dry: bool = False) -> dict:
             if old.get("state") not in ("counted", "located", "held", "out") or lb.get("version") != VERSION:
                 rec["kept"] = f"a folder already worked on ({old.get('state')}, located by {lb.get('how', '?')}): left as it is"
                 kept.append(pz["id"])
+                if relink(old, pz) and not dry:
+                    F.save(d, "puzzle.json", old)
                 continue
             # a folder sent out as a confirmed repeat is back in the count once the latest decision undoes it
             back = old.get("state") == "out" and bool(old.get("out_from"))
