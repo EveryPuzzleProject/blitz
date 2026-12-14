@@ -327,6 +327,14 @@ def bounds(squares: dict) -> None:
             sq["area_from"] = "the bounds of its squares' boxes"
 
 
+def store_for(cache: Path, store: Path | str | None = None) -> Path:
+    """xword-ocr's artifact store: the one given (--store), else the artifacts folder beside the image cache, xword-ocr's
+    own default, where it keeps the artifacts of the stages run with --cache alone (harvest scan and pair). blitz drive
+    and blitz puzzle both take it from here, so a run over another cache traces against the store its harvest wrote
+    (the Tribune first look, 2026-12-14: a fixed ~/Projects/xword-ocr/.cache/artifacts found no page OCR)."""
+    return Path(store) if store else Path(cache).parent / "artifacts"
+
+
 def run_tool(req: dict, records: Path, store: Path, cache: Path, xword_ocr: Path | None = None,
              grid: dict | None = None) -> dict:
     """xword-ocr trace on a request, with the pinned release's code (xword_ocr: a checkout run() has pinned): its

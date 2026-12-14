@@ -582,3 +582,15 @@ def test_settle_traces_with_the_store_beside_the_drives_cache(tmp_path, monkeypa
     # the default --cache keeps the store it always had
     o = D.Options(repo=repo, issues=[], batch="b", run_root=tmp_path)
     assert D.Drive(o).store() == Path.home() / "Projects" / "xword-ocr" / ".cache" / "artifacts"
+    # and from the command line: --store, else beside --cache (as blitz puzzle's)
+    import argparse
+    p = argparse.ArgumentParser()
+    D.add_parser(p.add_subparsers(), lambda a: None)
+    got = []
+    done = type("Done", (), {"run": lambda self: {"exceptions": []}})
+    monkeypatch.setattr(D, "Drive", lambda o: (got.append(o), done())[1])
+    base = ["drive", str(repo), "--issues", "2000-01-01", "--batch", "b", "--run-root", str(tmp_path / "runs"), "--cache", str(cache)]
+    D.main(p.parse_args(base))
+    D.main(p.parse_args(base + ["--store", str(tmp_path / "given")]))
+    assert [o.store for o in got] == [None, tmp_path / "given"]
+    assert [trace.store_for(o.cache, o.store) for o in got] == [cache.parent / "artifacts", tmp_path / "given"]

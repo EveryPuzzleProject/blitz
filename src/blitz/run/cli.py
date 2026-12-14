@@ -52,7 +52,8 @@ def add_parser(sub, fn) -> None:
     q.add_argument("--records", help="the publication's pipeline/ia stage records (default: <folder>/../../pipeline/ia)")
     q.add_argument("--xword-ocr", help="trace: the checkout of the pinned xword-ocr (default $XWORD_OCR, else "
                                        "~/Projects/xword-ocr; it must be the release src/blitz/toolset.py pins)")
-    q.add_argument("--store", help="xword-ocr's artifact store (default ~/Projects/xword-ocr/.cache/artifacts)")
+    q.add_argument("--store", help="xword-ocr's artifact store (default: the artifacts folder beside --cache, "
+                                   "~/Projects/xword-ocr/.cache/artifacts with the default cache)")
     q.add_argument("--cache", help="the page images, <scan>/leafNNNN.jpg (default ~/Projects/xword-ocr/.cache/ia)")
     q.add_argument("--port", type=int, default=8765, help="serve: the local port")
     q.add_argument("--calls-file", help="serve: the local file standing in for the site's calls table (default "
@@ -181,7 +182,8 @@ def main(a) -> None:
     from . import folder as F
 
     home = Path.home() / "Projects" / "xword-ocr" / ".cache"
-    cache, store = Path(a.cache or home / "ia"), Path(a.store or home / "artifacts")
+    cache = Path(a.cache or home / "ia")
+    store = trace.store_for(cache, a.store)   # beside the cache unless given, as blitz drive's
     if a.step == "record-call":
         from . import calls as C, decide as D
         if not (a.value and a.choice and a.person and a.source and a.said):

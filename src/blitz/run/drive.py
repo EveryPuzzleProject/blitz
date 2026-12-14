@@ -240,6 +240,7 @@ class Options:
     stages: tuple[str, ...] = DEFAULT_STAGES
     xword_ocr: str | None = None
     cache: Path = Path.home() / "Projects" / "xword-ocr" / ".cache" / "ia"
+    store: Path | None = None   # xword-ocr's artifact store; None: beside the cache (trace.store_for)
     device: str = "auto"
     transcripts: Path | None = None   # where the subagents' transcripts are (default: transcripts_root())
     # the readers' models: (reading 1's, reading 2's). None: MODEL for both, as before. A mixed pair (one Opus reader,
@@ -583,11 +584,10 @@ class Drive:
         self._model_tasks("read", jobs, collect, model_of=lambda ident: self.o.reader(place.get(ident, 1)))
 
     def store(self) -> Path:
-        """xword-ocr's artifact store for the drive's --cache: the artifacts folder beside the image cache, where
-        xword-ocr keeps the artifacts of the stages the drive runs with --cache alone (harvest scan and pair), and
-        its own default for trace. Not a fixed ~/Projects/xword-ocr/.cache/artifacts: a drive over another cache
-        (the Tribune first look, 2026-12-14) traced against a store its own harvest never wrote to."""
-        return self.o.cache.parent / "artifacts"
+        """xword-ocr's artifact store for settle's trace: --store, else the artifacts folder beside --cache
+        (trace.store_for), as blitz puzzle's."""
+        from . import trace
+        return trace.store_for(self.o.cache, self.o.store)
 
     def _settle_one(self, d: Path, trace_too: bool = True) -> dict:
         from . import checks, compare, decide, trace
@@ -784,8 +784,9 @@ def add_parser(sub, fn) -> None:
                                                                "ship only when named)")
     q.add_argument("--run-root", help="the run folder outside the repos (default $EPP_RUNS, else ~/Projects/blitz-work/runs)")
     q.add_argument("--xword-ocr", help="the pinned xword-ocr checkout (harvest scan and pair, trace)")
-    q.add_argument("--cache", default=str(Path.home() / "Projects" / "xword-ocr" / ".cache" / "ia"), help="the page-image cache; xword-ocr's artifacts are kept beside it (<cache>/../artifacts), "
-                   "as the harvest stages and settle's trace read them")
+    q.add_argument("--cache", default=str(Path.home() / "Projects" / "xword-ocr" / ".cache" / "ia"), help="the page-image cache")
+    q.add_argument("--store", help="xword-ocr's artifact store, for settle's trace (default: the artifacts folder beside "
+                                   "--cache, where xword-ocr keeps the harvest stages' artifacts; as blitz puzzle's)")
     q.add_argument("--device", default="auto", choices=["auto", "cpu", "cuda"], help="pair: where the key fit runs")
     q.add_argument("--transcripts", help="where the subagents' transcripts are (default <CLAUDE_CONFIG_DIR or ~/.claude>/projects)")
     q.add_argument("--reader-model", nargs="+", metavar="MODEL", help=f"the readers' model: one for both readings, or two "
@@ -810,7 +811,7 @@ def main(a) -> int:
     root = Path(a.run_root) if a.run_root else (Path(os.environ["EPP_RUNS"]) if os.environ.get("EPP_RUNS")
                                                 else Path.home() / "Projects" / "blitz-work" / "runs")
     o = Options(repo=Path(a.repo).resolve(), issues=list(dict.fromkeys(a.issues)), batch=a.batch, run_root=root.resolve(),
-                stages=tuple(a.stages or DEFAULT_STAGES), xword_ocr=a.xword_ocr, cache=Path(a.cache), device=a.device,
+                stages=tuple(a.stages or DEFAULT_STAGES), xword_ocr=a.xword_ocr, cache=Path(a.cache), store=Path(a.store) if a.store else None, device=a.device,
                 transcripts=Path(a.transcripts) if a.transcripts else None, dry_run=a.dry_run,
                 reader_models=reader_models(a.reader_model))
     s = Drive(o).run()
