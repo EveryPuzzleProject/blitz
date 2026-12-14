@@ -3,13 +3,18 @@ section 5; design/rethink-slice4.md).
 
 - **The pin.** The new run and harvest (`blitz puzzle trace`, `blitz harvest scan|pair`) run xword-ocr's tools
   from a checkout (`uv run --project <checkout> xword-ocr ...`) whose version must be XWORD_OCR, the release
-  blitz is pinned to: a checkout of its tag (v1.0.1), or main while it is still that version. Another version is refused
+  blitz is pinned to: a checkout of its tag (v1.1.0), or main while it is still that version. Another version is refused
   (set BLITZ_XWORD_OCR_UNPINNED=1 to run one anyway, e.g. while building the next release: the files it
   writes name its own version, never the pin's). Repinning is a one-line change here, after the release's
   regression numbers are in its notes. The version string is not enough: the checkout must be the release
   itself (its HEAD the tag, nothing changed: `xword-ocr version --json`, one call per process). A checkout
   of the right version that is not the release (main after it, a changed worktree) runs with a warning, and
-  every file it writes says which code it was (`xword-ocr==1.0.1+g<sha>`).
+  every file it writes says which code it was (`xword-ocr==1.1.0+g<sha>`).
+- **A publication's grid settings.** xword-ocr reads a few per-publication switches from the environment; blitz
+  sets them from the publication's rules on every call that reads grids (grid_env), and clears them otherwise, so
+  a setting is the publication's recorded rule and never what the operator's shell happened to have. Today:
+  rules/harvest.json `grid.shaded_blocks` -> XWORD_SHADED_BLOCKS=1 (the World's FUN printed its blocks as shading;
+  0.x set it from the fix file's `[ocr] linked_ends`).
 - **0.x.** The old pipeline's commands (import-reviews, relink, signoff, volunteer-sync, task-packets,
   triage, watch, ...) run from a checkout of xword-ocr's branch 0.x, with the folder that holds the
   harvests (`~/Projects/xword-ocr`: harvests/, .cache/) as the working folder.
@@ -29,7 +34,7 @@ import tomllib
 
 from .work import Stop
 
-XWORD_OCR = "1.0.1"   # the pinned release: tag v1.0.1 of EveryPuzzleProject/xword-ocr
+XWORD_OCR = "1.1.0"   # the pinned release: tag v1.1.0 of EveryPuzzleProject/xword-ocr
 PROJECTS = Path.home() / "Projects"
 DATA = PROJECTS / "xword-ocr"   # the folder that holds harvests/ and .cache/ (images, artifacts)
 
@@ -90,6 +95,46 @@ def old(path: str | Path | None = None) -> Path:
         raise Stop(f"No xword-ocr 0.x checkout at {c} (found version {v}). The old pipeline's commands are on xword-ocr's "
                    f"branch 0.x: `git -C {DATA} worktree add {c} 0.x`, or give its path (XWORD_OCR_0X).")
     return c
+
+
+def shaded_blocks(rules: dict | None) -> bool:
+    """rules/harvest.json `grid.shaded_blocks`: the publication printed its blocks as shading (the World's FUN, 1914:
+    its diamonds and crosses), so a blank grid's shaded square is a block whatever the grid's shape, and an odd shape
+    keeps its outside squares (xword-ocr grid.SHADED_BLOCKS)."""
+    return bool(((rules or {}).get("grid") or {}).get("shaded_blocks"))
+
+
+def repo_rules(repo: str | Path) -> dict:
+    """A publication repo's rules/harvest.json as it stands ({} with none), for the grid settings alone."""
+    f = Path(repo) / "rules" / "harvest.json"
+    try:
+        return json.loads(f.read_text(encoding="utf-8")) if f.exists() else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def records_repo(records: str | Path) -> Path:
+    """The publication repo whose pipeline/ folder (or its ia/ or scan/ part) records is."""
+    r = Path(records)
+    if r.name in ("ia", "scan"):
+        r = r.parent
+    return r.parent
+
+
+def grid_settings(rules: dict | None) -> dict:
+    """The publication's grid settings as recorded beside a reading: {} when none is set."""
+    return {"shaded_blocks": True} if shaded_blocks(rules) else {}
+
+
+def grid_env(rules: dict | None, env: dict | None = None) -> dict:
+    """env (default: this process's) with the publication's grid settings for a pinned xword-ocr call that reads grids:
+    XWORD_SHADED_BLOCKS=1 when its rules say so, and removed when they don't (whatever the shell had)."""
+    out = dict(os.environ if env is None else env)
+    if shaded_blocks(rules):
+        out["XWORD_SHADED_BLOCKS"] = "1"
+    else:
+        out.pop("XWORD_SHADED_BLOCKS", None)
+    return out
 
 
 def command(project: Path, *args: str, extra: tuple[str, ...] = ()) -> list[str]:

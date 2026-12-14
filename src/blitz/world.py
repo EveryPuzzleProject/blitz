@@ -492,7 +492,8 @@ def page_ocr(repo: Path, batch: str, scans: Path, run_root: Path, cache: Path, x
     keys = sorted({pg["scan"] for pid in pids
                    for pg in json.loads((repo / "puzzles" / pid / "puzzle.json").read_text(encoding="utf-8"))["pages"]})
     xo = toolset.pinned(xword_ocr)
-    env = {**os.environ, "XWORD_OCR_TILES": str(ocr_tiles(repo)), "PYTHONUTF8": "1"}
+    env = toolset.grid_env(toolset.repo_rules(repo),   # and the World's grid settings (grid.shaded_blocks)
+                           {**os.environ, "XWORD_OCR_TILES": str(ocr_tiles(repo)), "PYTHONUTF8": "1"})
     cmd = ["uv", "run", "--project", str(xo), "xword-ocr", "--records", str(repo / "pipeline"), "pages", *keys,
            "--out", str(run_root / "pages" / batch), "--cache", str(cache), "--folder", str(scans), "--pub", "nyw"]
     p = subprocess.run(cmd, env=env)

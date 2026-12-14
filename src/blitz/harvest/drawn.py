@@ -79,8 +79,13 @@ def code_of(xword_ocr: Path) -> str:
 
 def cells(repo: Path, run: Path, folder: Path | None, xword_ocr: Path, code: str | None = None) -> dict[str, dict]:
     """{key: grid} for every drawn row, from run/pages/drawn.json where it stands (same row, same image, read by the
-    same xword-ocr code), else made by the pinned xword-ocr and kept there with the code that made it. A new
-    release reads its squares again (an entry from before `code` was recorded is read again once)."""
+    same xword-ocr code and the same grid settings), else made by the pinned xword-ocr and kept there with the code
+    and the publication's grid settings (rules/harvest.json `grid`, toolset.grid_settings) that made it. A new
+    release, or a changed setting, reads its squares again (an entry from before `code` was recorded is read again
+    once)."""
+    from .. import toolset
+    rules = toolset.repo_rules(repo)
+    settings = toolset.grid_settings(rules)
     rows = rows_of(repo)
     if not rows:
         return {}
@@ -93,7 +98,8 @@ def cells(repo: Path, run: Path, folder: Path | None, xword_ocr: Path, code: str
     for r in rows:
         img = image_of(folder, r["scan"], r["leaf"])
         k, sha = key(r), F.sha(img)
-        if k in have and have[k].get("image") == sha and have[k].get("code") == code:
+        if k in have and have[k].get("image") == sha and have[k].get("code") == code \
+                and (have[k].get("settings") or {}) == settings:
             out[k] = have[k]
             continue
         jobs.append({"key": k, "image": str(img), "corners": r["corners"], "rows": r["rows"], "cols": r["cols"], "sha": sha})
@@ -103,10 +109,10 @@ def cells(repo: Path, run: Path, folder: Path | None, xword_ocr: Path, code: str
             jf.write_text(json.dumps(jobs), encoding="utf-8")
             sf.write_text(_CELLS, encoding="utf-8")
             subprocess.run(["uv", "run", "--project", str(xword_ocr), "python", str(sf), str(jf), str(of)], check=True,
-                           env={**os.environ, "PYTHONUTF8": "1"})
+                           env=toolset.grid_env(rules, {**os.environ, "PYTHONUTF8": "1"}))
             made = json.loads(of.read_text(encoding="utf-8"))
         for j in jobs:
-            out[j["key"]] = {**made[j["key"]], "image": j["sha"], "code": code}
+            out[j["key"]] = {**made[j["key"]], "image": j["sha"], "code": code, **({"settings": settings} if settings else {})}
         store.parent.mkdir(parents=True, exist_ok=True)
         store.write_text(json.dumps({**have, **out}, indent=1), encoding="utf-8", newline="\n")
     return out
