@@ -3636,20 +3636,44 @@ const keyReads = () => Object.entries(rev.supplied || {}).filter(([k, v]) => /^c
   });
 // a square read is inferred (changes and settles nothing) unless both readers read it in the square itself: the
 // record's own kind, or a row recorded without both readings' how: square (PM, 2026-12-14)
-const inferredRead = v => v.kind === 'inferred' || !(v.readings || []).length || !(v.readings || []).every(x => x.how === 'square');
+// With three readers (a third on a split; the owner, 2026-12-14), two of the three read its letter (the row's text)
+// in the square itself.
+const readLetter = v => String(v.text || (v.readings || [])[0]?.text || '').toUpperCase();
+const inferredRead = v => v.kind === 'inferred' || !(v.readings || []).length || ((v.readings || []).length === 3
+  ? (v.readings || []).filter(x => x.how === 'square' && String(x.text || '').toUpperCase() === readLetter(v)).length < 2
+  : !(v.readings || []).every(x => x.how === 'square'));
+// Key squares three blind readers couldn't read alike (review.json's illegible['cell:r1c14']: xword-ocr record-reads;
+// the owner, 2026-12-14): the crop, the three readings, and what was done: the only letter its crossing words take,
+// put in our xd as inferred (not read), or none (the words take none, or several, or a reader read another letter in
+// the square: a conflict), for a person. Drawn from the record.
+const illegibles = () => Object.entries(rev.illegible || {}).filter(([k, v]) => /^cell:r\d+c\d+$/.test(k) && v && v.box)
+  .map(([k, v]) => ({cell: k.slice(5), ...v})).sort((a, b) => {
+    const n = x => x.cell.match(/\d+/g).map(Number);
+    return n(a)[0] - n(b)[0] || n(a)[1] - n(b)[1];
+  });
+function illegibleRows() {
+  return illegibles().map(v => `<div class="keyread illegible" style="display:flex;gap:8px;align-items:center;margin-top:4px">
+      <span style="display:inline-flex;flex-direction:column;align-items:center"><canvas data-box="${esc(JSON.stringify(v.box))}" data-square="${esc(JSON.stringify(v.square || null))}" style="border:1px solid #888"></canvas>${v.square ? '' : '<span class="hint">square not recorded</span>'}</span>
+      <span><a href="#" onclick="jumpTo('cell:${esc(v.cell)}');return false"><b>${esc(v.cell.toUpperCase())}</b></a>: <b>illegible</b>, read three times blind:
+      ${esc((v.readings || []).map(x => (x.text || '?') + (x.how === 'square' ? ' in the square' : x.how === 'word' ? ' from the word' : '')).join(', '))}.
+      ${v.letter ? `<b>Our xd has ${esc(v.letter)}, inferred from the crossing words (${esc(Object.entries(v.words || {}).map(([l, w]) => l + ' ' + w).join(', '))}), not read</b>; no person has confirmed it`
+        : v.against && v.against.length ? `<b class="flag">A conflict for a person:</b> the crossing words give ${esc(v.word_letter || '?')} (${esc(Object.entries(v.words || {}).map(([l, w]) => l + ' ' + w).join(', '))}), but ${esc(v.against.map(x => x.by + ' read ' + x.text).join('; '))} in the square itself; our xd keeps ${esc(v.was || '?')}`
+        : `<b class="flag">For a person:</b> the crossing words take ${(v.fits || []).length ? esc((v.fits || []).join(', ')) : 'no letter'}; our xd keeps ${esc(v.was || '?')}`}${v.key_read ? `; the key reader had read ${esc(v.key_read === '.' ? 'nothing' : v.key_read)}` : ''}
+      <span class="hint">read by ${esc((v.readings || []).map(x => x.by).join('; '))}; recorded by ${esc(v.by || '')}${v.at ? ', ' + esc(String(v.at).slice(0, 10)) : ''}</span></span></div>`).join('');
+}
 function keyReadsNote() {
-  const rs = keyReads();
-  if (!rs.length) return '';
-  const read = v => (v.readings || [])[0]?.text?.toUpperCase() === '#' ? 'a black square' : (v.readings || [])[0]?.text?.toUpperCase();
+  const rs = keyReads(), ill = illegibles();
+  if (!rs.length && !ill.length) return '';
+  const read = v => readLetter(v) === '#' ? 'a black square' : readLetter(v);
   return `<div class="keyreads m-src" style="padding:6px 8px;border-radius:6px;margin-bottom:8px"><b>Read from the key's crop</b>
-    <span class="hint">(${rs.length === 1 ? 'a square' : rs.length + ' squares'}, each read twice, blind: the readers saw only the crop shown, not our letters, the clues or gxd's answer)</span>`
+    <span class="hint">(${rs.length + ill.length === 1 ? 'a square' : rs.length + ill.length + ' squares'}, each read twice or three times, blind: the readers saw only the crop shown, not our letters, the clues or gxd's answer)</span>`
     + ([...new Set(rs.map(v => v.context).filter(Boolean))].map(c => `<div class="hint" style="margin-top:2px"><b>What the readers saw:</b> ${esc(c)}.</div>`).join(''))
     + rs.map(v => `<div class="keyread" style="display:flex;gap:8px;align-items:center;margin-top:4px">
       <span style="display:inline-flex;flex-direction:column;align-items:center"><canvas data-box="${esc(JSON.stringify(v.box))}" data-square="${esc(JSON.stringify(v.square || null))}" style="border:1px solid #888" title="${esc(v.from || '')}"></canvas>${v.square ? '' : '<span class="hint">square not recorded</span>'}</span>
       <span><a href="#" onclick="jumpTo('cell:${esc(v.cell)}');return false"><b>${esc(v.cell.toUpperCase())}</b></a>: read by Claude as <b>${esc(read(v))}</b>
-      ${v.kind === 'corrected' ? `(our xd had ${esc(v.was || '?')} there, after the text step; changed)` : inferredRead(v) ? `<b>(taken from the word, not read in the square itself: changes nothing and settles nothing; our xd has ${esc(v.was || '?')})</b>` : '(as the xd has it)'}${v.key_read && v.key_read !== (v.readings || [])[0]?.text?.toUpperCase() ? `; the key reader had read ${esc(v.key_read === '.' ? 'nothing' : v.key_read)}` : ''}
-      <span class="hint">read by ${esc((v.readings || []).map(x => x.by + (x.how === 'square' ? ' (legible in the square itself)' : x.how === 'word' ? ' (taken from the word around it)' : '')).join('; '))}; recorded by ${esc(v.by || '')}${v.at ? ', ' + esc(String(v.at).slice(0, 10)) : ''}</span></span></div>`).join('')
-    + '</div>';
+      ${v.decided ? `(${esc(v.decided)} in the square) ` : ''}${v.kind === 'corrected' ? `(our xd had ${esc(v.was || '?')} there, after the text step; changed)` : inferredRead(v) ? `<b>(taken from the word, not read in the square itself: changes nothing and settles nothing; our xd has ${esc(v.was || '?')})</b>` : '(as the xd has it)'}${v.key_read && v.key_read !== readLetter(v) ? `; the key reader had read ${esc(v.key_read === '.' ? 'nothing' : v.key_read)}` : ''}
+      <span class="hint">read by ${esc((v.readings || []).map(x => x.by + ' as ' + (x.text || '?') + (x.how === 'square' ? ' (legible in the square itself)' : x.how === 'word' ? ' (taken from the word around it)' : '')).join('; '))}; recorded by ${esc(v.by || '')}${v.at ? ', ' + esc(String(v.at).slice(0, 10)) : ''}</span></span></div>`).join('')
+    + illegibleRows() + '</div>';
 }
 // ---- circled and shaded squares (xd's Special: the square's letter is lowercase in the xd file) ----
 const SPECIAL = {circle: 'circled', shaded: 'shaded'};

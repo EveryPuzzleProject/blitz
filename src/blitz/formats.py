@@ -261,14 +261,21 @@ def check_cell_read(name: str, e) -> list[tuple[str, str]]:
     if not _box(e.get("box")) or e.get("image") != "answers.png":
         out.append(("problem", f"{name}: its source box is not four numbers on answers.png"))
     rd = e.get("readings")
-    if not (isinstance(rd, list) and len(rd) == 2 and all(isinstance(r, dict) and isinstance(r.get("text"), str)
-                                                         and re.fullmatch(r"[A-Za-z#]", r["text"].strip())
-                                                         and isinstance(r.get("by"), str) and r["by"].strip() for r in rd)):
-        return out + [("problem", f"{name}: readings is not two {{text: one letter or #, by}}")]
-    if len({r["by"] for r in rd}) != 2 or not isinstance(e.get("by"), str) or e["by"] in {r["by"] for r in rd}:
+    # two readings, the same; or three (a third blind reader on a split; the owner, 2026-12-14), two of them the same
+    # letter read in the square itself (decided "2 of 3", text that letter), the third anything a reader may say
+    three = isinstance(rd, list) and len(rd) == 3
+    if not (isinstance(rd, list) and len(rd) in (2, 3) and all(isinstance(r, dict) and isinstance(r.get("text"), str)
+                                                              and re.fullmatch(r"[A-Za-z#?]" if three else r"[A-Za-z#]", r["text"].strip())
+                                                              and isinstance(r.get("by"), str) and r["by"].strip() for r in rd)):
+        return out + [("problem", f"{name}: readings is not two {{text: one letter or #, by}}, or three (a third reader's)")]
+    if len({r["by"] for r in rd}) != len(rd) or not isinstance(e.get("by"), str) or e["by"] in {r["by"] for r in rd}:
         out.append(("problem", f"{name}: the readings are by different readers, recorded by someone who is neither (by)"))
-    if e.get("agree") is not True or rd[0]["text"].strip().upper() != rd[1]["text"].strip().upper() \
-            or any(r.get("unsure") or r.get("unsure_of") for r in rd):
+    now = str(e.get("text") or rd[0]["text"]).strip().upper()
+    if any(r.get("unsure") or r.get("unsure_of") for r in rd):
+        out.append(("problem", f"{name}: a square is recorded only when no reader doubts it"))
+    elif three and (e.get("decided") != "2 of 3" or sum(1 for r in rd if r.get("how") == "square" and r["text"].strip().upper() == now) < 2):
+        out.append(("problem", f"{name}: three readings settle a square only when two read its letter (text) in the square itself (decided: 2 of 3)"))
+    elif not three and (e.get("agree") is not True or rd[0]["text"].strip().upper() != rd[1]["text"].strip().upper()):
         out.append(("problem", f"{name}: a square is recorded only when both readings are the same and neither doubts it (agree)"))
     if not isinstance(e.get("key_read", ""), str) or not isinstance(e.get("was", ""), str):
         out.append(("problem", f"{name}: key_read and was are the square's letters"))
@@ -276,7 +283,8 @@ def check_cell_read(name: str, e) -> list[tuple[str, str]]:
         out.append(("problem", f"{name}: a reading's how is square (legible in the square itself) or word (taken from the word around it)"))
     if "square" in e and not (isinstance(e["square"], list) and len(e["square"]) == 4 and all(isinstance(x, (int, float)) for x in e["square"])):
         out.append(("problem", f"{name}: square is the read square's own box on answers.png, [x0, y0, x1, y1]"))
-    seen = all(isinstance(r, dict) and r.get("how") == "square" for r in rd)
+    seen = all(isinstance(r, dict) and r.get("how") == "square" for r in rd) if not three else \
+        sum(1 for r in rd if r.get("how") == "square" and r["text"].strip().upper() == now) >= 2
     if e["kind"] in ("corrected", "confirmed") and not seen:
         out.append(("problem", f"{name}: a square read is {e['kind']} only when both readers read it in the square itself (how: square; "
                                "PM, 2026-12-14); otherwise it is inferred"))
@@ -301,7 +309,7 @@ def check_cell_reads_hold(review: dict, xd: str | None) -> list[tuple[str, str]]
         if not m or not isinstance(e, dict) or not isinstance(e.get("readings"), list) or not e["readings"] \
                 or not isinstance(e["readings"][0], dict) or not isinstance(e["readings"][0].get("text"), str):
             continue
-        now, kind, cor = e["readings"][0]["text"].strip().upper(), e.get("kind"), (review.get("corrections") or {}).get(k)
+        now, kind, cor = str(e.get("text") or e["readings"][0]["text"]).strip().upper(), e.get("kind"), (review.get("corrections") or {}).get(k)
         r, c = int(m[1]) - 1, int(m[2]) - 1
         sq = grid[r][c].upper() if r < len(grid) and c < len(grid[r]) else None
         sq = "#" if sq == "_" else sq
@@ -311,6 +319,51 @@ def check_cell_reads_hold(review: dict, xd: str | None) -> list[tuple[str, str]]
             out.append(("problem", f"review.json: supplied['{k}'] confirms {now!r}, but the square was {e.get('was')!r}"))
         if kind in ("corrected", "confirmed") and sq is not None and sq != now:
             out.append(("problem", f"review.json: supplied['{k}'] was read as {now!r}, but puzzle.xd has {sq!r} there"))
+    return out
+
+
+def check_illegible(review: dict, xd: str | None = None) -> list[tuple[str, str]]:
+    """review.json's illegible (xword-ocr record-reads; the owner, 2026-12-14, "yes go ahead with the three-part solution
+    for conflicts"): {'cell:r1c14': {image: answers.png, box, square, readings: three {text, by, how}, no two the same
+    letter read in the square itself, letter (the only letter its crossing words take) or null, words, fits, note, by,
+    at, key_read, was; word_letter and against when a reading in the square differs from the words' letter (a conflict:
+    letter null)}}. A letter is never inferred over a reading in the square of another; the xd has the letter."""
+    ill = review.get("illegible")
+    if ill is None:
+        return []
+    if not isinstance(ill, dict):
+        return [("problem", "review.json: illegible is not a map of cell:r<n>c<n> to its row")]
+    out, grid = [], []
+    if xd:
+        parts = xd.replace("\r\n", "\n").split("\n\n\n")
+        grid = [g for g in parts[1].split("\n") if g.strip()] if len(parts) > 2 else []
+    for k, e in ill.items():
+        m = re.fullmatch(r"cell:r(\d+)c(\d+)", k)
+        name = f"review.json: illegible['{k}']"
+        if not m or not isinstance(e, dict):
+            out.append(("problem", f"{name}: not a square's row"))
+            continue
+        rd = e.get("readings")
+        if not (isinstance(rd, list) and len(rd) == 3 and all(isinstance(r, dict) and isinstance(r.get("text"), str)
+                                                              and isinstance(r.get("by"), str) and r["by"].strip() for r in rd)
+                and len({r["by"] for r in rd}) == 3):
+            out.append(("problem", f"{name}: readings is not three {{text, by, how}} by three readers"))
+            continue
+        sq = [r["text"].strip().upper() for r in rd if r.get("how") == "square" and re.fullmatch(r"[A-Za-z#]", r["text"].strip())]
+        if any(sq.count(x) >= 2 for x in sq):
+            out.append(("problem", f"{name}: two readers read one letter in the square itself: a reading, not an illegible square"))
+        if not _box(e.get("box")) or e.get("image") != "answers.png":
+            out.append(("problem", f"{name}: its source box is not four numbers on answers.png"))
+        letter = e.get("letter")
+        if letter is not None and not (isinstance(letter, str) and re.fullmatch(r"[A-Z]", letter)):
+            out.append(("problem", f"{name}: letter is one capital letter, or null"))
+        elif letter and any(x != letter for x in sq):
+            out.append(("problem", f"{name}: a reader read another letter in the square itself: a conflict, never inferred"))
+        if not isinstance(e.get("note"), str) or not e["note"].strip() or not isinstance(e.get("by"), str):
+            out.append(("problem", f"{name}: note and by say what was done and who recorded it"))
+        r, c = int(m[1]) - 1, int(m[2]) - 1
+        if letter and grid and r < len(grid) and c < len(grid[r]) and grid[r][c].upper() != letter:
+            out.append(("problem", f"{name}: the letter inferred is {letter!r}, but puzzle.xd has {grid[r][c]!r} there"))
     return out
 
 
@@ -327,6 +380,9 @@ def check_cell_changes(review: dict) -> list[tuple[str, str]]:
     for n, now in last.items():
         if (review.get("corrections") or {}).get("cell:" + n) != now:
             out.append(("problem", f"review.json: cell_changes says square {n} is now {now!r}, but corrections['cell:{n}'] isn't that"))
+        ill = (review.get("illegible") or {}).get("cell:" + n) if isinstance(review.get("illegible"), dict) else None
+        if isinstance(ill, dict) and ill.get("letter") == now:
+            continue  # an illegible square given the letter its crossing words take: its row is illegible['cell:...']
         if not isinstance((review.get("supplied") or {}).get("cell:" + n), dict):
             out.append(("problem", f"review.json: cell_changes changes square {n} with no supplied['cell:{n}'] row (its crop and readings)"))
         elif (review.get("supplied") or {})["cell:" + n].get("kind") == "inferred":
@@ -471,6 +527,7 @@ def check_packet(packet: Path) -> list[tuple[str, str]]:
         out += check_supplied(review.get("supplied"), images)
         out += check_line_changes(review)
         out += check_cell_changes(review)
+        out += check_illegible(review)
 
     # ---- puzzle.xd and the version it is
     xd_file = packet / "puzzle.xd"
@@ -484,6 +541,7 @@ def check_packet(packet: Path) -> list[tuple[str, str]]:
                 out.append(("problem", f"review.json: xd_fp {review['xd_fp']!r} is not 12 hex digits"))
             fps = [review["xd_fp"], *[f for f in review.get("xd_fp_same") or [] if isinstance(f, str)]]
             out += check_cell_reads_hold(review, xd)
+            out += [x for x in check_illegible(review, xd) if x not in check_illegible(review)]
             if puzzle_fingerprint(xd) not in fps and fingerprint(xd) not in fps:
                 out.append(("problem", f"puzzle.xd: its fingerprint ({puzzle_fingerprint(xd)}) is not review.json's "
                                        f"xd_fp ({review['xd_fp']}): the packet doesn't show its xd"))
