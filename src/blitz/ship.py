@@ -220,6 +220,28 @@ def _stale(rec: dict, current: tuple, rule: Rule) -> bool:
                 and (rec.get("answer") == "ready" or kind_of(rec, rule) in ("ai", "check")))
 
 
+OWNERS_OWN = (SITE, CLI)  # the owner's own hand: his review-site account, or his own run of a blitz command
+
+
+def owners_own(said: list[dict], mine: dict) -> dict | None:
+    """The owner's own Ready to credit in place of `mine`, his latest decision, when `mine` is a Ready an agent gave
+    on his word (`agent for the owner`) and his own Ready (OWNERS_OWN) stands on the same recorded version with no
+    Not ready of his between them: his own is the stronger evidence of the two, so the ship record names it
+    (collegian1979-12-04, 2026-12-14). The latest such; None otherwise. It changes the credit only, never the status."""
+    if mine["answer"] != "ready" or mine["stale"] or mine["rec"].get("via") in OWNERS_OWN:
+        return None
+    xd = lambda s: ((s["rec"].get("proof") or {}).get("review") or {}).get("xd")
+    if not xd(mine):
+        return None
+    for s in sorted((s for s in said if s["kind"] == "owner" and s["at"] <= mine["at"] and s is not mine),
+                    key=lambda s: s["at"], reverse=True):
+        if s["answer"] != "ready" or s["stale"] or xd(s) != xd(mine):
+            return None   # a Not ready of his, or a Ready on another version, between: the latest stands alone
+        if s["rec"].get("via") in OWNERS_OWN:
+            return s
+    return None
+
+
 def standing(batch: dict, proofs: list[dict], *, check_ok: bool = False, codes: frozenset | set = frozenset(),
              current: tuple = (), rule: Rule = Rule(), grade: str = "") -> dict:
     """Whether one puzzle ships: THE ship rule. Nothing else decides it.
@@ -235,6 +257,7 @@ def standing(batch: dict, proofs: list[dict], *, check_ok: bool = False, codes: 
 
     Returns {status: ship | hold, reason, why, rule: owner | people | ai | grade | "", by, said, apply}:
     - the owner's own latest decision wins (reason owner-hold when it is Hold or Not ready);
+      when it is an agent's Ready on his word and his own Ready stands on the same version, his own is credited (owners_own);
     - otherwise any Not ready that stands holds it for the owner (not-ready): a person's on any version, the
       AI reviewer's on the current one;
     - otherwise one person's Ready ships it (rule "people");
@@ -275,8 +298,12 @@ def standing(batch: dict, proofs: list[dict], *, check_ok: bool = False, codes: 
         else:
             over = [s for s in said if s["answer"] == "notready" and not s["stale"]]  # said so: the owner may not have seen a later one
             word = (mine["rec"].get("owner_said") or {}) if mine.get("owner_said") else {}
-            res = out("ship", "", f"Ready by {mine['who']}" + (f" (the owner's word of {word['on']})" if word else "") + (f", over a Not ready by {who(over)}"
-                      + (" given after it" if any(s["at"] > mine["at"] for s in over) else "") if over else ""), mine["who"], "owner")
+            own = owners_own(said, mine)   # his own Ready on the same version: credited over an agent's on his word
+            credit = own or mine
+            res = out("ship", "", f"Ready by {credit['who']}"
+                      + (f"; {mine['who']}'s Ready on the same version too" if own else "")
+                      + (f" (the owner's word of {word['on']})" if word else "") + (f", over a Not ready by {who(over)}"
+                      + (" given after it" if any(s["at"] > mine["at"] for s in over) else "") if over else ""), credit["who"], "owner")
     elif batch.get("answer") == "hold":
         res = out("hold", "owner-hold", f"held on the batch page by {batch.get('by', '')}" + (f": {batch['note']}" if batch.get("note") else ""))
     elif batch.get("answer") == "ship":

@@ -33,6 +33,12 @@ One function, `ship.standing()`. Its options are `ship.Rule`, read from the publ
    own proof page's Ready / Not ready. Which proof records are the owner's is an allow list
    (below, "Who can give a Ready"). It overrides a Not ready by anyone else,
    earlier or later; the reason then says so ("over a Not ready by ..., given after it").
+   Who is credited: when that latest decision is a Ready an agent gave on the owner's word (`agent
+   for the owner`) and his own Ready (the review site, or his own `blitz cli` run) stands on the
+   same recorded version with no Not ready of his between them, the ship record credits his own
+   (`ship.owners_own`): it is the stronger evidence. The agent's Ready is still listed in `said`, and
+   the why names both ("Ready by oops6498 (review site); Claude for the owner's Ready on the same
+   version too ..."). Only the credit changes, never the status (collegian1979-12-04, 2026-12-14).
 2. Otherwise any Not ready that stands holds the puzzle for the owner: a person's, whatever
    version it was given on, or the AI proof reviewer's on the current version.
 3. Otherwise one person's Ready ships it.
