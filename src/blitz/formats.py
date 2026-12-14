@@ -130,6 +130,9 @@ def check_supplied(sup, images: dict | None = None) -> list[tuple[str, str]]:
         return [("problem", "review.json: supplied is not a map")]
     for key, e in sup.items():
         name = f"review.json: supplied['{key}']"
+        if re.fullmatch(r"line:B\d+", key):
+            out += check_line_read(name, e, images)
+            continue
         if not re.fullmatch(r"clue:[AD]\d+(\^[A-Za-z][\w-]*)?", key) or not isinstance(e, dict):
             out.append(("problem", f"{name}: not a clue row"))
             continue
@@ -183,6 +186,54 @@ def check_supplied(sup, images: dict | None = None) -> list[tuple[str, str]]:
             elif e["agree"] != (same_reading(rd[0]["text"], rd[1]["text"]) and not rd[1].get("unsure")):
                 out.append(("problem", f"{name}: agree is {e['agree']}, but the two readings (and the second's doubt) say "
                                        f"{'the same' if not e['agree'] else 'not the same'}"))
+    return out
+
+
+def check_line_read(name: str, e, images: dict | None = None) -> list[tuple[str, str]]:
+    """A printed line's reading from its crop (xword-ocr record-reads, a `line` read; the owner, 2026-12-14: "Yes
+    correct ocr errors."): kind, says, sourced from a box on a named page image, read blind two or three times by
+    different readers and recorded by someone else (by); agree when every reading is the same, else decided "2 of 3";
+    cut, when given, says where the print is cut. A line's correction may mend letters only: no added or dropped needed."""
+    out: list[tuple[str, str]] = []
+    if not isinstance(e, dict) or e.get("kind") not in ("supplied", "replaced", "corrected") or not isinstance(e.get("says"), str) \
+            or e.get("sourced") is not True or e.get("sourced_by") != "named":
+        return [("problem", f"{name}: a printed line's read is a supplied, replaced or corrected row, sourced (sourced_by named), with says")]
+    if not _box(e.get("box")) or not isinstance(e.get("image"), str):
+        out.append(("problem", f"{name}: its source box is not four numbers on a named page image"))
+    elif images is not None and e["image"] not in images and e["image"] != "page.jpg":
+        images[e["image"]] = name
+    rd = e.get("readings")
+    if not (isinstance(rd, list) and len(rd) in (2, 3) and all(isinstance(r, dict) and isinstance(r.get("text"), str)
+                                                              and isinstance(r.get("by"), str) and r["by"].strip() for r in rd)):
+        return out + [("problem", f"{name}: readings is not two or three {{text, by}}")]
+    if len({r["by"] for r in rd}) != len(rd) or not isinstance(e.get("by"), str) or e["by"] in {r["by"] for r in rd}:
+        out.append(("problem", f"{name}: the readings are by different readers, recorded by someone who is none of them (by)"))
+    sure = [r["text"] for r in rd if not r.get("unsure")]
+    same = len(sure) == len(rd) and len(set(sure)) == 1
+    two = len(rd) == 3 and any(sure.count(t) == 2 for t in sure)
+    if e.get("agree") is not same or ("decided" in e) != (not same) or (not same and (e.get("decided") != "2 of 3" or not two)):
+        out.append(("problem", f"{name}: agree is true when every reading is the same; otherwise decided is \"2 of 3\" and two "
+                               "of three readings are the same"))
+    if "cut" in e and not (isinstance(e["cut"], str) and e["cut"].strip()):
+        out.append(("problem", f"{name}: cut, when given, says in words where the print is cut"))
+    return out
+
+
+def check_line_changes(review: dict) -> list[tuple[str, str]]:
+    """review.json's line_changes (xword-ocr record-reads): [{line: B6, was, now, by, why, at}], and the line's correction is
+    the last one's now."""
+    ch = review.get("line_changes")
+    if ch is None:
+        return []
+    if not isinstance(ch, list) or not all(isinstance(c, dict) and isinstance(c.get("line"), str) and re.fullmatch(r"B\d+", c["line"])
+                                           and all(isinstance(c.get(k), str) for k in ("was", "now", "by", "why", "at")) for c in ch):
+        return [("problem", "review.json: line_changes is not a list of {line: B<n>, was, now, by, why, at}")]
+    out, last = [], {c["line"]: c["now"] for c in ch}
+    for n, now in last.items():
+        if (review.get("corrections") or {}).get("line:" + n) != now:
+            out.append(("problem", f"review.json: line_changes says line {n} is now {now!r}, but corrections['line:{n}'] isn't that"))
+        if not isinstance((review.get("supplied") or {}).get("line:" + n), dict):
+            out.append(("problem", f"review.json: line_changes changes line {n} with no supplied['line:{n}'] row (its crop and readings)"))
     return out
 
 
@@ -303,6 +354,7 @@ def check_packet(packet: Path) -> list[tuple[str, str]]:
             if bad:
                 out.append(("problem", f"review.json: {name}['{bad[0]}'] is not text"))
         out += check_supplied(review.get("supplied"), images)
+        out += check_line_changes(review)
 
     # ---- puzzle.xd and the version it is
     xd_file = packet / "puzzle.xd"

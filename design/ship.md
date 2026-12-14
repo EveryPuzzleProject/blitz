@@ -688,6 +688,30 @@ published (no packet is rebuilt for it), and because what the import does with t
 to say. With no record of it, the page says so and shows the packet's notes. A kept printed line
 over 300 characters is flagged on its row and in the preview.
 
+### A printed line read again from its crop (since 2026-12-14)
+
+The owner, 2026-12-14: "Yes correct ocr errors." (on the Collegian's "Answers in ..." notes). An agent reads a
+kept printed line from its crop, blind, two or three times, and xword-ocr `record-reads` (a `line` read)
+records it in the packet: `corrections['line:B6']` the text, `supplied['line:B6']` the crop and the readings,
+`line_changes` {line, was, now, by, why, at} (formats/proof-packet.md). ocr.json keeps the line as read.
+
+- **Where it lands.** The shipped xd's printed block is written from the kept lines as corrected, so it takes
+  the new text. The packet's `puzzle.xd` changes only when its own block held the line (then it is a new
+  version, and a Ready before it no longer counts); otherwise the packet's version, and the Ready on it, stand.
+- **Its record.** It is the owner's case 1, a reading fix applied by `blitz ship` (above): one
+  `edits.records` entry per line the shipped block takes and the packet's xd doesn't hold, `{key: line:B6,
+  what: "printed line", class: reading, before, after, by, kind: ai, via, at, stage: "read from the crop",
+  why, evidence: {proof, image, box, readings, decided?, cut?}}` (`ship.read_records`). `by` is whoever
+  recorded it ("Claude for the owner", quoting the decision), not the text step or the AI reviewer. A
+  Ready's own edit to the same line is that reviewer's record instead.
+- **Shipping again.** A shipped puzzle whose xd the reads change ships again on their own reason, with no
+  flag: the reads are a reading correction, not a rule (`--reform` is for what a publication rule gives).
+  The provenance row carries `reread: {why, lines: [{key, was, now, by, at}], was: the old xd's
+  fingerprint}`, and the batch record's reason says "shipped again: printed line(s) read again from the
+  crop and corrected: ...". ship compares the shipped file with the new text with the reads undone
+  (`ship.undo_reads`), so whatever else changed is judged as before (a rule's note still needs `--reform`;
+  while it waits, the reads wait with it).
+
 ### A printed line's label (since 2026-11-13)
 
 Each printed line the text step didn't take a header from has a label saying what it is (xword-ocr textstep:
