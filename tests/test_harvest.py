@@ -1500,3 +1500,61 @@ def test_a_features_rule_gives_a_series_one_kind(tmp_path: Path, monkeypatch):
     rules2 = {**rules, "scope": RULES["scope"]}
     z = C.build(rules2, "1980-03-01", tmp_path)[0]["puzzles"][0]
     assert (z["kind"], z["state"], z["letter_grid"]) == ("arrowword", "out", True)
+
+
+def _shipped_folder(tmp_path: Path, pid: str = "p1", extra_lb: dict | None = None) -> tuple[Path, dict]:
+    d = tmp_path / "puzzles" / pid
+    d.mkdir(parents=True)
+    p = {"id": pid, "state": "shipped", "decision": {"decision": "ship", "grade": "clean"},
+         "pages": [{"role": "grid", "scan": "x", "leaf": 28, "area": [1, 2, 3, 4]},
+                   {"role": "clues", "scan": "x", "leaf": 28, "area": [5, 6, 7, 8]}],
+         "located_by": {"pairing": {"decision": "choose"}, **(extra_lb or {})},
+         "shipped": {"xdid": "x1992-02-01c"}, "log": []}
+    (d / "puzzle.json").write_text(json.dumps(p), encoding="utf-8")
+    return d, p
+
+
+PIN = {"pid": "p1", "decision": "pinned",
+       "paired": {"issue": "1992-02-01", "source": "ia", "scan": "x", "leaf": 39, "box": [3080, 740, 4361, 2035],
+                  "how": "said which key this is (a pin) by someone", "pinned": True}}
+
+
+def test_a_pin_reaches_a_shipped_folder_and_changes_only_its_solution_page(tmp_path: Path):
+    """A pin for a folder already shipped (a `choose` pairing the readers settled by eye) gives it the pinned key as
+    its solution page; its state, decision, shipped record and other pages stand, and the candidates go."""
+    d, p = _shipped_folder(tmp_path, extra_lb={"solution_candidates": [{"scan": "x", "leaf": 39, "box": [1, 1, 9, 9]}]})
+    PR.apply(tmp_path, {"issue": "1992-02-01", "puzzles": [PIN]})
+    q = json.loads((d / "puzzle.json").read_text(encoding="utf-8"))
+    assert q["state"] == "shipped" and q["decision"] == p["decision"] and q["shipped"] == p["shipped"]
+    assert [g for g in q["pages"] if g["role"] != "solution"] == p["pages"]
+    sol = [g for g in q["pages"] if g["role"] == "solution"]
+    assert len(sol) == 1 and sol[0]["leaf"] == 39 and sol[0]["area"] == [3080, 740, 4361, 2035]
+    assert sol[0]["area_from"] == "pinned by a person"
+    assert "solution_candidates" not in q["located_by"] and q["located_by"]["pairing"]["decision"] == "pinned"
+    assert len(q["log"]) == 1 and "trace runs again" in q["log"][0]["says"] and "state" not in q["log"][0]
+    PR.apply(tmp_path, {"issue": "1992-02-01", "puzzles": [PIN]})   # the same pin again: no write, no log line
+    assert json.loads((d / "puzzle.json").read_text(encoding="utf-8")) == q
+
+
+def test_a_pin_replaces_a_wrong_solution_page_of_a_shipped_folder(tmp_path: Path):
+    """A shipped folder paired to the wrong key (a window of one box drawn over three keys) gets the pinned key in its
+    place: one solution page, the pinned one."""
+    d, p = _shipped_folder(tmp_path)
+    p["pages"].append({"role": "solution", "scan": "x", "leaf": 40, "area": [1731, 859, 4317, 3460], "area_from": "finder"})
+    (d / "puzzle.json").write_text(json.dumps(p), encoding="utf-8")
+    PR.apply(tmp_path, {"issue": "1992-02-01", "puzzles": [PIN]})
+    q = json.loads((d / "puzzle.json").read_text(encoding="utf-8"))
+    sol = [g for g in q["pages"] if g["role"] == "solution"]
+    assert len(sol) == 1 and sol[0]["area"] == PIN["paired"]["box"] and "was x leaf 40" in q["log"][-1]["says"]
+
+
+def test_a_pairing_that_is_not_a_pin_never_reaches_a_shipped_folder(tmp_path: Path):
+    """Only a pin (a person's word on which key) reaches a folder past `located`: a fitted pairing leaves it alone."""
+    d, p = _shipped_folder(tmp_path)
+    rec = {"pid": "p1", "decision": "paired", "candidates": [],
+           "paired": {"scan": "x", "leaf": 2, "box": [1, 2, 3, 4], "by": "key finder", "key": "k", "mismatches": 0,
+                      "relation": "same issue", "pointer": False, "title_match": False}}
+    PR.apply(tmp_path, {"issue": "1992-02-01", "puzzles": [rec]})
+    assert json.loads((d / "puzzle.json").read_text(encoding="utf-8")) == p
+    PR.apply(tmp_path, {"issue": "1992-02-01", "puzzles": [{**PIN, "carried": "a folder already worked on"}]})
+    assert json.loads((d / "puzzle.json").read_text(encoding="utf-8")) == p   # a carried pin record is not applied
