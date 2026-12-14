@@ -257,13 +257,19 @@ def squares_of(d: Path, repo: Path, shipped: dict, gxd: dict | None = None) -> t
                 "short": f"{'both' if len(agree) == len(reads) else v.get('decided') or len(agree)} read {read}, in the square itself",
                 "detail": "; ".join(f"{x.get('by', '')}: {x.get('text', '')} ({x.get('how', '')})" for x in reads)})
         else:
-            read = str(v.get("letter") or "").strip().upper()   # the letter the words give, inferred; '' when none
+            # the letter the words give: `letter` when it went in the xd inferred; `word_letter` when a reader's letter
+            # in the square stood against it (xword-ocr #117 feef361: `letter: null`, `against`); '' when none
+            read = str(v.get("letter") or v.get("word_letter") or "").strip().upper()
             for x in reads:
                 if x.get("how") == "square" and LETTER_READ.fullmatch(up(x)) and up(x) not in printed:
                     printed.append(up(x))
+            # the record's own `against` (#117 feef361: the in-square readings that stand against the words' letter)
+            # decides, where recorded; else a reader's letter in the square other than the words'
+            against = ([str(x.get("text") or "").strip().upper() for x in v["against"] or []] if "against" in v
+                       else [p for p in printed if p != read])
             if not read:
                 kind = "illegible"
-            elif any(p != read for p in printed):
+            elif against:
                 kind = "one reader"
             else:
                 notes.append(f"{d.name} {cell}: illegible, {read} inferred from the words, and no reader saw another "
@@ -277,7 +283,8 @@ def squares_of(d: Path, repo: Path, shipped: dict, gxd: dict | None = None) -> t
             words = v.get("words") or {}
             for f in ([read] if read else []) + [x.upper() for x in v.get("fits") or [] if x.upper() != read]:
                 cand.setdefault(f, []).append({
-                    "source": "crossing words", "cites": f"review.json illegible.cell:{cell} " + ("letter" if f == read else "fits"),
+                    "source": "crossing words",
+                    "cites": f"review.json illegible.cell:{cell} " + ("letter" if f == read and v.get("letter") else "word_letter" if f == read else "fits"),
                     "short": (f"the words give {f}: " if f == read else f"{f} fits the words: ") + ", ".join(f"{k} {w}" for k, w in words.items()),
                     "detail": v.get("note", "")})
         others = _ai(rev.get("findings"), labels, r, c, cell)
@@ -350,6 +357,7 @@ def build(packets: Path, pub: str, repo: Path, batch: str = "", pids: list[str] 
                       "published": sum(s["published"] for s in squares)},
            "left_out": notes}
     f = Path(out) if out else packets / "settle-squares.json"
+    f.parent.mkdir(parents=True, exist_ok=True)
     f.write_text(json.dumps(res, ensure_ascii=False, indent=1), encoding="utf-8")
     return res
 

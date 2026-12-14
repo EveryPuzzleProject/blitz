@@ -36,8 +36,9 @@ It reads only what is recorded:
   (`decided: "2 of 3"`, the letter in `text`: xword-ocr #117), each of those with `how: "square"`, and at least one
   of the sources below says another letter.
 - **`one reader`**: an illegible square (review.json `illegible["cell:.."]`, xword-ocr #117: three readers, no two
-  reading one letter in the square) where the crossing words give one letter (`letter`) and a reader read another
-  letter in the square itself. A single in-square reading against the words is a contradiction for a person, not
+  reading one letter in the square) where the crossing words give one letter (`letter`, or `word_letter` when it was
+  not put in: #117 feef361) and a reader read another letter in the square itself (the record's `against`, where
+  recorded). A single in-square reading against the words is a contradiction for a person, not
   an inference.
 - **`illegible`**: an illegible square whose crossing words give no one letter (`letter: null`; `fits` the letters
   that fit, maybe none). The puzzle is held; "can't tell" is an answer here.

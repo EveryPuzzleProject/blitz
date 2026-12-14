@@ -340,3 +340,12 @@ def test_an_illegible_square_no_one_letter_fits_is_listed_held(tmp_path):
     rec, why = settle.to_record({**row, "id": 2, "answer": "print", "letter": "w"}, lst["squares"][0], "supabase")
     assert not why and rec["letter"] == "W"
     assert settle.to_record({**row, "answer": "print"}, lst["squares"][0], "supabase")[1] == "say which letter the print has"
+
+
+def test_one_reader_as_117_records_it_now_the_words_letter_not_put_in(tmp_path):
+    cell = illegible(None, ["R"])
+    cell.update(word_letter="R", against=[{"text": "N", "by": A, "how": "square"}])
+    s = packet_with_illegible(tmp_path, cell)["squares"][0]
+    assert s["kind"] == "one reader" and {"answer": "misprint", "letter": "N", "correction": "R"} in s["choices"]
+    r = {x["letter"]: x["from"] for x in s["candidates"]}["R"][0]
+    assert r["source"] == "crossing words" and r["cites"].endswith("word_letter")
