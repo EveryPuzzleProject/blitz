@@ -250,6 +250,9 @@ def confirm_repeat(repo: Path, row: dict) -> dict:
              outside_check(repo, issue, z, same, row.get("gxd")) if outside(same) else None) if z is not None else None
     if check is not None and "error" in check:
         raise ValueError(check["error"])
+    if check is not None and check.get("ok") is False and row.get("agree", True) and not (row.get("note") or "").strip():
+        raise ValueError(f"the reprint check did not pass ({check.get('says', '')}): a decision over it needs a note "
+                         "saying what other evidence it stands on (--note)")
     if not named and check is None and not (before and before.get("same_as") == same):
         raise ValueError("decide only a grid count.json counted with a repeat the map named and its check did not pass, "
                          "a reprint of another issue's grid (same_as <issue>/<grid>) or of an outside puzzle (same_as "

@@ -1016,6 +1016,37 @@ def test_a_puzzle_printed_again_in_a_later_issue_is_a_confirmed_reprint(tmp_path
     assert [z["pid"] for z in C.write(RULES, "1980-03-08", tmp_path)["puzzles"]] == [pid]
 
 
+def test_a_reprint_whose_check_failed_needs_a_note(tmp_path: Path):
+    """A reprint whose squares differ by more than a repeat may (reprint_check's ok false) stands only on other
+    evidence, so a decision over it is refused without a note saying what (#191's review). With a note it is recorded,
+    the failed check beside it; an undo needs no note."""
+    from blitz.harvest import count as C
+    (tmp_path / "rules").mkdir()
+    (tmp_path / "rules" / "harvest.json").write_text(json.dumps(RULES), encoding="utf-8")
+    for issue, cells in (("1980-03-01", ["..#..", ".....", "#...#", ".....", "..#.."]),
+                         ("1980-03-08", ["#####", ".....", ".....", ".....", "#####"])):
+        idir = tmp_path / "issues" / issue
+        idir.mkdir(parents=True)
+        pages = [{"id": "s0-L010", "s": 0, "scan": "x" + issue, "leaf": 10, "folio": 10, "records": {}, "blocks": [],
+                  "grids": [{"id": "s0-L010-g1", "box": [0, 0, 50, 50], "rows": 5, "cols": 5, "cells": cells,
+                             "filled": False, "from": "layout"}]}]
+        (idir / "pages.json").write_text(json.dumps({"version": "pages/1", "scans": [{"n": 0, "scan": "x"}], "pages": pages}),
+                                         encoding="utf-8")
+        (idir / "map.json").write_text(json.dumps({"grids": [{"grid": "s0-L010-g1", "page": "s0-L010", "kind": "crossword",
+                                                              "checks": []}], "doubts": []}), encoding="utf-8")
+        C.write(RULES, issue, tmp_path)
+    row = {"issue": "1980-03-08", "grid": "s0-L010-g1", "same_as": "1980-03-01/s0-L010-g1", "by": "a", "source": "t"}
+    for note in (None, "  "):
+        with pytest.raises(ValueError, match="needs a note"):
+            V.confirm_repeat(tmp_path, {**row, **({"note": note} if note is not None else {})})
+    assert not [d for d in V.decisions(tmp_path, "1980-03-08") if d["what"] == "repeat confirmed"]
+    V.confirm_repeat(tmp_path, {**row, "note": "the same title and clues, reprinted with a new border"})
+    d = [d for d in V.decisions(tmp_path, "1980-03-08") if d["what"] == "repeat confirmed"][-1]
+    assert d["reprint"]["ok"] is False and d["reprint"]["squares_differ"] == 10 and d["note"].startswith("the same title")
+    C.write(RULES, "1980-03-08", tmp_path)
+    V.confirm_repeat(tmp_path, {**row, "agree": False})   # an undo needs no note
+    assert [d for d in V.decisions(tmp_path, "1980-03-08") if d["what"] == "repeat confirmed"][-1]["agree"] is False
+
 def test_an_issue_counted_under_the_old_text_hash_is_not_counted_or_paired_again(tmp_path: Path, monkeypatch):
     """count and pair stored pages.json's text hash before #183, its content hash since. The first run under #183
     neither writes count.json again nor pairs again only because the hash's format changed (GAMES: every issue)."""
