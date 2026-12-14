@@ -18,7 +18,7 @@ def _row(**kw):
 
 def test_a_square_read_row_passes():
     assert check_supplied({"cell:r1c3": _row()}) == []
-    assert check_supplied({"cell:r2c2": _row(kind="confirmed", readings=[{"text": "#", "by": A}, {"text": "#", "by": B}])}) == []
+    assert check_supplied({"cell:r2c2": _row(kind="confirmed", readings=[{"text": "#", "by": A, "how": "square"}, {"text": "#", "by": B, "how": "square"}])}) == []
 
 
 def test_a_square_read_row_that_says_the_wrong_thing_is_a_problem():
@@ -79,3 +79,24 @@ def test_a_square_read_holds_what_the_square_holds():
     assert check_cell_reads_hold({"supplied": {"cell:r1c3": _row(kind="confirmed", was="B")}}, xd)
     assert check_supplied({"cell:r1c3": _row(square=[80, 0, 120, 40])}) == []
     assert check_supplied({"cell:r1c3": _row(square="r1c3")})
+
+
+def test_the_xd_comparison_reads_a_real_packets_crlf_puzzle_xd():
+    # a packet's puzzle.xd is written with CRLF (all 400 checked under blitz-work/runs, 2026-12-14): the grid must
+    # still be found, so a read the xd doesn't hold is a problem either way
+    from blitz.formats import check_cell_reads_hold
+
+    lf = "Title: t\n\n\nDUBT\nO#AE\n\n\nA1. x ~ DUBT\n"
+    bad = {"supplied": {"cell:r1c3": _row()}, "corrections": {"cell:r1c3": "E"}}
+    assert check_cell_reads_hold(bad, lf)
+    assert check_cell_reads_hold(bad, lf.replace("\n", "\r\n")) == check_cell_reads_hold(bad, lf)
+    good = lf.replace("DUBT", "DUET").replace("\n", "\r\n")
+    assert check_cell_reads_hold(bad, good) == []
+
+
+def test_a_confirmation_taken_from_the_word_is_inferred_not_confirmed():
+    wd = [{"text": "E", "by": A, "how": "square"}, {"text": "E", "by": B, "how": "word"}]
+    none = [{"text": "E", "by": A}, {"text": "E", "by": B}]
+    assert check_supplied({"cell:r1c3": _row(kind="confirmed", was="E", readings=wd)})
+    assert check_supplied({"cell:r1c3": _row(kind="confirmed", was="E", readings=none)})
+    assert check_supplied({"cell:r1c3": _row(kind="inferred", was="E", readings=wd)}) == []

@@ -277,8 +277,9 @@ def check_cell_read(name: str, e) -> list[tuple[str, str]]:
     if "square" in e and not (isinstance(e["square"], list) and len(e["square"]) == 4 and all(isinstance(x, (int, float)) for x in e["square"])):
         out.append(("problem", f"{name}: square is the read square's own box on answers.png, [x0, y0, x1, y1]"))
     seen = all(isinstance(r, dict) and r.get("how") == "square" for r in rd)
-    if e["kind"] == "corrected" and not seen:
-        out.append(("problem", f"{name}: a square changes only when both readers read it in the square itself (how: square; PM, 2026-12-14)"))
+    if e["kind"] in ("corrected", "confirmed") and not seen:
+        out.append(("problem", f"{name}: a square read is {e['kind']} only when both readers read it in the square itself (how: square; "
+                               "PM, 2026-12-14); otherwise it is inferred"))
     if e["kind"] == "inferred" and seen:
         out.append(("problem", f"{name}: inferred is a read not both made in the square itself; this one was (confirmed or corrected)"))
     if "context" in e and not (isinstance(e["context"], str) and e["context"].strip()):
@@ -293,7 +294,7 @@ def check_cell_reads_hold(review: dict, xd: str | None) -> list[tuple[str, str]]
     out = []
     grid = []
     if xd:
-        parts = xd.split("\n\n\n")
+        parts = xd.replace("\r\n", "\n").split("\n\n\n")  # a packet's puzzle.xd is written with CRLF
         grid = [g for g in parts[1].split("\n") if g.strip()] if len(parts) > 2 else []
     for k, e in ((review.get("supplied") or {}).items() if isinstance(review.get("supplied"), dict) else []):
         m = re.fullmatch(r"cell:r(\d+)c(\d+)", k)
