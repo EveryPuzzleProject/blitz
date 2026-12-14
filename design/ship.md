@@ -33,6 +33,12 @@ One function, `ship.standing()`. Its options are `ship.Rule`, read from the publ
    own proof page's Ready / Not ready. Which proof records are the owner's is an allow list
    (below, "Who can give a Ready"). It overrides a Not ready by anyone else,
    earlier or later; the reason then says so ("over a Not ready by ..., given after it").
+   Who is credited: when that latest decision is a Ready an agent gave on the owner's word (`agent
+   for the owner`) and his own Ready (the review site, or his own `blitz cli` run) stands on the
+   same recorded version with no Not ready of his between them, the ship record credits his own
+   (`ship.owners_own`): it is the stronger evidence. The agent's Ready is still listed in `said`, and
+   the why names both ("Ready by oops6498 (review site); Claude for the owner's Ready on the same
+   version too ..."). Only the credit changes, never the status (collegian1979-12-04, 2026-12-14).
 2. Otherwise any Not ready that stands holds the puzzle for the owner: a person's, whatever
    version it was given on, or the AI proof reviewer's on the current version.
 3. Otherwise one person's Ready ships it.
@@ -367,8 +373,8 @@ entry is a reading fix; with neither it is `unclassed`, and listed.
 review's `corrections` in `review.json`): `{key, what, before, after, by, stage: "text review",
 why}`, `before` being the reading the packet's `ocr.json` holds for that clue, printed line, key
 square or header (`read: false` when it holds none). The xd's `Text-Review:` header says how many
-there were; this is the list. These are not classed. A clue or printed line read again from its crop
-(xword-ocr record-reads: its `clue_changes` / `line_changes` entry, while the correction is still that
+there were; this is the list. These are not classed. A clue, printed line or answer square read again from its crop
+(xword-ocr record-reads: its `clue_changes` / `line_changes` / `cell_changes` entry, while the correction is still that
 read's text) is credited to whoever recorded the read: its `by`, `stage: "read from the crop"`, and `via`,
 from the text the read started from (its `was`). When that is not the OCR's reading, the text review keeps
 its own entry, OCR → the read's `was`, with its note (1979-12-04 A28: the text review restored the clue, the
@@ -759,6 +765,12 @@ with any downstream reader (design/publishing-editions.md). It names no reader. 
   batch page draws; a dry run lists what `--write` would take out. `--record` alone takes nothing out (the puzzle's
   as-shipped file goes with the record, and its edition stays published until the write). A puzzle gxd has already
   taken (`gxd_mr` or `exported` set in `gxd-exports.tsv`) keeps its row there. An edition
+- A published puzzle that a later run holds (its Ready gone stale, or a Not ready on its current version) is not
+  withdrawn: its file in `xd/`, its edition and its manifest row stay as published. The record's row is `held` with
+  its reason and carries `published: {xdid, at, xd, packet_xd, why, held_on}`: the version it shipped on
+  (`packet_xd`) and the one it is held on now (`held_on`). Its as-shipped file stays as it was published: neither
+  `--write` nor `--publish` removes it (`kept_as_shipped()`), and the batch page says "Still published" with a link to
+  it. (PM, 2026-12-14: a write had deleted the files of 10 published Collegian puzzles whose Ready had gone stale.)
   taken back puts the batch's rows back to `held: not-published` (not a withdrawal). The gxd export's own hold list
   (`NOT_EXPORTED`) is not consulted.
 
