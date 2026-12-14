@@ -279,6 +279,9 @@ def pinned_from(squares: dict, p: dict) -> None:
         if not cells:
             continue
         pin = f"the area pinned in rules/pins.tsv ({pg.get('how') or pg['area_from']})"
+        said = str(sq.get("from", ""))
+        if said.startswith(PINNED) or said.endswith(f"the grid lies inside {pin}"):
+            continue   # already traced in its pin (a carried trace, or pinned_from run twice): its words stand
         if sq.get("tightness") == "tight" and inside(cells.values(), area):
             sq["from"] = f"{sq.get('from', '')}; the grid lies inside {pin}"
             continue
@@ -292,6 +295,7 @@ def pinned_from(squares: dict, p: dict) -> None:
         sq.pop("bounds", None)
 
 
+PINNED = "the area pinned in rules/pins.tsv"
 PIN_UNCHECKED = ("its black squares were not compared with the grid's within the pinned box (no key fit limited to a box "
                  "yet), so a pin on the wrong key would not show here")
 
