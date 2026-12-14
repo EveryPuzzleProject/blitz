@@ -711,6 +711,24 @@ records it in the packet: `corrections['line:B6']` the text, `supplied['line:B6'
   crop and corrected: ...". ship compares the shipped file with the new text with the reads undone
   (`ship.undo_reads`), so whatever else changed is judged as before (a rule's note still needs `--reform`;
   while it waits, the reads wait with it).
+- A reading may carry its reader's doubts (xword-ocr #111). Where the readers doubted only a letter's case (the
+  Collegian's i of "in" prints like an I), the line keeps its shipped case (`kept_case`, the PM's rule of
+  2026-12-14): nothing ships for it, and its crop and readings are still recorded as the source. A read record's
+  evidence carries `kept_case` when the corrected line kept one.
+
+### What the rules gave stays recorded (since 2026-12-14)
+
+provenance.jsonl is append-only and its last row for a puzzle stands, so a row must not drop what an earlier one
+recorded about the publication's rules (the reviews of collegian #19 and blitz #212):
+- a `--reform` row's `reform.headers` names every rule-given header the xd holds (`rule_headers_in`), each with
+  `added` (this ship put it there) or not (the xd had it already, e.g. a batch manager's Feature the rule now gives):
+  the standing row always says where the line came from.
+- a shipped puzzle that ships again for another reason (a printed line read again) carries the earlier row's
+  `reform` into its new row (`rules_kept`): its `why` and `was`, the rule-given headers and placed notes the new text
+  still holds, and `carried: {from: <the earlier row's ship date>, why}`. The batch record's reason doesn't say
+  "--reform" for it: nothing was reformed.
+- A header that is in the packet's own xd (read from the page, as the Collegian's "Feature: Crossword" on some
+  1979 pages) isn't a rule's: its source is the packet, shown on the proof page.
 
 ### A printed line's label (since 2026-11-13)
 

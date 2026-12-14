@@ -130,7 +130,11 @@ def test_a_shipped_note_read_again_ships_again_on_its_own_reason_with_its_record
     assert (proofs / P / "puzzle.xd").read_bytes() == packet_xd  # the packet, and its version, as they were
     last = provenance(repo)[-1]
     assert last["reread"]["lines"] == [{"key": "line:B1", "was": READ_AS, "now": RIGHT, "by": OWNER, "at": "2026-12-14T12:00:00Z"}]
-    assert last["reread"]["was"] and "reform" not in last
+    assert last["reread"]["was"]
+    # the earlier row's record of what the rules gave (its --reform) is carried, so the standing row keeps it
+    assert last["reform"]["carried"]["from"] == "2026-12-13" and last["reform"]["notes"][0]["text"] == RIGHT
+    rows = [json.loads(ln) for ln in (repo / "provenance.jsonl").read_text(encoding="utf-8").splitlines() if ln.strip()]
+    assert last["reform"]["was"] == rows[-2]["reform"]["was"]
     (h,) = [h for h in last["edits"]["records"] if h["key"] == "line:B1"]
     assert (h["class"], h["before"], h["after"], h["by"], h["stage"]) == (READING, READ_AS, RIGHT, OWNER, "read from the crop")
     assert "AI" not in h["by"] and h["evidence"]["readings"][0]["by"] == A
@@ -166,3 +170,36 @@ def test_a_read_on_a_note_a_rule_has_yet_to_place_waits_for_reform_with_it(tmp_p
     last = provenance(repo)[-1]
     assert last["reform"] and last["reread"]["lines"][0]["now"] == RIGHT
     assert NOTE["label"] == "instructions"
+
+
+# ---- doubts (xword-ocr #111; the PM, 2026-12-14: a case-only change on a letter the readers doubted is not made) ----
+
+KEPT = {"words": [{"word": "in", "read": ["in", "In", "In"]}], "by": "Claude (PM), 2026-12-14",
+        "why": "in this face the i of 'in' prints like an I: the print can't decide its case"}
+
+
+def _doubting(texts, unsure):
+    return [{"text": t, "by": b, "doubts": "the i has lost its dot", **({"unsure_of": u} if u else {})}
+            for t, b, u in zip(texts, (A, B, C), unsure)]
+
+
+def test_a_kept_case_row_is_the_same_apart_from_the_doubted_case():
+    up = RIGHT.replace(" in ", " In ")
+    rd = _doubting((RIGHT, up, up), ([{"word": "in", "what": "case"}], [{"word": "In", "what": "case"}], []))
+    row = {**_row(), "readings": rd, "agree": True, "kind": "confirmed", "kept_case": KEPT}
+    assert check_supplied({"line:B1": row}) == []
+    assert check_supplied({"line:B1": {**row, "kept_case": None} | {"kept_case": {"words": []}}})  # its shape
+    no_kept = {k: v for k, v in row.items() if k != "kept_case"}
+    assert check_supplied({"line:B1": no_kept})  # without it the readings differ: agree is wrong
+
+
+def test_a_row_with_a_letter_doubt_is_a_problem():
+    rd = _doubting(("(answers on page 6)", "(answers on page 6)"), ([], [{"word": "6", "what": "letter"}]))
+    assert "settles nothing" in check_supplied({"line:B1": {**_row(), "readings": rd}})[0][1]
+
+
+def test_ship_records_a_kept_case_in_the_reads_evidence():
+    rv = _review()
+    rv["supplied"]["line:B1"]["kept_case"] = KEPT
+    (r,) = read_records(rv, "Title: T\n\n\nAB\n\n\nA1. x ~ AB\n", f"Title: T\n\n\nAB\n\n\nA1. x ~ AB\n\n\n{PRINTED_HEAD}\n{RIGHT}\n", P, [])
+    assert r["evidence"]["kept_case"] == KEPT and r["evidence"]["box"] == [10, 20, 300, 60]

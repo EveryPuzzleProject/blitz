@@ -193,11 +193,17 @@ def check_line_read(name: str, e, images: dict | None = None) -> list[tuple[str,
     """A printed line's reading from its crop (xword-ocr record-reads, a `line` read; the owner, 2026-12-14: "Yes
     correct ocr errors."): kind, says, sourced from a box on a named page image, read blind two or three times by
     different readers and recorded by someone else (by); agree when every reading is the same, else decided "2 of 3";
-    cut, when given, says where the print is cut. A line's correction may mend letters only: no added or dropped needed."""
+    cut, when given, says where the print is cut. A line's correction may mend letters only: no added or dropped needed.
+    A reading may carry its doubts (xword-ocr #111): `doubts`, the reader's words, and `unsure_of` [{word, what}]; a
+    recorded row never has a "letter" doubt (it settles nothing). kept_case {words: [{word, read}], by, why}: the
+    readers doubted only those words' case, so the readings are compared without it and the line keeps its own (the PM,
+    2026-12-14). kind "confirmed": the text is the OCR's own. For a reader of these rows: whether the line changed is
+    corrections / line_changes, not kind; agree false with decided "2 of 3" is settled; box is the crop the readers saw
+    (for a split line, its parent's), not the line's own highlight; a cut print is said only in cut."""
     out: list[tuple[str, str]] = []
-    if not isinstance(e, dict) or e.get("kind") not in ("supplied", "replaced", "corrected") or not isinstance(e.get("says"), str) \
+    if not isinstance(e, dict) or e.get("kind") not in ("supplied", "replaced", "corrected", "confirmed") or not isinstance(e.get("says"), str) \
             or e.get("sourced") is not True or e.get("sourced_by") != "named":
-        return [("problem", f"{name}: a printed line's read is a supplied, replaced or corrected row, sourced (sourced_by named), with says")]
+        return [("problem", f"{name}: a printed line's read is a supplied, replaced, corrected or confirmed row, sourced (sourced_by named), with says")]
     if not _box(e.get("box")) or not isinstance(e.get("image"), str):
         out.append(("problem", f"{name}: its source box is not four numbers on a named page image"))
     elif images is not None and e["image"] not in images and e["image"] != "page.jpg":
@@ -208,7 +214,24 @@ def check_line_read(name: str, e, images: dict | None = None) -> list[tuple[str,
         return out + [("problem", f"{name}: readings is not two or three {{text, by}}")]
     if len({r["by"] for r in rd}) != len(rd) or not isinstance(e.get("by"), str) or e["by"] in {r["by"] for r in rd}:
         out.append(("problem", f"{name}: the readings are by different readers, recorded by someone who is none of them (by)"))
-    sure = [r["text"] for r in rd if not r.get("unsure")]
+    for r in rd:
+        u = r.get("unsure_of", [])
+        if ("doubts" in r and not isinstance(r["doubts"], str)) or not (isinstance(u, list) and all(
+                isinstance(d, dict) and isinstance(d.get("word"), str) and d.get("what") in ("case", "letter") for d in u)):
+            out.append(("problem", f"{name}: {r['by']}'s doubts are the reader's words, and unsure_of a list of {{word, what: case or letter}}"))
+        elif any(d["what"] == "letter" for d in u):
+            out.append(("problem", f"{name}: {r['by']} is unsure which letter a word has: a reading like that settles nothing"))
+    kc = e.get("kept_case")
+    if kc is not None and not (isinstance(kc, dict) and isinstance(kc.get("words"), list) and kc["words"]
+                               and all(isinstance(w, dict) and isinstance(w.get("word"), str) and isinstance(w.get("read"), list) for w in kc["words"])
+                               and all(isinstance(kc.get(k), str) and kc[k].strip() for k in ("by", "why"))):
+        out.append(("problem", f"{name}: kept_case is {{words: [{{word, read}}], by, why}}"))
+        kc = None
+    case = {w["word"].casefold() for w in (kc or {}).get("words", [])}
+
+    def norm(t):
+        return " ".join(x.casefold() if x.strip("()[]{}.,;:!?\"'\u201c\u201d\u2018\u2019").casefold() in case else x for x in t.split())
+    sure = [norm(r["text"]) for r in rd if not r.get("unsure")]
     same = len(sure) == len(rd) and len(set(sure)) == 1
     two = len(rd) == 3 and any(sure.count(t) == 2 for t in sure)
     if e.get("agree") is not same or ("decided" in e) != (not same) or (not same and (e.get("decided") != "2 of 3" or not two)):
