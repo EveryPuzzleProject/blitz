@@ -253,6 +253,9 @@ def confirm_repeat(repo: Path, row: dict) -> dict:
     carried = z is None and check is None and before and before.get("same_as") == same and before.get("reprint")
     if carried:   # decided again on a grid already out: count no longer lists it, so keep the check made before
         check = {**before["reprint"], "carried_from": before["at"]}
+    if check is not None and check.get("ok") is False and row.get("agree", True) and not (row.get("note") or "").strip():
+        raise ValueError(f"the reprint check did not pass ({check.get('says', '')}): a decision over it needs a note "
+                         "saying what other evidence it stands on (--note)")
     if not named and check is None and not (before and before.get("same_as") == same):
         raise ValueError("decide only a grid count.json counted with a repeat the map named and its check did not pass, "
                          "a reprint of another issue's grid (same_as <issue>/<grid>) or of an outside puzzle (same_as "
