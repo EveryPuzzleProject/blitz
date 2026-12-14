@@ -135,7 +135,7 @@ def taken_out_why(records: list[dict], pid: str, rule) -> str:
     for rid, answer, word in ((f"drop:{pid}", "not-a-crossword", "not a crossword"), (f"setaside:{pid}", "set-aside", "set aside")):
         r = latest.get(rid) or {}
         if r.get("answer") == answer and by_person(r):
-            who = "the owner" if kind_of(r, rule) == "owner" else "a helper"
+            who = {"owner": "the owner", "helper": "a helper"}.get(kind_of(r, rule), "not counted as anyone's")
             return _one_line(f"{word}: {r.get('note', '')} ({who})")
     return ""
 

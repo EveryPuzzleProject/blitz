@@ -35,7 +35,15 @@ from dataclasses import dataclass, replace
 from datetime import date, datetime, timezone
 from pathlib import Path
 
-from .edition import NOTE_LABELS, corrected, notes_labels  # noqa: F401 (the edition step's; ship-export uses them)
+from .edition import (  # noqa: F401 (NOTE_LABELS, corrected, notes_labels: the edition step's; ship-export uses them)
+    CLI,
+    FOR_OWNER,
+    NOTE_LABELS,
+    OWNERS_WORD,
+    corrected,
+    notes_labels,
+    owner_said,
+)
 from .work import Stop
 
 SITE, AGENT = "review site", "agent review"  # a ledger record's via: a helper's (the hosted proof page), an AI's
@@ -136,13 +144,50 @@ def rule_of(repo: Path, batch: str = "", **over) -> Rule:
     return Rule(**{k: tuple(v) if isinstance(v, list) else v for k, v in d.items()})
 
 
+WATCH = "watch"  # a ledger record's via: the maintainer's own local tools (xword-ocr 0.x's watch page, the remedy loop)
+NOBODY = "none"  # kind_of for a record that counts as nobody's decision
+CONVERSION = "conversion"  # a ledger record's via: an earlier record rewritten into the current shape (its `converted` says from what)
+# `watch`, "owner's word" and `conversion` count as the owner's only on records dated before this day (kind_of): the
+# ledgers' own (latest: 2026-12-13T19:44:23Z). xword-ocr 0.x writes `watch` whoever runs it, agents included, so a record
+# written since needs blitz proof-ready (or the review site) to be the owner's
+LEGACY_BEFORE = "2026-12-14"
+
+
 def kind_of(rec: dict, rule: Rule = Rule()) -> str:
-    """Whose decision a proof record is: owner (made in the maintainer's own tools, or on the review
-    site under one of rule.owner's names), helper (anyone else on the review site), ai (the AI proof
-    reviewer) or check (the ship check)."""
-    if rec.get("via") == AGENT:
+    """Whose decision a ledger record is, by its `via` matched exactly (an allow list, design/ship.md "Who can give a
+    Ready"):
+    - owner: on the review site under one of rule.owner's names; the
+      owner's own run of a blitz command (`blitz cli`: blitz proof-ready, edition-publish); or an agent's run on the
+      owner's word (`agent for the owner`, or the older "owner's word") carrying his words quoted and the day he said
+      them (edition.owner_said);
+    - helper: anyone else on the review site;
+    - ai: the AI proof reviewer (`agent review`); check: the ship check (`agent review`, by CHECK_BY);
+    - none (NOBODY): anything else, which counts as nobody's: an agent's record on the owner's word with no quote or no
+      real day, no `via`, or a label not listed here (`call`, one cased or spaced differently).
+    Until 2026-12-14 anything that was not the review site or the agent review counted as the owner's. Two older forms
+    keep what they had then, on records dated before LEGACY_BEFORE only, so that no standing on a real ledger changes
+    (design/ship.md); dated since, each is nobody's:
+    - `watch`, the old pipeline's records (xword-ocr 0.x's watch page and decide, which agents run too);
+    - an "owner's word" set-aside of 2026-12-02..04, which records his word in `setaside.source`, not `owner_said`;
+    - CONVERSION, the Collegian's 11 AI reviewer's Readies rewritten by its batch manager on 2026-12-13 (`converted`):
+      still the owner's, as they were, until the owner decides (counted as the AI's, 1 of them stops shipping)."""
+    via = rec.get("via")
+    if via == AGENT:
         return "check" if rec.get("by", "").startswith(CHECK_BY) else "ai"
-    return "helper" if rec.get("via") == SITE and _name(rec) not in rule.owner else "owner"
+    if via == SITE:
+        return "owner" if _name(rec) in rule.owner else "helper"
+    if via == CLI:
+        return "owner"
+    # the older forms count only for the records already in the ledgers (LEGACY_BEFORE): written since, they are nobody's
+    old = bool(rec.get("at")) and str(rec["at"]) < LEGACY_BEFORE
+    if via == WATCH:
+        return "owner" if old else NOBODY
+    if via in (FOR_OWNER, OWNERS_WORD):
+        legacy = old and via == OWNERS_WORD and str((rec.get("setaside") or {}).get("source") or "").strip()
+        return "owner" if owner_said(rec) or legacy else NOBODY
+    if via == CONVERSION and isinstance(rec.get("converted"), dict) and old:
+        return "owner"
+    return NOBODY
 
 
 NOT_PEOPLE = ("triage",)  # a ledger record's `by` when a stage of the pipeline wrote it (xword-ocr's triage drops what the text step says is no crossword)
@@ -203,10 +248,12 @@ def standing(batch: dict, proofs: list[dict], *, check_ok: bool = False, codes: 
     said: every decision counted, oldest first; apply: the Ready records whose edits the import applies."""
     said = []
     for r in sorted(proofs, key=lambda r: r.get("at", "")):
-        if r.get("answer") not in ("ready", "notready") or _name(r) in rule.ignore:
+        if r.get("answer") not in ("ready", "notready") or _name(r) in rule.ignore or kind_of(r, rule) == NOBODY:
             continue
         said.append({"who": r.get("by", ""), "kind": kind_of(r, rule), "answer": r["answer"], "note": r.get("note", ""),
-                     "at": r.get("at", ""), "stale": _stale(r, current, rule), "rec": r})
+                     "at": r.get("at", ""), "stale": _stale(r, current, rule), "rec": r,
+                     # the owner's words an agent's record quotes (blitz proof-ready on his word), shown with it
+                     **({"owner_said": owner_said(r)} if owner_said(r) else {})})
     ready = [s for s in said if s["answer"] == "ready" and not s["stale"]]
     who = lambda ss: ", ".join(s["who"] for s in ss)
 
@@ -227,7 +274,8 @@ def standing(batch: dict, proofs: list[dict], *, check_ok: bool = False, codes: 
             res = out("hold", "proof-stale", f"{mine['who']}'s Ready was on an earlier version of the puzzle: look again")
         else:
             over = [s for s in said if s["answer"] == "notready" and not s["stale"]]  # said so: the owner may not have seen a later one
-            res = out("ship", "", f"Ready by {mine['who']}" + (f", over a Not ready by {who(over)}"
+            word = (mine["rec"].get("owner_said") or {}) if mine.get("owner_said") else {}
+            res = out("ship", "", f"Ready by {mine['who']}" + (f" (the owner's word of {word['on']})" if word else "") + (f", over a Not ready by {who(over)}"
                       + (" given after it" if any(s["at"] > mine["at"] for s in over) else "") if over else ""), mine["who"], "owner")
     elif batch.get("answer") == "hold":
         res = out("hold", "owner-hold", f"held on the batch page by {batch.get('by', '')}" + (f": {batch['note']}" if batch.get("note") else ""))
@@ -3340,6 +3388,64 @@ def owner_declines(repo: Path, pid: str, rule: Rule) -> set:
             for r in latest.values() for d in ((r.get("proof") or {}).get("review") or {}).get("declines") or [] if isinstance(d, dict)}
 
 
+# ---- the owner's Ready from the command line (blitz proof-ready) ------------------------------------------------
+
+def _triage_of(proof_root: Path) -> dict:
+    harvest, run, _ = _where(proof_root)
+    tri = _load(harvest / "triage" / run / "triage.json") or _load(Path(proof_root) / "triage.json")
+    if not tri:
+        raise Stop(f"No triage record for {run} at {harvest / 'triage' / run}")
+    return tri
+
+
+def proof_ready_record(pid: str, answer: str, by: str, via: str, at: str, xd: str, said: dict | None = None, note: str = "") -> dict:
+    """The ledger's proof:<pid> record `blitz proof-ready` writes: the shape of a review-site Ready (from_site) with no
+    edits, comments or marks, on the packet's version `xd` (its review.json xd_fp), so that _stale treats it as it treats
+    any Ready: it stops counting when the puzzle changes. `said`: the owner's words, for an agent's run on his word."""
+    note = (note or "").strip() or ("Ready" if answer == "ready" else "Not ready") + " given from the command line (blitz proof-ready)"
+    return {"id": f"proof:{pid}", "answer": answer, "note": note, "fix": "", "by": by, "at": at, "via": via,
+            "proof": {"xdid": pid, "review": {"edits": {}, "comments": [], "status": {}, "note": note, "xd": xd}, "at": at},
+            **({"owner_said": said} if said else {})}
+
+
+def proof_ready_plan(repo: Path, proof_root: Path, pids: list[str], answer: str, by: str, via: str, at: str,
+                     said: dict | None = None, note: str = "", batch: str = "") -> list[dict]:
+    """What recording the owner's Ready (answer "ready") or Not ready ("notready") on each puzzle would do, written nowhere:
+    per puzzle {pid, xd: the packet's version (review.json xd_fp) the record is given on, current: every fingerprint
+    the packet counts as that version, now: standing() as the ledger stands, after: standing() with the record, change:
+    whether a record would be written (False when this `by` already said this answer on this version), record}.
+    standing() is the ship rule without the grade (the rule's ship_grades); `blitz ship`'s dry run says the rest.
+    Raises Stop for a puzzle the run has no packet or triage row for."""
+    repo, proof_root = Path(repo), Path(proof_root)
+    tri = {t["pid"]: t for t in _triage_of(proof_root)["puzzles"]}
+    rule = rule_of(repo, batch or _where(proof_root)[1])
+    recs = ledger(repo)
+    out = []
+    for pid in pids:
+        review = _load(proof_root / pid / "review.json")
+        if pid not in tri or not review or not review.get("xd_fp"):
+            raise Stop(f"{pid}: no packet with a version (review.json xd_fp) and a triage row in {proof_root}")
+        current = tuple(x for x in (review["xd_fp"], *(review.get("xd_fp_same") or [])) if x)
+        t = tri[pid]
+        args = {"check_ok": bool((t.get("ship") or {}).get("ok")), "codes": {r["code"] for r in t.get("reasons") or []},
+                "current": current, "rule": rule}
+        batch_rec, proofs = {}, {}  # as plan reads them: the ledger's last batch:<pid>, each reviewer's last proof:<pid>
+        for r in recs:
+            if r.get("id") == f"batch:{pid}":
+                batch_rec = r
+            elif r.get("id") == f"proof:{pid}":
+                proofs[r.get("by", "")] = r
+        rec = proof_ready_record(pid, answer, by, via, at, review["xd_fp"], said, note)
+        mine = proofs.get(by) or {}
+        change = not (mine.get("answer") == answer and ((mine.get("proof") or {}).get("review") or {}).get("xd") in current
+                      and kind_of(mine, rule) == kind_of(rec, rule))
+        slim = lambda st: {k: st[k] for k in ("status", "reason", "why", "rule", "by")}
+        out.append({"pid": pid, "xd": review["xd_fp"], "current": list(current), "change": change, "record": rec if change else None,
+                    "now": slim(standing(batch_rec, list(proofs.values()), **args)),
+                    "after": slim(standing(batch_rec, list({**proofs, by: rec}.values()), **args))})
+    return out
+
+
 # corrected(), the correction of the print, lives in edition.py since 2026-11-16 (the edition step); imported above.
 
 
@@ -3799,12 +3905,15 @@ def record(p: dict, public: bool = True) -> dict:
     """The batch's ship record (pipeline/ship/<batch>.json; batch/<name>/ship.json on the site): the rule, the
     counts, and every puzzle's status with its reason. Review-site account names are left out of the copy the
     site shows: a helper is "a helper", the owner's account there "the owner"."""
-    site = lambda s: s["who"].endswith(f"({SITE})")
+    # a name the public copy doesn't show: a review-site account's, or the owner's own on a blitz command (blitz proof-ready)
+    site = lambda s: s["who"].endswith((f"({SITE})", f"({CLI})"))
     alias = lambda s: "a helper" if s["kind"] == "helper" else "the owner"
 
     def said(row):
         return [{"kind": s["kind"], "answer": s["answer"], "at": s["at"][:10], **({"stale": True} if s.get("stale") else {}),
-                 **({} if public and s["kind"] == "helper" else {"who": alias(s) if public and site(s) else s["who"]})}
+                 **({} if public and s["kind"] == "helper" else {"who": alias(s) if public and site(s) else s["who"]}),
+                 # the owner's words an agent's Ready quotes ("Claude for the owner"), shown with it on the batch and proof pages
+                 **({"said": s["owner_said"]} if s.get("owner_said") else {})}
                 for s in row.get("said") or []]
 
     def why(row):
@@ -3967,10 +4076,10 @@ AS_SHIPPED = "as-shipped"
 
 def _public_who(e: dict) -> dict:
     """An edit record's or a correction's `by` as the site's copy names people: a helper is "a helper", the owner's
-    review-site account "the owner" (as record() names them)."""
+    review-site account "the owner", and so his own run of a blitz command (as record() names them)."""
     if e.get("kind") == "helper":
         return {**e, "by": "a helper"}
-    if e.get("kind") == "owner" and str(e.get("by", "")).endswith(f"({SITE})"):
+    if e.get("kind") == "owner" and str(e.get("by", "")).endswith((f"({SITE})", f"({CLI})")):
         return {**e, "by": "the owner"}
     return e
 

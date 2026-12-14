@@ -53,6 +53,9 @@ Shipping a batch (design/ship.md):
                                          publish (or take back) batches' editions: a publish-edition:<batch> record in
                                          the ledger, as the owner (his own shell) or, from an agent, "Claude for the
                                          owner" with --owner-said "<his words>" --said-on YYYY-MM-DD; dry run without --write
+    blitz proof-ready <pub> --packets <run's proof packets> --pid P [--pid ...] [--not-ready] [--note ...] [--write]
+                                         the owner's Ready (or Not ready) on puzzles' proofs: a proof:<pid> record on the
+                                         packet's version, his own or "Claude for the owner" as edition-publish; dry run without --write
 
 The run for one puzzle (design/rethink.md; formats/puzzle-folder.md), each step on one puzzle folder:
     blitz puzzle locate <folder> --packet DIR   puzzle.json from the old run's records (slice 1)
@@ -763,6 +766,38 @@ def _agent_shell() -> str:
     return next((f"{k}={os.environ[k]}" for k in ("CLAUDECODE", "CLAUDE_CODE_ENTRYPOINT") if os.environ.get(k)), "")
 
 
+def _whose_word(a, cmd: str, verb: str, repo: Path) -> tuple[str, str, dict | None]:
+    """(by, via, said) of a record a blitz command writes for the owner (design/ship.md, "From the command line"), told
+    apart by the shell, not by a typed name (a guard against mistakes, not a security boundary):
+    - the owner's own run (no agent in the shell): by "<owner> (blitz cli)", via "blitz cli", said None;
+    - an agent's run (CLAUDECODE in the shell): only with the owner's words quoted verbatim (--owner-said) and the day
+      he said them (--said-on, a real day no later than today): by "Claude for the owner", via "agent for the owner"."""
+    import subprocess
+    from datetime import date
+
+    from . import edition, ship
+
+    agent = _agent_shell()
+    if agent:
+        quote, on = (a.owner_said or "").strip(), (a.said_on or "").strip()
+        if not quote or not on:
+            raise SystemExit(f"blitz {cmd}: this shell is an agent's ({agent}). An agent {verb} only on the owner's "
+                             "word: give --owner-said with his words quoted verbatim and --said-on with the day he said them "
+                             "(YYYY-MM-DD). Recorded as \"Claude for the owner\" with the quote.")
+        if not edition.is_day(on) or on > date.today().isoformat():
+            raise SystemExit(f"blitz {cmd}: --said-on is a day no later than today, YYYY-MM-DD, not {on!r}")
+        return edition.FOR_OWNER_BY, edition.FOR_OWNER, {"quote": quote, "on": on}
+    if a.owner_said or a.said_on:
+        raise SystemExit(f"blitz {cmd}: --owner-said and --said-on are for an agent's run on the owner's word; "
+                         "this shell has no agent in it, so the record is the owner's own: leave them out")
+    rule = ship.rule_of(repo)
+    name = (rule.owner[0] if rule.owner else
+            subprocess.run(["git", "-C", str(repo), "config", "user.name"], capture_output=True, text=True, check=False).stdout.strip())
+    if not name:
+        raise SystemExit(f"blitz {cmd}: no owner's name (the ship rule's `owner`, or git's user.name) to record")
+    return f"{name} ({edition.CLI})", edition.CLI, None
+
+
 def cmd_edition_publish(a) -> None:
     """Publish (or take back) one or more batches' editions from the command line (design/ship.md, "Publishing the
     edition"): a publish-edition:<batch> record in the publication's ledger, which the next `blitz edition`, `blitz
@@ -771,36 +806,15 @@ def cmd_edition_publish(a) -> None:
     - an agent's run (CLAUDECODE in the shell): only with the owner's words quoted verbatim (--owner-said) and the
       day he said them (--said-on); by "Claude for the owner", via "agent for the owner", with the quote.
     A dry run (no --write) lists per batch what would change and writes nothing."""
-    import subprocess
-    from datetime import date, datetime, timezone
+    from datetime import datetime, timezone
 
-    from . import edition, ship
+    from . import edition
 
     repo = Path(a.repo or f"../{a.pub}").resolve()
     if not (repo / "provenance.jsonl").exists():
         raise SystemExit(f"blitz edition-publish: {repo} has no provenance.jsonl: nothing there was shipped by blitz ship "
                          f"(give --repo <the {a.pub} repo>)")
-    agent, said = _agent_shell(), None
-    if agent:
-        quote, on = (a.owner_said or "").strip(), (a.said_on or "").strip()
-        if not quote or not on:
-            raise SystemExit(f"blitz edition-publish: this shell is an agent's ({agent}). An agent publishes only on the owner's "
-                             "word: give --owner-said with his words quoted verbatim and --said-on with the day he said them "
-                             "(YYYY-MM-DD). Recorded as \"Claude for the owner\" with the quote.")
-        if not edition.is_day(on) or on > date.today().isoformat():
-            raise SystemExit(f"blitz edition-publish: --said-on is a day no later than today, YYYY-MM-DD, not {on!r}")
-        said = {"quote": quote, "on": on}
-        by, via = edition.FOR_OWNER_BY, edition.FOR_OWNER
-    else:
-        if a.owner_said or a.said_on:
-            raise SystemExit("blitz edition-publish: --owner-said and --said-on are for an agent's run on the owner's word; "
-                             "this shell has no agent in it, so the record is the owner's own: leave them out")
-        rule = ship.rule_of(repo)
-        name = (rule.owner[0] if rule.owner else
-                subprocess.run(["git", "-C", str(repo), "config", "user.name"], capture_output=True, text=True).stdout.strip())
-        if not name:
-            raise SystemExit("blitz edition-publish: no owner's name (the ship rule's `owner`, or git's user.name) to record")
-        by, via = f"{name} ({edition.CLI})", edition.CLI
+    by, via, said = _whose_word(a, "edition-publish", "publishes", repo)
     try:
         plan = edition.publish_plan(repo, list(dict.fromkeys(a.batch)), a.take_back)
     except ValueError as e:
@@ -837,6 +851,51 @@ def cmd_edition_publish(a) -> None:
     edition.append_ledger(repo, recs)
     print(f"wrote {len(recs)} record(s) to {repo / 'fixes' / 'decisions.jsonl'}; `blitz edition {a.pub}` (or the batch's next "
           f"blitz ship) writes shipped.tsv with them; commit and push the publication repo")
+
+
+def cmd_proof_ready(a) -> None:
+    """The owner's Ready (or Not ready) on puzzles' proofs from the command line (design/ship.md, "Who can give a
+    Ready"): a proof:<pid> record in the publication's ledger on the packet's version, which the next `blitz ship`
+    reads as it reads the owner's Ready on the proof page. It applies no edit. Two modes, as edition-publish
+    (_whose_word). A dry run (no --write) says, per puzzle, the version and the ship rule's answer now and after."""
+    from datetime import datetime, timezone
+
+    from . import edition, ship
+    from .work import Stop
+
+    repo, packets = Path(a.repo or f"../{a.pub}").resolve(), Path(a.packets).resolve()
+    if not (repo / "fixes").is_dir():
+        raise SystemExit(f"blitz proof-ready: {repo} has no fixes/ folder (give --repo <the {a.pub} repo>)")
+    answer = "notready" if a.not_ready else "ready"
+    by, via, said = _whose_word(a, "proof-ready", "says Ready", repo)
+    at = datetime.now(timezone.utc).isoformat(timespec="seconds")
+    try:
+        plan = ship.proof_ready_plan(repo, packets, list(dict.fromkeys(a.pid)), answer, by, via, at, said, a.note or "", a.batch or "")
+    except Stop as e:
+        raise SystemExit(f"blitz proof-ready: {e}")
+    recs = [p["record"] for p in plan if p["change"]]
+    word = "Not ready" if a.not_ready else "Ready"
+    if a.json:
+        print(json.dumps({"plan": plan, "records": recs, "written": bool(a.write and recs)}, ensure_ascii=False, indent=1))
+    for p in plan if not a.json else []:
+        st = lambda s: f"{s['status']}" + (f" ({s['reason']})" if s["reason"] else f" (rule {s['rule']})" if s["rule"] else "") + f": {s['why']}"
+        print(f"{p['pid']}: {word} on version {p['xd']}" + (f" (the packet counts {', '.join(p['current'][1:])} as the same)" if len(p["current"]) > 1 else ""))
+        if not p["change"]:
+            print(f"  already said by {by} on this version: nothing to record")
+        print(f"  now:   {st(p['now'])}")
+        if p["change"]:
+            print(f"  after: {st(p['after'])}")
+    if not recs:
+        return
+    if not a.json:
+        print(f"recorded as: by {by!r}, via {via!r}" + (f", the owner's words of {said['on']}: \"{said['quote']}\"" if said else "")
+              + ". No edit rides on it: the packet's xd is what ships.")
+    if not a.write:
+        print(f"dry run: --write appends {len(recs)} proof record(s) to {repo / 'fixes' / 'decisions.jsonl'}")
+        return
+    edition.append_ledger(repo, recs)
+    print(f"wrote {len(recs)} record(s) to {repo / 'fixes' / 'decisions.jsonl'}; the batch's next `blitz ship {a.pub} --proof "
+          f"{packets} --write` ships by it; commit and push the publication repo")
 
 
 def cmd_ship_export(a) -> None:
@@ -1133,6 +1192,21 @@ def main(argv=None) -> None:
     q.add_argument("--write", action="store_true", help="append the records to the ledger (default: say what would change)")
     q.add_argument("--json", action="store_true")
     q.set_defaults(fn=cmd_edition_publish)
+    q = sub.add_parser("proof-ready", help="the owner's Ready (or Not ready) on one or more puzzles' proofs: a proof:<pid> record "
+                                           "on the packet's version, the owner's own or, from an agent's shell, \"Claude for the "
+                                           "owner\" with his words quoted (dry run without --write)")
+    q.add_argument("pub")
+    q.add_argument("--packets", "--proof", dest="packets", required=True, help="the run's proof packets (the folder blitz ship's --proof names)")
+    q.add_argument("--pid", action="append", required=True, help="a puzzle's id in the run (repeatable)")
+    q.add_argument("--repo", help="the publication's checkout (default ../<pub>)")
+    q.add_argument("--batch", help="the batch's name (default: the run's name), for its ship rule")
+    q.add_argument("--not-ready", action="store_true", help="say Not ready instead: a person's Not ready holds the puzzle for the owner")
+    q.add_argument("--note", help="what the owner said about it, kept as the record's note")
+    q.add_argument("--owner-said", help="an agent's run only: the owner's words that tell it to, quoted verbatim")
+    q.add_argument("--said-on", help="an agent's run only: the day the owner said them, YYYY-MM-DD")
+    q.add_argument("--write", action="store_true", help="append the records to the ledger (default: say what would change)")
+    q.add_argument("--json", action="store_true")
+    q.set_defaults(fn=cmd_proof_ready)
     q = sub.add_parser("edition-check", help="mechanical checks over every published edition as one pass: unknown squares, numbering, "
                                              "clues with no text, answers gxd has never seen, garbled notes, header outliers "
                                              "(formats/edition-check.md); the batch page lists what it finds")
