@@ -192,7 +192,8 @@ cut to the grid, 40 pixels a square: the square and a little of the print around
 `agree: true`, `key_read` (what the key reader read there, ocr.json's `answers`), `was` (the square before the read),
 `why`, `at`; `context`, what the readers saw besides the square (xword-ocr key-reads shows its neighbours' print,
 so part of the words through it is in view and a reader could infer the letter from the word: weaker than a
-square-only read, the owner's call, PM 2026-12-14), and on each reading `how`, the reader's own say: `square`
+square-only read; the owner, 2026-12-14, asked whether a read may see the neighbouring printed letters: "Neighbours
+visible is fine"), and on each reading `how`, the reader's own say: `square`
 (legible in the square itself) or `word` (taken from the word around it). `box` is the crop the readers were shown. A changed square is in `corrections['cell:r1c14']`, the xd's grid and the answers through it, and
 `cell_changes` `[{cell, was, now, by, why, at}]`: `check-format` holds a square whose last change isn't its
 correction, or that has no row. The proof page lists every such read beside the key with its crop ("read by
