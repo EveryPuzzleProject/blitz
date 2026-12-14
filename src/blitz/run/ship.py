@@ -240,6 +240,23 @@ def provenance_row(puzzle: Path, p: dict, xdid: str, batch: str, text: str, at: 
             "headers_added": headers, "tools": tools, "proof_url": PROOF + p["id"]}
 
 
+
+def form_change(p: dict, drift: str, was: dict) -> dict:
+    """Why a re-ship changed only the lines the form writes from puzzle.json (the transcription and its corrections are
+    the shipped ones): the lines added and taken out, the shipped xd's fingerprint, and the reason, named from its source
+    where the folder records one. A `Solution-Source` line that comes with a solution page a person pinned
+    (pair.pin_past_located: the puzzle shipped with no key page, or the wrong one) says which pin and who said it.
+    decide's verdict carries: it is a verdict on the transcription, which is the one that shipped."""
+    lines = [ln for ln in drift.splitlines() if ln[:1] in "+-" and not ln.startswith(("+++", "---"))]
+    added, gone = [ln[1:] for ln in lines if ln[0] == "+"], [ln[1:] for ln in lines if ln[0] == "-"]
+    sol = next((g for g in p.get("pages") or [] if g.get("role") == "solution"), None)
+    pinned = bool(sol and str(sol.get("area_from", "")).startswith("pinned"))
+    keyed = any(ln.startswith("Solution-Source:") for ln in added + gone)
+    why = (f"the key page came from a pin ({sol['scan']} leaf {sol['leaf']} {sol.get('area')}): {sol.get('how', '')}"
+           if pinned and keyed else "the form alone changed: the lines it writes from puzzle.json")
+    return {"why": why, "added": added, "removed": gone, "was": was.get("xd_fp", ""),
+            "verdict": "carried: decide's verdict is on the transcription, which is the one shipped (header lines only)"}
+
 def _shipped_form(puzzle: Path, p: dict, repo: Path) -> tuple[str, list[dict]] | None:
     """The xd text this folder ships as now (its publication's form, or the readers' form), or None when the form is unknown."""
     form = (F.run_rules(puzzle).get("xd_form") or "")
@@ -341,6 +358,8 @@ def ship(puzzle: Path, repo: Path, batch: str = "", pub: str = "", today: str = 
     target.parent.mkdir(exist_ok=True)
     target.write_text(text, encoding="utf-8", newline="\n")
     row = provenance_row(puzzle, p, xdid, batch, text, at, tools, headers)
+    if drift:   # shipped again with the transcription and corrections it shipped with: only the form's lines changed
+        row["form_change"] = form_change(p, drift, was)
     if old and old.get("run") != "puzzle folder":
         row["replaces"] = {"run": old.get("run"), "packet": old.get("packet"), "xd": old.get("xd"), "shipped": old.get("shipped")}
     with (repo / "provenance.jsonl").open("a", encoding="utf-8", newline="\n") as fh:

@@ -206,6 +206,8 @@ def carry(was: dict, inputs: dict, req: dict, ns: list[str], stamp: str, puzzle:
                  else old(was.get("inputs") or {}) == old(inputs)) and not needs_fit(req)):
         return None
     out = dict(was, request=VERSION, inputs=inputs, carried_from=was["request"])
+    if puzzle is not None:
+        pinned_from(out["squares"], F.load(puzzle, "puzzle.json") or {})
     bounds(out["squares"])
     return out
 
@@ -256,6 +258,22 @@ def fitted(squares: dict, fits: dict) -> None:
         elif not f.get("used"):
             sq["why"] = (sq.get("why", "") + "; " if sq.get("why") else "") + f["why"]
 
+
+
+FINDERS_OUTLINE = "the key finder's outline (puzzle.json pages[].area)"
+
+
+def pinned_from(squares: dict, p: dict) -> None:
+    """A squares entry whose boxes are a pinned area divided evenly names the pin, in place: the tool says "the key
+    finder's outline" for any area puzzle.json gives it, but an area a person pinned (rules/pins.tsv, pair's
+    `area_from` "pinned by a person") was not found by the key finder. The rest of the tool's words stand (a lattice's
+    squares that disagree with the readings' are said as the tool said them, never left out)."""
+    for role, sq in squares.items():
+        pg = next((g for g in p.get("pages") or [] if g.get("role") == role), None)
+        if (pg and str(pg.get("area_from", "")).startswith("pinned") and isinstance(sq, dict)
+                and str(sq.get("from", "")).startswith(FINDERS_OUTLINE)):
+            sq["from"] = (f"the area pinned in rules/pins.tsv ({pg.get('how') or pg['area_from']}), divided evenly"
+                          + sq["from"][len(FINDERS_OUTLINE) + len(", divided evenly"):])
 
 def bounds(squares: dict) -> None:
     """Give each squares entry with boxes and no area the bounds of its squares' boxes, in place: the figure's box,
@@ -316,6 +334,7 @@ def run(puzzle: Path, records: Path, store: Path, legacy: Path, xword_ocr: Path 
     res = (tool or (lambda *a: run_tool(*a, grid=grid)))(req, records, store, legacy, xword_ocr)
     values, squares = res["values"], res["squares"]
     fitted(squares, fits)
+    pinned_from(squares, F.load(puzzle, "puzzle.json") or {})
     bounds(squares)
     difficulty(values)
     labels(values, puzzle, ns)

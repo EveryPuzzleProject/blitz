@@ -1558,3 +1558,32 @@ def test_a_pairing_that_is_not_a_pin_never_reaches_a_shipped_folder(tmp_path: Pa
     assert json.loads((d / "puzzle.json").read_text(encoding="utf-8")) == p
     PR.apply(tmp_path, {"issue": "1992-02-01", "puzzles": [{**PIN, "carried": "a folder already worked on"}]})
     assert json.loads((d / "puzzle.json").read_text(encoding="utf-8")) == p   # a carried pin record is not applied
+
+
+def test_a_pinned_key_box_names_the_pin_not_the_key_finder():
+    """trace's words for a key box that is a pinned area divided evenly name the pin (and keep what the tool said of
+    the finder's lattice); an area the finder found keeps the tool's words."""
+    from blitz.run import trace as T
+    tool = T.FINDERS_OUTLINE + ", divided evenly; the finder's 15x15 lattice has 3 square(s) black where the readings' are not, or not where they are"
+    sq = {"solution": {"tightness": "loose", "from": tool}, "grid": {"tightness": "loose", "from": T.FINDERS_OUTLINE + ", divided evenly"}}
+    p = {"pages": [{"role": "solution", "area_from": "pinned by a person", "how": "said which key this is (a pin) by Claude: why"},
+                   {"role": "grid", "area_from": "the grid finder"}]}
+    T.pinned_from(sq, p)
+    assert sq["solution"]["from"].startswith("the area pinned in rules/pins.tsv (said which key this is (a pin) by Claude: why), divided evenly")
+    assert sq["solution"]["from"].endswith("3 square(s) black where the readings' are not, or not where they are")
+    assert sq["grid"]["from"] == T.FINDERS_OUTLINE + ", divided evenly"
+
+
+def test_a_form_only_reship_from_a_pin_says_which_pin():
+    """A re-ship whose only change is the Solution-Source line a pinned key page brings says so in its provenance row,
+    naming the pin, and carries decide's verdict (the transcription is the shipped one)."""
+    from blitz.run import ship as S
+    p = {"pages": [{"role": "solution", "scan": "x", "leaf": 39, "area": [1, 2, 3, 4], "area_from": "pinned by a person",
+                    "how": "said which key this is (a pin) by Claude: why"}]}
+    drift = "--- a\n+++ b\n@@ -6,0 +7 @@\n+Solution-Source: https://archive.org/details/x/page/n39/mode/2up\n"
+    fc = S.form_change(p, drift, {"xd_fp": "abc"})
+    assert fc["why"].startswith("the key page came from a pin (x leaf 39 [1, 2, 3, 4]): said which key this is (a pin) by Claude")
+    assert fc["added"] == ["Solution-Source: https://archive.org/details/x/page/n39/mode/2up"] and fc["removed"] == []
+    assert fc["was"] == "abc" and fc["verdict"].startswith("carried")
+    p["pages"][0]["area_from"] = "the key finder"
+    assert S.form_change(p, drift, {})["why"].startswith("the form alone changed")
