@@ -56,8 +56,10 @@ def repo(tmp_path) -> Path:
 
 
 def site() -> Bucket:
-    return Bucket({"batch/b1/batch.json": b"{}", "batch/b1/as-shipped/gone.json": b"{}",
-                   "results/index.json": json.dumps({"run": ["collegian.json"], "harvest": []}).encode(),
+    return Bucket({"batch/b1/batch.json": b'{"pubid": "games"}', "batch/b1/as-shipped/gone.json": b"{}",
+                   "batch/c1/batch.json": b'{"pubid": "collegian"}', "batch/c1/ship.json": b"collegian's",
+                   "results/collegian.json": b"{}", "results/nyw.json": b"{}",
+                   "results/index.json": json.dumps({"run": ["collegian.json", "nyw.json"], "harvest": []}).encode(),
                    "puzzles/index.json": b"{}"})
 
 
@@ -81,7 +83,7 @@ def test_it_sends_the_committed_files_merges_the_index_deletes_nothing_and_a_sec
     assert s3.objects["batch/b1/ship.json"] == (r / "pipeline" / "ship" / "b1.json").read_bytes()
     assert s3.objects["results/games.json"] == (r / "results" / "games.json").read_bytes()
     # the index keeps the other publication; the stale as-shipped file stays, named
-    assert json.loads(s3.objects["results/index.json"])["run"] == ["collegian.json", "games.json"]
+    assert json.loads(s3.objects["results/index.json"]) == {"run": ["collegian.json", "games.json", "nyw.json"], "harvest": []}
     assert "batch/b1/as-shipped/gone.json" in s3.objects and any("left" in x for x in res["says"])
     assert not any(k.startswith("batch/b2/") for k in s3.objects)                   # no batch page: no record
     s3.writes.clear()
@@ -99,7 +101,7 @@ def test_a_stale_results_record_holds_back_the_results_page_but_not_the_ship_rec
     res = sitesync.run(r, s3, "b")                                                  # the results page held back
     assert res["stale"] == ["results/games.json"] and any("out of date" in x for x in res["says"])
     assert sorted(s3.writes) == ["batch/b1/as-shipped/p1.json", "batch/b1/ship.json"]   # the ship records go all the same
-    assert json.loads(s3.objects["results/index.json"])["run"] == ["collegian.json"]
+    assert json.loads(s3.objects["results/index.json"])["run"] == ["collegian.json", "nyw.json"]
     s3.writes.clear()
     assert [p.key for p in sitesync.run(r, s3, "b", check=False)["puts"]] == ["results/games.json", "results/index.json"]
     RS.write(r)                                                                     # made again: `made` alone is not stale
@@ -107,13 +109,68 @@ def test_a_stale_results_record_holds_back_the_results_page_but_not_the_ship_rec
     assert sitesync.stale_results(r) == []
 
 
-def test_only_results_and_the_repos_batches_are_allowed():
+def test_only_the_publications_own_results_and_batches_are_allowed():
     ok = ["results/games.json", "results/index.json", "results/harvest-games.json", "batch/b1/ship.json",
           "batch/b1/as-shipped/p1.json"]
     no = ["puzzles/index.json", "batch/batches.json", "batch/b9/ship.json", "results/x/y.json", "batch/b1/../b9/x.json",
-          "index.html"]
-    assert all(sitesync.allowed(k, {"b1"}) for k in ok)
-    assert not any(sitesync.allowed(k, {"b1"}) for k in no)
+          "index.html", "results/nyw.json", "results/harvest-nyw.json", "batch/b1/batch.json", "batch/b1/x/y/z.json"]
+    assert all(sitesync.allowed(k, "games", {"b1"}) for k in ok)
+    assert not any(sitesync.allowed(k, "games", {"b1"}) for k in no)
+
+
+def test_a_commit_in_one_repo_cannot_overwrite_another_publications_files(tmp_path):
+    """blitz #223's review: the repo's own files named what it could write. A ship record named for another
+    publication's batch, or a results record of another publication, was sent over that publication's files."""
+    r, s3 = repo(tmp_path), site()
+    ship = r / "pipeline" / "ship"
+    (ship / "c1.json").write_text('{"batch": "c1", "puzzles": []}\n', encoding="utf-8")   # collegian's batch
+    res = sitesync.run(r, s3, "b")
+    assert res["batches"]["c1"] is False and s3.objects["batch/c1/ship.json"] == b"collegian's"
+    assert any("its page on the site is publication 'collegian', not games" in x for x in res["says"])
+    (ship / "c1.json").write_text('{"batch": "b1"}\n', encoding="utf-8")                 # a record naming another batch
+    with pytest.raises(ValueError, match="must name its own file's batch"):
+        sitesync.plan(r, s3, "b")
+    (ship / "c1.json").unlink()
+    other = json.loads((r / "results" / "games.json").read_text(encoding="utf-8"))
+    (r / "results" / "other.json").write_text(json.dumps({**other, "publication": "nyw"}), encoding="utf-8")
+    s3.writes.clear()
+    with pytest.raises(ValueError, match="refused"):
+        sitesync.run(r, s3, "b")
+    assert s3.writes == [] and s3.objects["results/nyw.json"] == b"{}"
+
+
+def test_a_publication_that_is_a_path_writes_nothing(tmp_path):
+    from blitz.run.serve import write_results
+    r = repo(tmp_path)
+    other = json.loads((r / "results" / "games.json").read_text(encoding="utf-8"))
+    (r / "results" / "x.json").write_text(json.dumps({**other, "publication": "../../escaped"}), encoding="utf-8")
+    out = tmp_path / "a" / "b" / "out"
+    with pytest.raises(ValueError, match="plain name"):
+        write_results([r], out)
+    assert not (tmp_path / "a" / "escaped.json").exists() and not out.exists()
+    (r / "rules" / "harvest.json").write_text(json.dumps({"publication": "../x"}), encoding="utf-8")
+    with pytest.raises(ValueError, match="plain name"):
+        sitesync.publication(r)
+
+
+def test_the_index_is_made_from_the_bucket_after_the_puts_so_a_run_in_between_is_kept(tmp_path):
+    """Two repos syncing at once: each wrote an index merged from what it read, so one could drop the other's new
+    name. The index is now made from a listing taken after the puts; a later run of either repo heals it too."""
+    r, s3 = repo(tmp_path), site()
+    real = s3.upload_fileobj
+
+    def meanwhile(f, bucket, key, **kw):   # collegian's run lands its new harvest file between our plan and our index
+        if key == "results/games.json":
+            s3.objects["results/harvest-collegian.json"] = b"{}"
+        real(f, bucket, key, **kw)
+    s3.upload_fileobj = meanwhile
+    sitesync.run(r, s3, "b")
+    assert json.loads(s3.objects["results/index.json"])["harvest"] == ["harvest-collegian.json"]
+    s3.objects["results/index.json"] = json.dumps({"run": ["games.json"], "harvest": []}).encode()   # dropped by a race
+    s3.upload_fileobj = real
+    sitesync.run(r, s3, "b")                                                         # the next run of any repo heals it
+    assert json.loads(s3.objects["results/index.json"]) == {"run": ["collegian.json", "games.json", "nyw.json"],
+                                                            "harvest": ["harvest-collegian.json"]}
 
 
 def test_without_the_secrets_the_command_skips_cleanly_and_prints_no_value(tmp_path, monkeypatch, capsys):

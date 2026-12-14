@@ -312,13 +312,18 @@ A push to a publication repo's main puts what main says on the review site, as t
 repo's `.github/workflows/site-sync.yml` runs `blitz site-sync .` (src/blitz/sitesync.py), pinned to a blitz
 commit. It sends, as committed and byte for byte:
 
-- the results page: `results/<pub>.json` and the harvest results (`harvest-<pub>.json`), with `results/index.json`
-  merged with the bucket's (no other publication is dropped);
+- the results page: `results/<pub>.json` and the harvest results (`harvest-<pub>.json`), then `results/index.json`
+  made again from what the bucket's `results/` holds after the puts (a run of another repo at the same moment is
+  in it, or in the next run of either);
 - each batch's ship record: `pipeline/ship/<batch>.json` and its `as-shipped/` files, to `batch/<batch>/`. These
-  are what `blitz ship --publish` sends, so no proof packet is needed. Only a batch the site has (its
-  `batch/<batch>/batch.json`) gets one.
+  are what `blitz ship --publish` sends, so no proof packet is needed. Only a batch whose page is on the site and
+  is the publication's (`batch/<batch>/batch.json`, `pubid` the repo's publication) gets one, and only a record
+  whose own `batch` is its file's name. A published puzzle a later run held keeps its as-shipped file (blitz
+  #229), so it is sent like the rest.
 
-It writes only under `results/` and `batch/<batch>/`, deletes nothing (an as-shipped file of a puzzle the record no
+`<pub>` is the repo's own publication, from rules/harvest.json: a commit in one publication repo can't write another
+publication's results or batches (a results record of another publication is refused, and so is a publication id
+that is not a plain name). It writes only those keys, deletes nothing (an as-shipped file of a puzzle the record no
 longer counts is left and named; `blitz ship --publish` removes it), and skips what the bucket has byte for byte,
 so a second run sends nothing. It computes nothing the repo doesn't record: when `blitz puzzle results` would now
 write `results/<pub>.json` differently (its `made` aside), the results page is not sent and the run fails. Run
