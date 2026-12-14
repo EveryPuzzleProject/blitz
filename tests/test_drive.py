@@ -563,6 +563,30 @@ def test_reader_model_names_must_have_a_price():
         D.reader_models(["claude-opus-5-5", "claude-sonet-5-5"])
 
 
+def test_a_pin_since_the_pairing_sends_its_issue_to_pair(tmp_path):
+    """A pin written after an issue was paired reaches it through the drive, as through `blitz harvest pair` (games #90:
+    it took only by hand). Only an issue a pin bears on: one it names, or whose pairing holds a pin taken out since."""
+    repo, cache = repo_with_puzzle(tmp_path)
+    for i in ("2000-01-01", "2000-01-08"):
+        F.save(repo / "issues" / i, "pairing.json", {"issue": i, "pins": "none", "puzzles": []})
+    pins = repo / "rules" / "pins.tsv"
+    pins.write_text("issue\tleaf\tkey_issue\tkey_scan\tkey_leaf\tkey_box\tby\tnote\n"
+                    "2000-01-01\t1\t2000-01-02\ts\t2\t[1,2,3,4]\towner\tthe next day's key\n", encoding="utf-8")
+
+    def pair_calls():
+        seen = []
+        o = D.Options(repo=repo, issues=["2000-01-01", "2000-01-08"], batch="test-2000", run_root=tmp_path / "runs",
+                      stages=("pair",), cache=cache)
+        D.Drive(o, blitz=lambda a: seen.append(a) or 0, sleep=lambda s: None).run()
+        return [a[a.index("--issues") + 1:a.index("--cache")] for a in seen if a[:2] == ["harvest", "pair"]]
+    assert pair_calls() == [["2000-01-01"]]   # 01-08: no pin bears on it
+    F.save(repo / "issues" / "2000-01-01", "pairing.json", {"issue": "2000-01-01", "pins": F.text_sha(pins), "puzzles": []})
+    assert pair_calls() == []   # paired from these pins: nothing to do
+    F.save(repo / "issues" / "2000-01-08", "pairing.json", {"issue": "2000-01-08", "pins": "an older hash",
+                                                             "puzzles": [{"pid": "q", "decision": "pinned"}]})
+    assert pair_calls() == [["2000-01-08"]]   # a pin taken out since its pairing
+
+
 def test_settle_traces_with_the_store_beside_the_drives_cache(tmp_path, monkeypatch):
     # the Tribune first look (2026-12-14): settle's trace took a fixed ~/Projects/xword-ocr/.cache/artifacts whatever
     # --cache said, while xword-ocr keeps the harvest stages' artifacts beside the cache it was given

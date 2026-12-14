@@ -21,7 +21,7 @@ not its whole use. The driver itself uses no model: its row in batches/<name>.co
 Stages, in order (`--stages` picks some; the default is all but ship):
     harvest   blitz harvest scan, pages and map-task for the issues
     map       a map task per issue that has no map.json from its current pages.json; map-collect; count
-    pair      pair, when an issue was counted in this drive or has no pairing.json
+    pair      pair, when an issue was counted in this drive, has no pairing.json, or a pin bears on it since its pairing
     batch     every in-scope puzzle of the issues into batches/<batch>.tsv
     read      two blind readers per located puzzle; collect
     settle    compare, trace, checks, decide for puzzles read and not yet decided
@@ -498,12 +498,30 @@ class Drive:
             c = C.write(self.rules, i, self.repo)
             self.say(f"count {i}: {c['counts']}")
 
+    def pins_changed(self) -> set[str]:
+        """The drive's open issues whose pairing was made from another rules/pins.tsv and that a pin bears on: one
+        names the issue now, or its pairing holds a pin (taken out since). pair then applies it, as `blitz harvest
+        pair` does (games #90: a new pin reached its folders only by hand)."""
+        from ..harvest import pair as PR
+        f = Path(self.rules["_repo"]) / "rules" / "pins.tsv"   # as pair records it (pins_rec)
+        now = F.text_sha(f) if f.exists() else "none"
+        named = {i for i, _ in PR.pins(self.rules)}
+        out = set()
+        for i in self.open_issues():
+            pg = F.load(self.repo / "issues" / i, "pairing.json")
+            if pg is None or pg.get("pins") == now or str(pg.get("pins", "")).startswith("not used"):
+                continue
+            if i in named or any(r.get("decision") == "pinned" for r in pg.get("puzzles", [])):
+                out.add(i)
+        return out
+
     def pair(self) -> None:
         # an issue counted again on this drive is paired again, shipped or not: count re-locates its puzzles from the map,
         # and their solution pages come only from pair (pair writes only folders not yet read, so a shipped puzzle stays
         # as it is). Left unpaired, a re-counted puzzle is read again with no key (games 1986-01, blitz#165 review).
+        pins = self.pins_changed()
         need = [i for i in self.o.issues if i in self.counted
-                or (i in self.open_issues() and not (self.repo / "issues" / i / "pairing.json").exists())]
+                or (i in self.open_issues() and not (self.repo / "issues" / i / "pairing.json").exists()) or i in pins]
         if not need:
             self.say("pair: every issue paired, none counted again: nothing to do")
             return
@@ -545,7 +563,8 @@ class Drive:
         jobs = []
         for pid, d in self.puzzles().items():
             p = F.load(d, "puzzle.json")
-            if p.get("state") != "located":
+            # (held for a pin's re-read, by a decide run on the old readings: still read again)
+            if p.get("state") != "located" and not (p.get("state") == "held" and (p.get("located_by") or {}).get("read_again")):
                 continue
             have = set(F.readings(d))
             # a reading made from other pages than the puzzle has now (located again) is read again, in its place
