@@ -625,7 +625,8 @@ def pin_past_located(d: Path, p: dict, r: dict, issue: str, cache: Path | None =
     """A pin for a folder already read, settled, waiting or shipped: its solution page becomes the pinned key. The
     pages are one of trace's inputs, so the folder's trace is stale until trace runs again; decide refuses until then.
     A folder not shipped whose voting readings were made on other pages than it has now (the wrong key, or a choice of
-    keys) goes back to `located`, so it is read again (the drive reads each stale reading again, in its place: read.stale;
+    keys) goes back to `located`, held (`read on another key`, in located_by.held, which decide reads) until it is
+    read again (the drive reads each stale reading again, in its place: read.stale;
     two keys on leaf 0 of two scans share one name, s2-leaf0000, so their images are compared, from the page cache);
     the readings stay in readings/, their cost counted. The Herald Tribune's 1925-12-04, read on another day's key with
     its grid left empty, stood `waiting` unsolved on those readings. A shipped folder keeps its state, decision, xd and
@@ -658,8 +659,16 @@ def pin_past_located(d: Path, p: dict, r: dict, issue: str, cache: Path | None =
         # (a choice of keys the readers had, the pinned one among them: their readings stand)
         redo = F.voting(d) if moved else RD.stale(d, Path(cache) if cache else None)
         if redo:
-            F.log(d, "pair", f"reading(s) {', '.join(map(str, redo))} made on other pages than the pinned key: read again "
-                             "(they stay in readings/)", state="located")
+            # held until read again on the pinned key: decide reads located_by.held, so the readings made on the other
+            # key can never settle it (by a settle run by hand, say); a re-read in their place lifts it (read.collect)
+            q = F.load(d, "puzzle.json")
+            qb = q.setdefault("located_by", {})
+            qb["read_again"] = sorted(set(qb.get("read_again") or []) | set(redo))
+            hold = RD.reread_hold(qb["read_again"], s)
+            qb["held"] = [h for h in qb.get("held") or [] if not h.startswith(RD.REREAD)] + [hold]
+            F.save(d, "puzzle.json", q)
+            F.log(d, "pair", f"reading(s) {', '.join(map(str, redo))} made on other pages than the pinned key: held "
+                             f"and read again (they stay in readings/): {hold}", state="located")
             wrote = True
     return wrote
 

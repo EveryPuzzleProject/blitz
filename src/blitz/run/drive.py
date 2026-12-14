@@ -562,7 +562,8 @@ class Drive:
         jobs = []
         for pid, d in self.puzzles().items():
             p = F.load(d, "puzzle.json")
-            if p.get("state") != "located":
+            # (held for a pin's re-read, by a decide run on the old readings: still read again)
+            if p.get("state") != "located" and not (p.get("state") == "held" and (p.get("located_by") or {}).get("read_again")):
                 continue
             have = set(F.readings(d))
             # a reading made from other pages than the puzzle has now (located again) is read again, in its place

@@ -669,3 +669,47 @@ def test_trace_carries_an_earlier_trace_on_when_no_key_fit_is_needed(tmp_path):
     p = F.load(d, "puzzle.json"); p["pages"] = [x for x in p["pages"] if not (x["role"] == "solution" and x["area"])]; F.save(d, "puzzle.json", p)
     req2, _, _ = trace.request(d)
     assert trace.carry(was, inputs, req2, ns, "s") is None
+
+
+def test_a_puzzle_read_on_one_key_and_pinned_to_another_holds_until_read_again(tmp_path):
+    """Read on key A, then pinned to key B (the Herald Tribune's 1925-12-05 and 12-12): pair sends it back to be read
+    and holds it (`read on another key`, in located_by.held), so the readings made on A can never settle it, even by a
+    compare-trace-checks-decide run by hand. The two re-reads on B, each in its place, lift the hold."""
+    from blitz.harvest import pair as PR
+    d = make(tmp_path, HEAD + GRID + CLUES, HEAD + GRID + CLUES)
+    p = F.load(d, "puzzle.json")
+    p["pages"].append({"source": "ia:a", "scan": "a", "leaf": 3, "role": "solution", "area": [0, 0, 9, 9], "how": "fit"})
+    p["state"] = "waiting"
+    F.save(d, "puzzle.json", p)
+    for n in (1, 2):   # read on key A
+        r = F.load(d, f"readings/{n}.json")
+        F.save(d, f"readings/{n}.json", {**r, "pages": {k: "sha" for k in read.given(p)}})
+    pin = {"pid": "p1", "decision": "pinned", "paired": {"issue": "2000-01-02", "scan": "b", "leaf": 5, "box": [1, 2, 3, 4],
+                                                         "how": "said which key this is (a pin) by the owner", "pinned": True}}
+    PR.apply(tmp_path, {"issue": "2000-01-01", "puzzles": [pin]})
+    q = F.load(d, "puzzle.json")
+    assert q["state"] == "located" and q["located_by"]["read_again"] == [1, 2]
+    assert q["located_by"]["held"] == ["read on another key: reading(s) 1, 2 made before the pin to b leaf 5 "
+                                       "(rules/pins.tsv): read again"]
+    assert read.stale(d) == [1, 2]
+    out = run_all(d)   # settled by hand on the old readings: held
+    assert out["decision"] == "hold" and F.load(d, "puzzle.json")["state"] == "held"
+    PR.apply(tmp_path, {"issue": "2000-01-01", "puzzles": [pin]})   # pair again: one hold, not two
+    assert len(F.load(d, "puzzle.json")["located_by"]["held"]) == 1
+    for n, old in ((3, 1), (4, 2)):   # read again on key B, each in its place
+        task = tmp_path / f"t{n}"
+        task.mkdir()
+        (task / ".task.json").write_text(json.dumps({"rules": "read/2", "pages": {k: "sha" for k in read.given(F.load(d, "puzzle.json"))}}),
+                                         encoding="utf-8")
+        (task / "out.xd").write_text(HEAD + GRID + CLUES, encoding="utf-8")
+        read.collect(d, task, n, "m", None, None, supersedes=old)
+        q = F.load(d, "puzzle.json")
+        assert ("held" in q["located_by"]) == (n == 3)   # lifted only once neither old reading votes
+    assert "read_again" not in q["located_by"] and q["state"] == "read" and read.stale(d) == []
+    assert "the hold 'read on another key' lifted" in q["log"][-2]["says"]
+    compare.run(d)
+    F.save(d, "trace.json", {"readings": [3, 4], "inputs": F.inputs(d, ["readings/3.xd", "readings/4.xd"]),
+                             "values": {i: {"tightness": "tight", "boxes": [{"page": "s/1", "scan": "s", "leaf": 1, "box": [0, 0, 9, 9]}]}
+                                        for i in ALL}, "squares": {}})
+    checks.run(d)
+    assert decide.run(d)["decision"] == "ship"

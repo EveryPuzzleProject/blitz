@@ -62,7 +62,11 @@ unless `--force`, which keeps its log and adds what it replaced.
   Clues"). `located_by` holds `version` (count/1), the hashes of the issue's pages.json and map.json, the
   map's model and rules, `solution_pointer` (the quote), `doubts` (failed link checks), and after pairing
   `pairing` (pair/1, its decision) and `solution_candidates` when the readers choose. A folder already past
-  `located`, or made by another step, is left as it is (count.json says `kept`).
+  `located`, or made by another step, is left as it is (count.json says `kept`), except who confirmed its clue link
+  (`link_confirmed` and its doubt line follow the latest decision) and a pin naming its key (pair). A pin that moves
+  the key of a folder already read sends it back to `located`, with `read_again` (the voting readings made on the
+  other key) and a hold in `held`, "read on another key: …", which decide reads; collecting re-reads in their place
+  (`--supersedes`) lifts both.
 - `voting` (optional): the two readings that vote. Absent, they are the first two readings with role
   `reader`; a re-read collected with `--supersedes <n>` takes reading n's place here.
 
