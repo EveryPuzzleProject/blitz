@@ -12,7 +12,7 @@ BY = "Claude for the owner (PM, 2026-12-14: key-square reads)"
 def _row(**kw):
     return {"kind": "corrected", "sourced": True, "sourced_by": "named", "from": "square r1c3, cut from answers.png",
             "box": [76, 0, 124, 44], "image": "answers.png", "by": BY, "agree": True, "key_read": "B", "was": "B",
-            "readings": [{"text": "E", "by": A}, {"text": "E", "by": B}], "why": "read blind from the key's crop",
+            "readings": [{"text": "E", "by": A, "how": "square"}, {"text": "E", "by": B, "how": "square"}], "why": "read blind from the key's crop",
             "at": "2026-12-14T20:00:00Z", "says": "read from the crop above, twice blind, the same (E)", **kw}
 
 
@@ -50,8 +50,17 @@ def test_a_square_a_read_changed_is_credited_to_its_reader():
 
 
 def test_a_square_read_row_says_what_the_readers_saw_and_how_each_read_it():
-    ok = _row(context="the square outlined, with its neighbours' print in view",
+    ok = _row(kind="inferred", context="the square outlined, with its neighbours' print in view",
               readings=[{"text": "E", "by": A, "how": "square"}, {"text": "E", "by": B, "how": "word"}])
     assert check_supplied({"cell:r1c3": ok}) == []
     assert check_supplied({"cell:r1c3": {**ok, "context": ""}})
     assert check_supplied({"cell:r1c3": {**ok, "readings": [{"text": "E", "by": A, "how": "guess"}, ok["readings"][1]]}})
+
+
+def test_a_square_changes_only_when_both_readers_read_it_in_the_square_itself():
+    sq = [{"text": "E", "by": A, "how": "square"}, {"text": "E", "by": B, "how": "square"}]
+    wd = [{"text": "E", "by": A, "how": "square"}, {"text": "E", "by": B, "how": "word"}]
+    assert check_supplied({"cell:r1c3": _row(kind="corrected", readings=sq)}) == []
+    assert check_supplied({"cell:r1c3": _row(kind="corrected", readings=wd)})
+    assert check_supplied({"cell:r1c3": _row(kind="inferred", readings=wd)}) == []
+    assert check_supplied({"cell:r1c3": _row(kind="inferred", readings=sq)})

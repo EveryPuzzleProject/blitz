@@ -3567,7 +3567,7 @@ function cells(cls) {
     if (ch !== '#') { paintSpecial(x, r, c); markSuggest(x, r, c, sug); }
     const kd = kdiff[`r${r+1}c${c+1}`];
     const kr = (rev.supplied || {})[`cell:r${r+1}c${c+1}`];
-    if (kr && kr.box) { x.classList.add('kread'); x.title += `: read from the key's crop by Claude, twice blind (${kr.kind === 'corrected' ? 'changed from ' + kr.was : 'as the xd has it'}): listed beside the key`; }
+    if (kr && kr.box) { x.classList.add('kread'); x.title += `: read from the key's crop by Claude, twice blind (${kr.kind === 'corrected' ? 'changed from ' + kr.was : kr.kind === 'inferred' ? 'taken from the word, not used' : 'as the xd has it'}): listed beside the key`; }
     if (kd) { x.classList.add('kdiff'); x.title += `: the key reader read this square as ${kd.key === 'black' ? 'black' : 'a letter'}; the grid has it ${kd.grid === 'black' ? 'black' : 'as a letter square'} (assembly's record)`; }
     if (selCell && selCell[0] === r && selCell[1] === c) x.classList.add('cur');
     x.onclick = e => markMode ? markSquare(r, c, document.querySelector('#gnotes')) : pickSquare(r, c, e);
@@ -3638,7 +3638,7 @@ function keyReadsNote() {
     + rs.map(v => `<div class="keyread" style="display:flex;gap:8px;align-items:center;margin-top:4px">
       <canvas data-box="${esc(JSON.stringify(v.box))}" style="width:44px;height:44px;image-rendering:pixelated;border:1px solid #888" title="${esc(v.from || '')}"></canvas>
       <span><a href="#" onclick="jumpTo('cell:${esc(v.cell)}');return false"><b>${esc(v.cell.toUpperCase())}</b></a>: read by Claude as <b>${esc(read(v))}</b>
-      ${v.kind === 'corrected' ? `(our xd had ${esc(v.was || '?')} there, after the text step; changed)` : '(as the xd has it)'}${v.key_read && v.key_read !== (v.readings || [])[0]?.text?.toUpperCase() ? `; the key reader had read ${esc(v.key_read === '.' ? 'nothing' : v.key_read)}` : ''}
+      ${v.kind === 'corrected' ? `(our xd had ${esc(v.was || '?')} there, after the text step; changed)` : v.kind === 'inferred' ? `<b>(taken from the word, not read in the square itself: changes nothing and settles nothing; our xd has ${esc(v.was || '?')})</b>` : '(as the xd has it)'}${v.key_read && v.key_read !== (v.readings || [])[0]?.text?.toUpperCase() ? `; the key reader had read ${esc(v.key_read === '.' ? 'nothing' : v.key_read)}` : ''}
       <span class="hint">read by ${esc((v.readings || []).map(x => x.by + (x.how === 'square' ? ' (legible in the square itself)' : x.how === 'word' ? ' (taken from the word around it)' : '')).join('; '))}; recorded by ${esc(v.by || '')}${v.at ? ', ' + esc(String(v.at).slice(0, 10)) : ''}</span></span></div>`).join('')
     + '</div>';
 }

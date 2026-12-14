@@ -248,14 +248,15 @@ def check_line_read(name: str, e, images: dict | None = None) -> list[tuple[str,
 def check_cell_read(name: str, e) -> list[tuple[str, str]]:
     """An answer square read from the key's crop (xword-ocr record-reads, a `cell` read; the owner, 2026-12-13: an agent
     may read an answer square from the scan, blind, recorded with its crop and its reader): kind confirmed (the xd's
-    letter) or corrected, says, sourced (sourced_by named) from a box on answers.png (the key straightened, cut to the
+    letter), corrected (both readers read it in the square itself, how: square) or inferred (not both in the square
+    itself: recorded, changes and settles nothing; PM, 2026-12-14), says, sourced (sourced_by named) from a box on answers.png (the key straightened, cut to the
     grid), read blind twice by different readers, each one letter or # and the same, recorded by someone who is neither
     (by); key_read, what the key reader read there; was, the square before the read; box, the crop the readers were
     shown; context, what they saw besides the square (its neighbours' print: a word could be inferred); a reading's
     how, the reader's own say: square (legible in the square itself) or word (taken from the word around it)."""
-    if not isinstance(e, dict) or e.get("kind") not in ("confirmed", "corrected") or not isinstance(e.get("says"), str) \
+    if not isinstance(e, dict) or e.get("kind") not in ("confirmed", "corrected", "inferred") or not isinstance(e.get("says"), str) \
             or e.get("sourced") is not True or e.get("sourced_by") != "named":
-        return [("problem", f"{name}: a square's read is a confirmed or corrected row, sourced (sourced_by named), with says")]
+        return [("problem", f"{name}: a square's read is a confirmed, corrected or inferred row, sourced (sourced_by named), with says")]
     out: list[tuple[str, str]] = []
     if not _box(e.get("box")) or e.get("image") != "answers.png":
         out.append(("problem", f"{name}: its source box is not four numbers on answers.png"))
@@ -273,6 +274,11 @@ def check_cell_read(name: str, e) -> list[tuple[str, str]]:
         out.append(("problem", f"{name}: key_read and was are the square's letters"))
     if any("how" in r and r["how"] not in ("square", "word") for r in rd):
         out.append(("problem", f"{name}: a reading's how is square (legible in the square itself) or word (taken from the word around it)"))
+    seen = all(isinstance(r, dict) and r.get("how") == "square" for r in rd)
+    if e["kind"] == "corrected" and not seen:
+        out.append(("problem", f"{name}: a square changes only when both readers read it in the square itself (how: square; PM, 2026-12-14)"))
+    if e["kind"] == "inferred" and seen:
+        out.append(("problem", f"{name}: inferred is a read not both made in the square itself; this one was (confirmed or corrected)"))
     if "context" in e and not (isinstance(e["context"], str) and e["context"].strip()):
         out.append(("problem", f"{name}: context, when given, says in words what the readers saw besides the square"))
     return out
@@ -293,6 +299,8 @@ def check_cell_changes(review: dict) -> list[tuple[str, str]]:
             out.append(("problem", f"review.json: cell_changes says square {n} is now {now!r}, but corrections['cell:{n}'] isn't that"))
         if not isinstance((review.get("supplied") or {}).get("cell:" + n), dict):
             out.append(("problem", f"review.json: cell_changes changes square {n} with no supplied['cell:{n}'] row (its crop and readings)"))
+        elif (review.get("supplied") or {})["cell:" + n].get("kind") == "inferred":
+            out.append(("problem", f"review.json: cell_changes changes square {n}, whose read was taken from the word (inferred): it changes nothing"))
     return out
 
 
