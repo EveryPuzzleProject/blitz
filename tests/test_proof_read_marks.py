@@ -55,4 +55,4 @@ def test_no_record_no_mark():
 
 
 def test_the_page_draws_it_on_each_read_row():
-    assert "readMarks(v.cell, (v.readings || [])[0]?.text, AIREC, SHIPPED)" in PAGE and "AIREC = ai;" in PAGE
+    assert "readMarks(v.cell, v.text || (v.readings || [])[0]?.text, AIREC, SHIPPED)" in PAGE and "AIREC = ai;" in PAGE
