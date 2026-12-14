@@ -860,6 +860,17 @@ function carriedBy(xd, rev) {
     + rules.map(r => `${r.header}: ${r.value}`).join(', ') + ', added by a publication rule (review.json\'s xd_fp_rules): '
     + rules.map(r => r.rule || 'the rule not recorded').join('; ') + '.';
 }
+// The checks record (checks.json) made on a version the packet carries: its findings stand on this version, and the
+// box says why, as the verdicts do. '' when the record is on this version or on one the packet doesn't carry (stale).
+function checksCarried(xd, rev) {
+  if (!carriedBy(xd, rev)) return '';
+  const rules = rev.xd_fp_rules || [];
+  return `The record was made on an earlier version of this puzzle (${xd}; this is ${rev.xd_fp}) that this packet carries `
+    + "(review.json's xd_fp_same), so its findings stand on this one: " + (rules.length
+      ? 'the only change since is ' + rules.map(r => `${r.header}: ${r.value}`).join(', ') + ", added by a publication rule (review.json's xd_fp_rules): "
+        + rules.map(r => r.rule || 'the rule not recorded').join('; ') + '.'
+      : 'which publication rule carried it is not recorded (xd_fp_rules).');
+}
 // </carried-rules>
 
 // what a field held before any reviewer: the OCR's reading
@@ -2202,7 +2213,8 @@ function checksSection() {
   const s = document.createElement('section');
   s.id = 'checks'; s.className = 'checks';
   const inc = (checks?.ship?.incomplete || []);
-  const stale = checks && checks.xd_fp && rev?.xd_fp && checks.xd_fp !== rev.xd_fp;
+  const carried = checks?.xd_fp ? checksCarried(checks.xd_fp, rev) : '';
+  const stale = checks && checks.xd_fp && rev?.xd_fp && checks.xd_fp !== rev.xd_fp && !carried;
   const line = i => `<li class="${i.incomplete ? 'inc' : ''}"><span class="src" title="${esc(SRC_TITLE[i.from] || (i.reviewer ? "an earlier reviewer's comment on this puzzle (the site's proofs)" : i.from))}">${esc(i.from)}</span>`
     + `<span>${(i.keys || [i.key]).map(goLink).join(', ')}${i.cells?.length ? ` <span class="hint">squares</span> ${i.cells.map(c => goLink('cell:' + c)).join(' ')}` : ''}: ${esc(i.what)}</span></li>`;
   const srcs = [...new Set(items.map(i => i.from))];
@@ -2211,6 +2223,7 @@ function checksSection() {
   s.innerHTML = `<h2>What the checks found <span class="hint">${esc(hint)}</span><span class="chip">${items.length ? esc(plural(items.length, 'finding')) + (inc.length ? ' · not whole' : '') : ''}</span></h2>
     <div class="body">${inc.length ? `<div class="whole"><b>Not whole:</b> ${inc.map(esc).join('; ')}. <b>A plain Ready can't ship this until it is whole</b> (the ship check holds it: a missing page or block goes back to the stage that lost it); if nothing more can be had, a person's <i>Ready to ship it as it stands</i>, below, ships it with what's missing said.</div>` : ''}
     ${items.length ? `<ul>${items.map(line).join('')}</ul>` : '<p class="hint" style="margin:0">No findings recorded.</p>'}
+    ${carried ? `<p class="more">${esc(carried)}</p>` : ''}
     ${stale ? `<p class="more">The record was made on an earlier version of this puzzle (${esc(checks.xd_fp)}; this is ${esc(rev.xd_fp)}): a finding may be settled since.</p>` : ''}
     ${checks?.decision ? `<p class="more">Triage: ${esc(checks.decision)}${checks.ship ? checks.ship.ok ? ' · passed the ship check' : inc.length ? ' · held by the ship check' : " · the ship check has findings, none that holds it: a person's Ready ships it" : ' · no ship check recorded'}.</p>` : ''}</div>`;
   s.querySelectorAll('a[data-go]').forEach(a => a.onclick = e => { e.preventDefault(); goTo(a.dataset.go); });
