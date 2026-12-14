@@ -2096,6 +2096,33 @@ def rule_headers_added(text: str, shipped: str, given: dict[str, dict]) -> tuple
     return heads, "\n".join(ln for ln in lines if _key(ln) not in names) + rest
 
 
+def rule_headers_in(text: str, given: dict[str, dict], added: set | frozenset = frozenset()) -> list[dict]:
+    """Every header line a rule gave (rule_headers) that text holds with the rule's value: [{header, value, rule, added}],
+    added when this ship put it there. A provenance row names all of them, not only the ones that changed the file, so
+    the standing row always says where a rule-given line came from (#19 review: 16 note-only re-ships dropped the
+    source of a Feature line they already had)."""
+    have = {_key(ln): ln.partition(":")[2].strip() for ln in _head_lines(text)[0]}
+    return [{"header": h, "value": r["value"], "rule": r["rule"], "added": h in added} for h, r in given.items()
+            if r["value"] and have.get(h) == r["value"]]
+
+
+def rules_kept(text: str, earlier: dict, given: dict[str, dict], placed: list[dict]) -> dict | None:
+    """The record of what the publication's rules gave a shipped xd, carried into its next provenance row: the earlier
+    row's `reform` (a --reform re-ship), with the headers and notes the new text still holds. Provenance is
+    append-only and its last row for a puzzle stands, so a re-ship for another reason (a printed line read again)
+    must not drop it. None when the earlier row has none (or only a pending one)."""
+    r = (earlier or {}).get("reform")
+    if not r or r.get("pending"):
+        return None
+    block = set(_block_of(text) or [])
+    notes = [n for n in placed or [] if set(n["text"].split("\n")) <= block]
+    heads = rule_headers_in(text, given)
+    return {"why": r.get("why", ""), **({"headers": heads} if heads else {}), **({"notes": notes} if notes else {}),
+            "was": r.get("was", ""),
+            "carried": {"from": ((earlier.get("shipped") or {}).get("at") or ""), "why": "the rules' lines are still in the xd: "
+                        "this row keeps the earlier row's record of them (shipped again for another reason)"}}
+
+
 def without_rule_notes(text: str, placed: list[dict]) -> str:
     """An xd's text as it would be without the lines rule_notes() placed: their lines taken out of its block."""
     block, drop = list(_block_of(text) or []), [t for x in placed for t in x["text"].split("\n")]
@@ -2626,7 +2653,8 @@ def plan(repo: Path, proof_root: Path, rule: Rule, batch: str = "", site: dict |
                 x.pop("reread", None)  # not shipped again: the reads wait with the rest
                 x["text"] = now  # what it ships as stays the shipped file (its as-shipped record, the edition's transcription)
                 continue
-            x["reform"] = {"why": why, **({"headers": heads} if heads else {}),
+            every = rule_headers_in(x["text"], rule_headers(packs[pid]["ocr"]), {h["header"] for h in heads})
+            x["reform"] = {"why": why, **({"headers": every} if every else {}),
                            **({"notes": x["rule_notes"]} if x.get("rule_notes") else {}), "was": fingerprint(now)}
         if now is not None and now == x["text"] and ours:
             row.update(status="shipped", reason="", why=f"in xd/ as {xdid}: {(prov[pid].get('shipped') or {}).get('why', '')}")
@@ -2637,6 +2665,10 @@ def plan(repo: Path, proof_root: Path, rule: Rule, batch: str = "", site: dict |
             if f.exists() and not ours:  # the owner's decision (rule.replace): this reading takes the place of the earlier one
                 was = by_xdid.get(xdid) or {}
                 x["replaces"] = {"xdid": xdid, "pid": was.get("pid", ""), "batch": was.get("batch", ""), "xd": fingerprint(f.read_text(encoding="utf-8"))}
+            if not x.get("reform") and now is not None and ours:  # shipped again for another reason: the rules' record stays
+                kept = rules_kept(x["text"], prov.get(pid), rule_headers(packs[pid]["ocr"]), x.get("rule_notes") or [])
+                if kept:
+                    x["rules_kept"] = kept
             row.update(status="shippable", reason="", why=x["standing"]["why"] + (
                 f"; replaces xd/{xdid}.xd, shipped from {x['replaces']['pid'] or 'another source'}" if x.get("replaces") else "")
                 + (f"; shipped again (--reform): {x['reform']['why']}" if x.get("reform") else "")
@@ -3388,7 +3420,8 @@ def read_records(review: dict, packet_xd: str, text: str, pid: str = "", done: s
                     "by": r["by"], "kind": "ai", "via": READ_VIA, "at": r["at"], "stage": READ_STAGE, **({"why": r["why"]} if r["why"] else {}),
                     "evidence": {"proof": f"{PROOF_PAGE}{pid}&k={r['key']}", **({"image": row["image"], "box": row["box"]} if row.get("box") else {}),
                                  **({"readings": row["readings"]} if row.get("readings") else {}),
-                                 **({"decided": row["decided"]} if row.get("decided") else {}), **({"cut": row["cut"]} if row.get("cut") else {})}})
+                                 **({"decided": row["decided"]} if row.get("decided") else {}), **({"cut": row["cut"]} if row.get("cut") else {}),
+                                 **({"kept_case": row["kept_case"]} if row.get("kept_case") else {})}})
     return out
 
 
@@ -3586,7 +3619,7 @@ def write(repo: Path, p: dict, today: str = "") -> dict:
                "review": x["row"].get("review", ""),  # how it was reviewed, in words: to find the rest if an error turns up
                "grade": grade_record(x["row"]),  # how far to trust it, with the doubts left open and the gaps named (formats/ship-record.md)
                **({"replaces": x["replaces"]} if x.get("replaces") else {}),  # the earlier ship of this xdid it took the place of
-               **({"reform": x["reform"]} if x.get("reform") else {}),  # shipped again with --reform: why, the rule-given headers and notes it took in, the old xd's fingerprint
+               **({"reform": x.get("reform") or x["rules_kept"]} if x.get("reform") or x.get("rules_kept") else {}),  # shipped again with --reform: why, the rule-given headers (every one in the xd, `added` those it put there) and notes, the old xd's fingerprint; or that record carried from the earlier row (`carried`) when it ships again for another reason
                **({"reread": x["reread"]} if x.get("reread") else {}),  # shipped again for printed lines read again from their crops: why, the lines, the old xd's fingerprint
                "check": x["row"]["check"], "codes": x["row"]["codes"],
                "sources": {k: _header(x["text"], h) for k, h in (("grid", "Source"), ("clues", "Clue-Source"), ("key", "Solution-Source"))

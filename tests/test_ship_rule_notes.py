@@ -204,7 +204,7 @@ def test_a_rule_given_header_on_a_shipped_puzzle_needs_reform_too(tmp_path):
     write(repo, plan(repo, proofs, BOTH, "b", reform=True), "2026-12-13")
     assert "Feature: Crossword\n" in xd_of(repo)
     r = provenance(repo)[-1]["reform"]
-    assert r["headers"] == [{"header": "Feature", "value": "Crossword", "rule": FEATURE_RULE}] and "notes" not in r and r["was"]
+    assert r["headers"] == [{"header": "Feature", "value": "Crossword", "rule": FEATURE_RULE, "added": True}] and "notes" not in r and r["was"]
     done = _tree(repo)  # twice with nothing changed: nothing written
     write(repo, plan(repo, proofs, BOTH, "b", reform=True), "2026-12-14")
     assert _tree(repo) == done
@@ -219,6 +219,24 @@ def test_a_rule_given_header_and_note_together_need_one_reform(tmp_path):
     write(repo, plan(repo, proofs, BOTH, "b", reform=True), "2026-12-13")
     r = provenance(repo)[-1]["reform"]
     assert [h["header"] for h in r["headers"]] == ["Feature"] and r["notes"][0]["text"] == NOTE["text"]
+
+
+def test_a_reform_for_a_note_names_the_rule_given_header_the_xd_already_had(tmp_path):
+    """The #19 review's 16: the shipped xd had Feature: Crossword already (a batch manager's edit); the packet now has it
+    from the rule; --reform re-ships for the note. The row names the Feature's rule too (added false), so the standing
+    row says where that line came from."""
+    repo, proofs, p = shipped(tmp_path, said(AI_BY, AGENT, {}), CHECK)
+    write(repo, p, "2026-11-16")
+    f = repo / "xd" / "games1978-03-01.xd"
+    _feature(proofs, note=True)
+    head = (proofs / P / "puzzle.xd").read_text(encoding="utf-8").partition("\n\n")[0]
+    f.write_text(head + "\n\n" + f.read_text(encoding="utf-8").partition("\n\n")[2], encoding="utf-8", newline="\n")
+    (row,) = [r for r in plan(repo, proofs, BOTH, "b")["rows"] if r["pid"] == P]
+    assert row["reform"]["pending"] and "give it" not in row["why"]  # only the note is new
+    write(repo, plan(repo, proofs, BOTH, "b", reform=True), "2026-12-13")
+    r = provenance(repo)[-1]["reform"]
+    assert r["headers"] == [{"header": "Feature", "value": "Crossword", "rule": FEATURE_RULE, "added": False}]
+    assert r["notes"][0]["text"] == NOTE["text"]
 
 
 def test_a_header_no_rule_gave_re_ships_as_before(tmp_path):

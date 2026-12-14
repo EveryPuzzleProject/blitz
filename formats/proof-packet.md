@@ -174,6 +174,15 @@ when the readers marked where the print is cut. A line's correction may mend let
 is in `line_changes`, `[{line: "B6", was, now, by, why, at}]` (a clue's in `clue_changes`, `[{clue, ...}]`):
 `check-format` holds a line whose last change isn't its correction, or that has no row.
 
+Since xword-ocr #111: `kind` is also `confirmed` (the text is the OCR's own; nothing was corrected). A reading may
+carry `doubts` (the reader's own words) and `unsure_of` `[{word, what: "case" | "letter"}]`; a recorded row has no
+`letter` doubt (it settles nothing). `kept_case: {words: [{word, read}], by, why}`: the readers doubted only those
+words' case, so `agree` and `decided` compare the readings with it set aside, and the text keeps the line's own case
+(the PM's rule, 2026-12-14). For a reader of these rows: whether a line changed is `corrections` /
+`line_changes`, never `kind`; `agree: false` with `decided: "2 of 3"` is settled; `box` is the crop the readers
+saw (for a line split from a byline, its parent's whole region), not the line's own highlight; a cut print is said
+only in `cut` (the text carries no mark).
+
 A typed clue is written only with its source crop (2026-11-26); `check-format` notes a packet made
 before that, whose unsourced typed clues were written. What holds is the source, not the
 agreement (the owner, 2026-11-26): a typed clue with a recorded crop is triage's
