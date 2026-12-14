@@ -329,6 +329,26 @@ def test_a_read_from_the_crop_is_credited_to_its_reader_not_the_text_review():
     assert (by["line:B6"]["by"], by["line:B6"]["stage"]) == ("AI reviewer · m", "text review")
 
 
+def test_a_read_that_started_from_the_text_reviews_fix_splits_the_credit():
+    # collegian 1979-12-04 A28 (blitz #214 review): the OCR read "Mrs."; the text review restored the clue, with its note;
+    # the read added the apostrophe. Two entries: the text review's OCR -> the read's starting text, the reader's from there
+    ocr = {"clues": {"A28": {"text": "Mrs."}}, "lines": []}
+    owner = 'Claude for the owner (the owner: "Re-read them", 2026-12-13)'
+    review = {"reviewer_line": "AI reviewer · m", "corrections": {"clue:A28": "Mrs. —: Sheridan's misspeaker"},
+              "tool_notes": [{"target": "clue:A28", "note": "OCR dropped the rest of the clue"}],
+              "clue_changes": [{"clue": "A28", "was": "Mrs. —: Sheridan misspeaker", "now": "Mrs. —: Sheridan's misspeaker", "by": owner}]}
+    rv, rd = packet_edits(ocr, review)
+    assert (rv["before"], rv["after"], rv["by"], rv["stage"], rv["why"]) == (
+        "Mrs.", "Mrs. —: Sheridan misspeaker", "AI reviewer · m", "text review", "OCR dropped the rest of the clue")
+    assert (rd["before"], rd["after"], rd["by"], rd["stage"], rd["via"]) == (
+        "Mrs. —: Sheridan misspeaker", "Mrs. —: Sheridan's misspeaker", owner, READ_STAGE, READ_VIA) and "why" not in rd
+    # two reads in a row: the reader's entry starts from the first read's `was`
+    review["clue_changes"].append({"clue": "A28", "was": "Mrs. —: Sheridan's misspeaker", "now": "Mrs. —: Sheridans misspeaker", "by": owner})
+    review["corrections"]["clue:A28"] = "Mrs. —: Sheridans misspeaker"
+    rv, rd = packet_edits(ocr, review)
+    assert rv["after"] == rd["before"] == "Mrs. —: Sheridan misspeaker" and rd["after"] == "Mrs. —: Sheridans misspeaker"
+
+
 def test_backfill_gives_the_records_to_a_puzzle_shipped_before_they_were_kept(tmp_path):
     repo, proofs, p = shipped(tmp_path, said(PERSON, SITE, {"clue:A3": "Deux"}))
     write(repo, p, "2026-11-10")

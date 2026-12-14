@@ -3376,16 +3376,21 @@ def packet_edits(ocr: dict, review: dict) -> list[dict]:
         if read == after:
             continue
         rd = reads.get(k) if (reads.get(k) or {}).get("now") == after else None  # a read still standing: its own, not the review's
-        out.append({"key": k, "what": what,
-                    "before": read or "", **({} if read is not None else {"read": False}), "after": after,
-                    **({"by": rd["by"], "stage": READ_STAGE, "via": READ_VIA} if rd else
-                       {"by": by, "stage": "text review", **({"why": notes[k]} if notes.get(k) else {})})})
+        review_after = rd["was"] if rd else after
+        if review_after != (read or ""):  # the text review's own change (all of it, or up to the text the read started from)
+            out.append({"key": k, "what": what,
+                        "before": read or "", **({} if read is not None else {"read": False}), "after": review_after,
+                        "by": by, "stage": "text review", **({"why": notes[k]} if notes.get(k) else {})})
+        if rd:  # the read's: from the text it started from (collegian 1979-12-04 A28: the text review's "Mrs. —: Sheridan
+            # misspeaker", restoring a clue the OCR had cut to "Mrs.", then the read's "Sheridan's")
+            out.append({"key": k, "what": what, "before": rd["was"], "after": after, "by": rd["by"], "stage": READ_STAGE, "via": READ_VIA})
     return out
 
 
 def _reads_by(review: dict) -> dict[str, dict]:
     """The clues and printed lines read again from their crops and recorded in the packet's corrections (xword-ocr
-    record-reads: review.json's clue_changes and line_changes), the last read of each: {key: {now, by}}. Such a
+    record-reads: review.json's clue_changes and line_changes), the last read of each: {key: {was (the text before the
+    first read), now, by}}. Such a
     correction is the reader's, not the text review's (collegian #20, 2026-12-14: 13 re-read note lines listed as the AI
     reviewer's in the packet's edits). Only a read with its own `by`; packet_edits credits it only while the
     correction is still that read's text."""
@@ -3394,7 +3399,8 @@ def _reads_by(review: dict) -> dict[str, dict]:
         for c in review.get(field) or []:
             name = c.get(field.split("_")[0]) if isinstance(c, dict) else None
             if isinstance(name, str) and isinstance(c.get("now"), str) and c.get("by"):
-                out[key + name] = {"now": c["now"], "by": str(c["by"])}
+                k = key + name
+                out[k] = {"was": out[k]["was"] if k in out else str(c.get("was") or ""), "now": c["now"], "by": str(c["by"])}
     return out
 
 

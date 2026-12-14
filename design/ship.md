@@ -319,7 +319,10 @@ why}`, `before` being the reading the packet's `ocr.json` holds for that clue, p
 square or header (`read: false` when it holds none). The xd's `Text-Review:` header says how many
 there were; this is the list. These are not classed. A clue or printed line read again from its crop
 (xword-ocr record-reads: its `clue_changes` / `line_changes` entry, while the correction is still that
-read's text) is credited to whoever recorded the read: its `by`, `stage: "read from the crop"`, and `via`
+read's text) is credited to whoever recorded the read: its `by`, `stage: "read from the crop"`, and `via`,
+from the text the read started from (its `was`). When that is not the OCR's reading, the text review keeps
+its own entry, OCR → the read's `was`, with its note (1979-12-04 A28: the text review restored the clue, the
+read added an apostrophe); the pages count changes by key
 (collegian #20, 2026-12-14: 13 re-read note lines had been listed as the AI reviewer's text review).
 
 **On the proof page.** The packet's `puzzle.xd` shows neither the key notes ship adds nor the
