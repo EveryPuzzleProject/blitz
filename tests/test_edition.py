@@ -737,3 +737,17 @@ def test_the_dry_run_names_a_row_the_batchs_ship_record_does_not_count_as_shippe
     assert f"{X}  held: proof-stale (Ready on an earlier version)" in out
     assert edition.publish_plan(repo, ["b"])[0]["unshipped"] == [(X, "held: proof-stale (Ready on an earlier version)")]
     assert edition.publish_plan(repo, ["b"], take_back=True)[0]["unshipped"] == []
+
+
+def test_an_agent_for_the_owner_keeps_the_question_he_answered(tmp_path, monkeypatch, capsys):
+    repo, proofs = ship_one(tmp_path)
+    monkeypatch.setenv("CLAUDECODE", "1")
+    asked = "Publish batch b's edition now?"
+    edpub(repo, "--write", "--owner-said", "Yes, publish", "--said-on", SAID["on"], "--asked", asked)
+    assert f'answering "{asked}"' in capsys.readouterr().out
+    r = ledger(repo)[-1]
+    said = {"quote": "Yes, publish", "on": SAID["on"], "asked": asked}
+    assert r["owner_said"] == said
+    assert run(repo, "games")["published"]["b"]["said"] == said and read_manifest(repo)[X]["status"] == "published"
+    rec = record(plan(repo, proofs, Rule(ai_ready="both", owner=(OWNER,), owner_ids=(ACCT,)), "b"))
+    assert rec["edition_published"]["said"] == said

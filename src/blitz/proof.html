@@ -1464,7 +1464,7 @@ function shippedSection() {
   s.id = 'asshipped';
   const view = `batch/?b=${encodeURIComponent(SHIPBATCH)}&ship=${encodeURIComponent(ID)}`;
   // a decision an agent gave on the owner's word (blitz proof-ready, "Claude for the owner"): who, when, and his words, as recorded
-  const word = (x.said || []).filter(d => d.said && d.said.quote && !d.stale).map(d => `<div class="hint"><b>${d.answer === 'ready' ? 'Ready' : 'Not ready'}</b> by ${esc(d.who || 'the owner')}, ${esc(d.at || '')}, on the owner's word of ${esc(d.said.on || 'a day not recorded')}: <q>${esc(d.said.quote)}</q></div>`).join('');
+  const word = (x.said || []).filter(d => d.said && d.said.quote && !d.stale).map(d => `<div class="hint"><b>${d.answer === 'ready' ? 'Ready' : 'Not ready'}</b> by ${esc(d.who || 'the owner')}, ${esc(d.at || '')}, on the owner's word of ${esc(d.said.on || 'a day not recorded')}: <q>${esc(d.said.quote)}</q>${d.said.asked ? `, answering <q>${esc(d.said.asked)}</q>` : ''}</div>`).join('');
   s.innerHTML = `<h2>The xd as it will ship <span class="hint">${x.status === 'shipped' ? 'in the publication as ' + esc(x.xdid) : 'ready to ship as ' + esc(x.xdid)}: from the batch's ship record${SHIP?.at ? ', ' + esc(SHIP.at.slice(0, 10)) : ''}, made by the code that writes it</span></h2><div class="xdbody">${word}`
     + (!SHIPPED ? `<div class="xdnone"><b>Not recorded here.</b> The ship record says this puzzle passes, but its xd as it will ship isn't beside the record (made before blitz ship kept it). Making the record again adds it.</div>`
       : (SHIPPED.stale ? `<div class="askline">This file is from another making of the record (xd ${esc(SHIPPED.xd_fp)}, the record says ${esc(x.as_shipped)}): make the record again.</div>` : '')

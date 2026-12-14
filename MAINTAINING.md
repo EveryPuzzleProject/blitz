@@ -186,7 +186,8 @@ uv run blitz proof-ready collegian --packets <run's proof packets> --pid collegi
 
 From his own terminal it is his (`<owner> (blitz cli)`). From an agent's shell it is refused
 unless it quotes him: add `--owner-said "<his words, verbatim>" --said-on YYYY-MM-DD`, recorded as
-`Claude for the owner` with the quote. Without `--write` it's a dry run (design/ship.md, "Who
+`Claude for the owner` with the quote. When his words answer a question ("Yes, publish"), add
+`--asked "<the question>"` too, so the record and the pages keep it beside the quote. Without `--write` it's a dry run (design/ship.md, "Who
 can give a Ready", for who counts and why).
 
 Every edit ships with its record (design/ship.md, "The record of every edit"). A reviewer's reading

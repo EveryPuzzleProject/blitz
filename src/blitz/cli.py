@@ -771,7 +771,8 @@ def _whose_word(a, cmd: str, verb: str, repo: Path) -> tuple[str, str, dict | No
     apart by the shell, not by a typed name (a guard against mistakes, not a security boundary):
     - the owner's own run (no agent in the shell): by "<owner> (blitz cli)", via "blitz cli", said None;
     - an agent's run (CLAUDECODE in the shell): only with the owner's words quoted verbatim (--owner-said) and the day
-      he said them (--said-on, a real day no later than today): by "Claude for the owner", via "agent for the owner"."""
+      he said them (--said-on, a real day no later than today): by "Claude for the owner", via "agent for the owner".
+      --asked, optional, keeps the question he was answering beside the quote (`owner_said.asked`): never counted."""
     import subprocess
     from datetime import date
 
@@ -786,9 +787,10 @@ def _whose_word(a, cmd: str, verb: str, repo: Path) -> tuple[str, str, dict | No
                              "(YYYY-MM-DD). Recorded as \"Claude for the owner\" with the quote.")
         if not edition.is_day(on) or on > date.today().isoformat():
             raise SystemExit(f"blitz {cmd}: --said-on is a day no later than today, YYYY-MM-DD, not {on!r}")
-        return edition.FOR_OWNER_BY, edition.FOR_OWNER, {"quote": quote, "on": on}
-    if a.owner_said or a.said_on:
-        raise SystemExit(f"blitz {cmd}: --owner-said and --said-on are for an agent's run on the owner's word; "
+        asked = (getattr(a, "asked", None) or "").strip()
+        return edition.FOR_OWNER_BY, edition.FOR_OWNER, {"quote": quote, "on": on, **({"asked": asked} if asked else {})}
+    if a.owner_said or a.said_on or getattr(a, "asked", None):
+        raise SystemExit(f"blitz {cmd}: --owner-said, --said-on and --asked are for an agent's run on the owner's word; "
                          "this shell has no agent in it, so the record is the owner's own: leave them out")
     rule = ship.rule_of(repo)
     name = (rule.owner[0] if rule.owner else
@@ -796,6 +798,13 @@ def _whose_word(a, cmd: str, verb: str, repo: Path) -> tuple[str, str, dict | No
     if not name:
         raise SystemExit(f"blitz {cmd}: no owner's name (the ship rule's `owner`, or git's user.name) to record")
     return f"{name} ({edition.CLI})", edition.CLI, None
+
+
+def _said_line(said: dict | None) -> str:
+    """The owner's words as the dry run and the write say them: the quote, and the question it answered (--asked)."""
+    if not said:
+        return ""
+    return f", the owner's words of {said['on']}: \"{said['quote']}\"" + (f", answering \"{said['asked']}\"" if said.get("asked") else "")
 
 
 def cmd_edition_publish(a) -> None:
@@ -844,7 +853,7 @@ def cmd_edition_publish(a) -> None:
     if not recs:
         return
     if not a.json:
-        print(f"recorded as: by {by!r}, via {via!r}" + (f", the owner's words of {said['on']}: \"{said['quote']}\"" if said else ""))
+        print(f"recorded as: by {by!r}, via {via!r}" + _said_line(said))
     if not a.write:
         print(f"dry run: --write appends {len(recs)} publish-edition record(s) to {repo / 'fixes' / 'decisions.jsonl'}")
         return
@@ -888,7 +897,7 @@ def cmd_proof_ready(a) -> None:
     if not recs:
         return
     if not a.json:
-        print(f"recorded as: by {by!r}, via {via!r}" + (f", the owner's words of {said['on']}: \"{said['quote']}\"" if said else "")
+        print(f"recorded as: by {by!r}, via {via!r}" + _said_line(said)
               + ". No edit rides on it: the packet's xd is what ships.")
     if not a.write:
         print(f"dry run: --write appends {len(recs)} proof record(s) to {repo / 'fixes' / 'decisions.jsonl'}")
@@ -1189,6 +1198,8 @@ def main(argv=None) -> None:
     q.add_argument("--take-back", action="store_true", help="take the editions back: their rows go back to held")
     q.add_argument("--owner-said", help="an agent's run only: the owner's words that tell it to, quoted verbatim")
     q.add_argument("--said-on", help="an agent's run only: the day the owner said them, YYYY-MM-DD")
+    q.add_argument("--asked", help="an agent's run only, optional: the question the owner was answering, kept beside his "
+                                   "words and shown after them (never counted)")
     q.add_argument("--write", action="store_true", help="append the records to the ledger (default: say what would change)")
     q.add_argument("--json", action="store_true")
     q.set_defaults(fn=cmd_edition_publish)
@@ -1204,6 +1215,8 @@ def main(argv=None) -> None:
     q.add_argument("--note", help="what the owner said about it, kept as the record's note")
     q.add_argument("--owner-said", help="an agent's run only: the owner's words that tell it to, quoted verbatim")
     q.add_argument("--said-on", help="an agent's run only: the day the owner said them, YYYY-MM-DD")
+    q.add_argument("--asked", help="an agent's run only, optional: the question the owner was answering, kept beside his "
+                                   "words and shown after them (never counted)")
     q.add_argument("--write", action="store_true", help="append the records to the ledger (default: say what would change)")
     q.add_argument("--json", action="store_true")
     q.set_defaults(fn=cmd_proof_ready)
