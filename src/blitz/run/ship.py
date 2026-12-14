@@ -309,14 +309,15 @@ def ship(puzzle: Path, repo: Path, batch: str = "", pub: str = "", today: str = 
     ok, why = ready(puzzle)
     if not ok:
         return {"status": "refused", "pid": p.get("id"), "xdid": was.get("xdid", ""), "why": why}
-    drift = None   # the form's change alone, as a diff of the shipped xd, when that is all that changed
+    drift, published = None, False   # the form's change alone, as a diff of the shipped xd, when that is all that changed
     if (was and was.get("transcription") == F.text_sha(t) and (repo / was.get("xd", "-")).exists()
             and F.text_sha(repo / was["xd"]) == was.get("xd_sha256") and _same_corrections(puzzle, repo, was)):
         now = _shipped_form(puzzle, p, repo)
         old_text = (repo / was["xd"]).read_text(encoding="utf-8").replace("\r\n", "\n")
         drift = "".join(difflib.unified_diff(old_text.splitlines(True), (now[0] if now else "").splitlines(True),
                                              f"{was['xd']} (shipped)", f"{was['xd']} (the form now)"))
-        if edition.read_manifest(repo).get(was["xdid"], {}).get("status") == "published" and not reform:
+        published = edition.read_manifest(repo).get(was["xdid"], {}).get("status") == "published"
+        if published and not reform:
             return {"status": "refused", "pid": p["id"], "xdid": was["xdid"], "drift": drift,
                     "why": "form drift on a published puzzle: only the form code's output changed (the transcription and "
                            "corrections are the shipped ones); ship it again with --reform to change the published xd "
@@ -381,7 +382,7 @@ def ship(puzzle: Path, repo: Path, batch: str = "", pub: str = "", today: str = 
     F.save(puzzle, "puzzle.json", p)
     F.log(puzzle, "ship", f"{status}: {xdid} ({how}), batch {batch}; edition {entry.get('status')}, manifest {man.get('status')}"
           + (f" ({man.get('why')})" if man.get("why") else "")
-          + (f"; the form alone changed (--reform), the diff:\n{drift}" if drift else ""), state="shipped")
+          + (f"; the form alone changed{' (--reform: published)' if reform and published else ''}, the diff:\n{drift}" if drift else ""), state="shipped")
     res.update(edition=shipped["edition"], manifest=shipped["manifest"], summary={k: ed[k] for k in ("made", "remade", "unchanged", "held")})
     return res
 

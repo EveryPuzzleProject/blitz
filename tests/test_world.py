@@ -172,9 +172,26 @@ def test_form_drift_on_a_published_puzzle_ships_again_only_with_reform(tmp_path,
     assert out["status"] == "reshipped" and "The New York World" in (tmp_path / "xd" / "nyw1914-08-30.xd").read_text(encoding="utf-8")
     last = F.load(d, "puzzle.json")["log"][-1]
     said = json.dumps(last)
-    assert "--reform" in said and "-Copyright: New York World" in said and "+Copyright: The New York World" in said
+    assert "(--reform: published)" in said and "-Copyright: New York World" in said and "+Copyright: The New York World" in said
     assert ship.ship(d, tmp_path, batch="b")["status"] == "unchanged"
 
+
+
+def test_form_drift_on_an_unpublished_puzzle_ships_again_and_says_no_reform(tmp_path, monkeypatch):
+    """A form-only re-ship of a puzzle not published needs no --reform, and its log does not claim one."""
+    d = make(tmp_path, HEAD + GRID + CLUES, {"xd_form": "world", "headers_not_printed": [{"header": "Author", "why": "x", "source": "y"}]})
+    (tmp_path / "papers.tsv").write_text("id\tname\n", encoding="utf-8")
+    settle(d, tmp_path)
+    monkeypatch.setattr(ship, "assign_xdid", lambda repo, p: ("nyw1914-08-30", "test", None))
+    import blitz.edition as E
+    monkeypatch.setattr(E, "run", lambda *a, **k: {"made": 0, "remade": 0, "unchanged": 0, "held": 0})
+    assert ship.ship(d, tmp_path, batch="b")["status"] == "shipped"
+    real = W.field_form
+    reworded = lambda t, p, r: (real(t, p, r)[0].replace("Copyright: New York World", "Copyright: The New York World"), real(t, p, r)[1])
+    monkeypatch.setitem(ship.FORMS, "world", lambda: reworded)
+    assert ship.ship(d, tmp_path, batch="b")["status"] == "reshipped"
+    said = F.load(d, "puzzle.json")["log"][-1]["says"]
+    assert "the form alone changed, the diff" in said and "--reform" not in said
 
 def test_a_withdrawal_writes_a_provenance_row_in_the_ship_rows_form(tmp_path, monkeypatch):
     d = make(tmp_path, HEAD + GRID + CLUES, {"xd_form": "world", "headers_not_printed": [{"header": "Author", "why": "x", "source": "y"}]})

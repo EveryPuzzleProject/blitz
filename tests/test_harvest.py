@@ -1601,6 +1601,24 @@ def test_a_matching_grid_outside_the_pin_is_not_the_key():
     assert sq["solution"]["from"].endswith("the grid lies inside the area pinned in rules/pins.tsv (said which key this is (a pin) by Claude: why)")
 
 
+
+def test_pinned_from_twice_is_pinned_from_once():
+    """pinned_from on squares it already traced changes nothing (a carried trace runs it again): an evenly divided pin
+    and a finder grid inside the pin each keep their words, with no second note and no nested brackets."""
+    import copy
+    from blitz.run import trace as T
+    pin = [3097, 718, 4382, 2009]
+    for sol in ({"tightness": "tight", "black_mismatches": 0, "cells": T.even_boxes([3097, 2225, 4382, 3507], 15, 15),
+                 "from": "the grid finder (layout/11 x): grid 15x15"},
+                {"tightness": "tight", "black_mismatches": 0, "cells": T.even_boxes([3110, 730, 4370, 2000], 15, 15),
+                 "from": "the grid finder (layout/11 x): grid 15x15"},
+                {"tightness": "loose", "cells": T.even_boxes(pin, 15, 15), "from": T.FINDERS_OUTLINE + ", divided evenly"}):
+        sq = {"solution": sol}
+        T.pinned_from(sq, _pinned(pin))
+        once = copy.deepcopy(sq)
+        T.pinned_from(sq, _pinned(pin))
+        assert sq == once and sq["solution"]["from"].count("rules/pins.tsv") == 1
+
 def test_xword_ocr_trace_words_and_division_are_the_ones_pinned_from_expects():
     """pinned_from recognises xword-ocr trace's words for an area divided evenly and divides a pinned box as it does:
     the pinned toolset's (xword-ocr 1.1.0) wording and numbers, read from its source."""
