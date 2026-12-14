@@ -152,7 +152,7 @@ def test_an_unknown_puzzle_is_refused(tmp_path, monkeypatch):
 # ---- kind_of: an allow list ----
 
 def rec(via, by="Alex", **more):
-    return {"id": f"proof:{PID}", "answer": "ready", "by": by, "at": "2026-12-14T00:00:00Z", "note": "",
+    return {"id": f"proof:{PID}", "answer": "ready", "by": by, "at": "2026-12-13T00:00:00Z", "note": "",
             "proof": {"review": {"xd": "fp", "edits": {}}}, **({} if via is None else {"via": via}), **more}
 
 
@@ -175,3 +175,21 @@ def test_anything_not_on_the_allow_list_counts_for_nothing(via):
 ])
 def test_the_allow_list(r, kind):
     assert kind_of(r, Rule(owner=("Alex",))) == kind
+
+
+@pytest.mark.parametrize("r", [
+    rec("watch"),
+    rec("watch", by="agent (remedy)"),
+    rec(edition.OWNERS_WORD, by="oops6498", setaside={"source": "the owner's word to the PM, 2026-12-04"}),
+    rec("conversion", converted={"by": "Claude (AI proof reviewer, m)"}),
+    rec("conversion", converted={}),
+])
+def test_the_older_forms_count_only_before_the_day_they_were_closed(r):
+    """`watch`, "owner's word" and `conversion` are the owner's on the ledgers' own records (before LEGACY_BEFORE);
+    the same record dated 2026-12-15, or with no date, counts for nobody and ships nothing."""
+    rule = Rule(owner=("Alex",))
+    assert kind_of({**r, "at": "2026-12-13T23:59:59Z"}, rule) == "owner"
+    for at in ("2026-12-15T00:00:00Z", ship.LEGACY_BEFORE, "", None):
+        late = {**r, "at": at}
+        assert kind_of(late, rule) == "none"
+        assert standing({}, [late], current=("fp",), rule=rule)["reason"] == "no-ready"

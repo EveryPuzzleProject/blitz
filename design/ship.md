@@ -45,7 +45,6 @@ One function, `ship.standing()`. Its options are `ship.Rule`, read from the publ
 
 - `review site`, made under one of the names in the rule's `owner` list (any other name there is
   a helper's);
-- `watch`: the maintainer's own local tools (xword-ocr 0.x's, and the remedy loop's records);
 - `blitz cli`: the owner's own run of `blitz proof-ready` (or `edition-publish`), by
   `<owner> (blitz cli)`;
 - `agent for the owner`: an agent's run of `blitz proof-ready` on the owner's word, by
@@ -55,10 +54,15 @@ One function, `ship.standing()`. Its options are `ship.Rule`, read from the publ
 `agent review` is the AI proof reviewer's (or the ship check's, by `the ship check`). Anything
 else counts as nobody's (kind `none`): no `via`, a label cased or spaced differently, any other
 label. Before 2026-12-14 everything that was neither `review site` nor `agent review` counted as
-the owner's, so a record written by hand with any label was his. Two older forms keep what they
-had then, so that no standing on a real ledger changes (checked on every publication's ledger,
-`blitz ship`'s dry run for the Collegian before and after: identical):
+the owner's, so a record written by hand with any label was his. Three older forms keep what they
+had then, **only on records dated before 2026-12-14** (`ship.LEGACY_BEFORE`: the ledgers' own, the
+latest of them 2026-12-13T19:44:23Z), so that no standing on a real ledger changes (checked on
+every publication's ledger, and `blitz ship`'s dry run of every batch with packets here, before and
+after: identical). The same record dated since counts for nobody:
 
+- `watch`, the old pipeline's records (xword-ocr 0.x's watch page and its `decide`, which write
+  `via: "watch"` whoever runs them, agents included: the remedy loop, the LLM steps). The owner's
+  Ready from the 0.x watch page after that day needs `blitz proof-ready` or the review site;
 - the GAMES set-asides of 2026-12-02..04 with `via: "owner's word"`, which record his word in
   `setaside.source`, not `owner_said`;
 - the Collegian's 11 `via: "conversion"` records (2026-12-13: the AI reviewer's Readies rewritten

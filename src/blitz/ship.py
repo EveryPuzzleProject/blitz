@@ -147,12 +147,16 @@ def rule_of(repo: Path, batch: str = "", **over) -> Rule:
 WATCH = "watch"  # a ledger record's via: the maintainer's own local tools (xword-ocr 0.x's watch page, the remedy loop)
 NOBODY = "none"  # kind_of for a record that counts as nobody's decision
 CONVERSION = "conversion"  # a ledger record's via: an earlier record rewritten into the current shape (its `converted` says from what)
+# `watch`, "owner's word" and `conversion` count as the owner's only on records dated before this day (kind_of): the
+# ledgers' own (latest: 2026-12-13T19:44:23Z). xword-ocr 0.x writes `watch` whoever runs it, agents included, so a record
+# written since needs blitz proof-ready (or the review site) to be the owner's
+LEGACY_BEFORE = "2026-12-14"
 
 
 def kind_of(rec: dict, rule: Rule = Rule()) -> str:
     """Whose decision a ledger record is, by its `via` matched exactly (an allow list, design/ship.md "Who can give a
     Ready"):
-    - owner: on the review site under one of rule.owner's names; in the maintainer's own local tools (`watch`); the
+    - owner: on the review site under one of rule.owner's names; the
       owner's own run of a blitz command (`blitz cli`: blitz proof-ready, edition-publish); or an agent's run on the
       owner's word (`agent for the owner`, or the older "owner's word") carrying his words quoted and the day he said
       them (edition.owner_said);
@@ -161,7 +165,9 @@ def kind_of(rec: dict, rule: Rule = Rule()) -> str:
     - none (NOBODY): anything else, which counts as nobody's: an agent's record on the owner's word with no quote or no
       real day, no `via`, or a label not listed here (`call`, one cased or spaced differently).
     Until 2026-12-14 anything that was not the review site or the agent review counted as the owner's. Two older forms
-    keep what they had then, so that no standing on a real ledger changes (design/ship.md):
+    keep what they had then, on records dated before LEGACY_BEFORE only, so that no standing on a real ledger changes
+    (design/ship.md); dated since, each is nobody's:
+    - `watch`, the old pipeline's records (xword-ocr 0.x's watch page and decide, which agents run too);
     - an "owner's word" set-aside of 2026-12-02..04, which records his word in `setaside.source`, not `owner_said`;
     - CONVERSION, the Collegian's 11 AI reviewer's Readies rewritten by its batch manager on 2026-12-13 (`converted`):
       still the owner's, as they were, until the owner decides (counted as the AI's, 1 of them stops shipping)."""
@@ -170,12 +176,16 @@ def kind_of(rec: dict, rule: Rule = Rule()) -> str:
         return "check" if rec.get("by", "").startswith(CHECK_BY) else "ai"
     if via == SITE:
         return "owner" if _name(rec) in rule.owner else "helper"
-    if via in (WATCH, CLI):
+    if via == CLI:
         return "owner"
+    # the older forms count only for the records already in the ledgers (LEGACY_BEFORE): written since, they are nobody's
+    old = bool(rec.get("at")) and str(rec["at"]) < LEGACY_BEFORE
+    if via == WATCH:
+        return "owner" if old else NOBODY
     if via in (FOR_OWNER, OWNERS_WORD):
-        legacy = via == OWNERS_WORD and str((rec.get("setaside") or {}).get("source") or "").strip()
+        legacy = old and via == OWNERS_WORD and str((rec.get("setaside") or {}).get("source") or "").strip()
         return "owner" if owner_said(rec) or legacy else NOBODY
-    if via == CONVERSION and isinstance(rec.get("converted"), dict):
+    if via == CONVERSION and isinstance(rec.get("converted"), dict) and old:
         return "owner"
     return NOBODY
 
