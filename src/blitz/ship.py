@@ -220,6 +220,28 @@ def _stale(rec: dict, current: tuple, rule: Rule) -> bool:
                 and (rec.get("answer") == "ready" or kind_of(rec, rule) in ("ai", "check")))
 
 
+OWNERS_OWN = (SITE, CLI)  # the owner's own hand: his review-site account, or his own run of a blitz command
+
+
+def owners_own(said: list[dict], mine: dict) -> dict | None:
+    """The owner's own Ready to credit in place of `mine`, his latest decision, when `mine` is a Ready an agent gave
+    on his word (`agent for the owner`) and his own Ready (OWNERS_OWN) stands on the same recorded version with no
+    Not ready of his between them: his own is the stronger evidence of the two, so the ship record names it
+    (collegian1979-12-04, 2026-12-14). The latest such; None otherwise. It changes the credit only, never the status."""
+    if mine["answer"] != "ready" or mine["stale"] or mine["rec"].get("via") in OWNERS_OWN:
+        return None
+    xd = lambda s: ((s["rec"].get("proof") or {}).get("review") or {}).get("xd")
+    if not xd(mine):
+        return None
+    for s in sorted((s for s in said if s["kind"] == "owner" and s["at"] <= mine["at"] and s is not mine),
+                    key=lambda s: s["at"], reverse=True):
+        if s["answer"] != "ready" or s["stale"] or xd(s) != xd(mine):
+            return None   # a Not ready of his, or a Ready on another version, between: the latest stands alone
+        if s["rec"].get("via") in OWNERS_OWN:
+            return s
+    return None
+
+
 def standing(batch: dict, proofs: list[dict], *, check_ok: bool = False, codes: frozenset | set = frozenset(),
              current: tuple = (), rule: Rule = Rule(), grade: str = "") -> dict:
     """Whether one puzzle ships: THE ship rule. Nothing else decides it.
@@ -235,6 +257,7 @@ def standing(batch: dict, proofs: list[dict], *, check_ok: bool = False, codes: 
 
     Returns {status: ship | hold, reason, why, rule: owner | people | ai | grade | "", by, said, apply}:
     - the owner's own latest decision wins (reason owner-hold when it is Hold or Not ready);
+      when it is an agent's Ready on his word and his own Ready stands on the same version, his own is credited (owners_own);
     - otherwise any Not ready that stands holds it for the owner (not-ready): a person's on any version, the
       AI reviewer's on the current one;
     - otherwise one person's Ready ships it (rule "people");
@@ -275,8 +298,12 @@ def standing(batch: dict, proofs: list[dict], *, check_ok: bool = False, codes: 
         else:
             over = [s for s in said if s["answer"] == "notready" and not s["stale"]]  # said so: the owner may not have seen a later one
             word = (mine["rec"].get("owner_said") or {}) if mine.get("owner_said") else {}
-            res = out("ship", "", f"Ready by {mine['who']}" + (f" (the owner's word of {word['on']})" if word else "") + (f", over a Not ready by {who(over)}"
-                      + (" given after it" if any(s["at"] > mine["at"] for s in over) else "") if over else ""), mine["who"], "owner")
+            own = owners_own(said, mine)   # his own Ready on the same version: credited over an agent's on his word
+            credit = own or mine
+            res = out("ship", "", f"Ready by {credit['who']}"
+                      + (f"; {mine['who']}'s Ready on the same version too" if own else "")
+                      + (f" (the owner's word of {word['on']})" if word else "") + (f", over a Not ready by {who(over)}"
+                      + (" given after it" if any(s["at"] > mine["at"] for s in over) else "") if over else ""), credit["who"], "owner")
     elif batch.get("answer") == "hold":
         res = out("hold", "owner-hold", f"held on the batch page by {batch.get('by', '')}" + (f": {batch['note']}" if batch.get("note") else ""))
     elif batch.get("answer") == "ship":
@@ -2725,6 +2752,12 @@ def plan(repo: Path, proof_root: Path, rule: Rule, batch: str = "", site: dict |
         p = prov.get(row["pid"])
         if row["status"] == "held" and p and (repo / "xd" / f"{p['xdid']}.xd").exists():
             row.update(xdid=p["xdid"], why=row["why"] + f" (already in xd/ as {p['xdid']})")
+            # both things, for the batch page (PM, 2026-12-14): published as shipped on version X, held now on version Z.
+            # It stays published (xd/, edition/, shipped.tsv) and keeps its as-shipped record until it is withdrawn
+            shipped = p.get("shipped") or {}
+            row["published"] = {"xdid": p["xdid"], "at": shipped.get("at", ""), "xd": p.get("xd", ""),
+                                "packet_xd": p.get("packet_xd", ""), "why": shipped.get("why", ""),
+                                "held_on": packs[row["pid"]]["review"].get("xd_fp", "")}
     if _grading:  # the pass that asks what the rule holds with every grade on: its rows are all the caller reads
         return {"rows": rows}
     # held: what the rule holds whatever the grade. This plan's own answer when it ships by every grade, else one more pass
@@ -3947,6 +3980,9 @@ def record(p: dict, public: bool = True) -> dict:
              # it shipped and is out since (take_out): the xdids, and whether its file is taken out, will be at the next
              # write, or waits for a person because the pipeline's own record put it out
              **({"withdraw": r["withdraw"]} if r.get("withdraw") else {}),
+             # it is published (shipped and not withdrawn) and held now: the version it shipped on and the one it is held
+             # on; its as-shipped record stays (kept_as_shipped)
+             **({"published": r["published"]} if r.get("published") else {}),
              **({"review": why({**r, "why": r["review"]})} if r.get("review") else {}),
              # its grade (grade_of; formats/ship-record.md): how far to trust it, the doubts left open (each with its row
              # on the proof page), the gaps named, a held puzzle's diagnosis, its place in the digest, and whether it is
@@ -4117,11 +4153,20 @@ def as_shipped(p: dict, rec: dict, public: bool = True) -> dict[str, dict]:
     return out
 
 
-def stale_as_shipped(keys, batch: str, docs: dict) -> list[str]:
+def kept_as_shipped(p: dict) -> set[str]:
+    """The puzzles whose as-shipped record stays though they don't pass now: published (shipped, in xd/, not withdrawn)
+    and held by a later run (stale, Not ready). The record is what was published; it goes only when the puzzle is
+    withdrawn (PM, 2026-12-14: a ship write had deleted the files of 10 published puzzles whose Ready went stale)."""
+    return {r["pid"] for r in p.get("rows") or [] if r.get("published")}
+
+
+def stale_as_shipped(keys, batch: str, docs: dict, keep=()) -> list[str]:
     """The site's as-shipped files (keys under batch/<batch>/AS_SHIPPED/) of puzzles that no longer pass: removed when
-    the record is published again, so a file stays public only while the record points to it."""
+    the record is published again, so a file stays public only while the record points to it. keep: puzzles that are
+    published and held (kept_as_shipped), whose file stays."""
     prefix = f"batch/{batch}/{AS_SHIPPED}/"
-    return sorted(k for k in keys if k.startswith(prefix) and k.endswith(".json") and k[len(prefix):-5] not in docs)
+    return sorted(k for k in keys if k.startswith(prefix) and k.endswith(".json") and k[len(prefix):-5] not in docs
+                  and k[len(prefix):-5] not in keep)
 
 
 def _write_if_changed(f: Path, doc: dict) -> bool:
@@ -4140,14 +4185,16 @@ def _write_if_changed(f: Path, doc: dict) -> bool:
 
 
 def write_as_shipped(folder: Path, p: dict, rec: dict, public: bool = True) -> list[Path]:
-    """as_shipped() into folder/AS_SHIPPED/<pid>.json; files of puzzles that no longer pass are removed. A puzzle whose
+    """as_shipped() into folder/AS_SHIPPED/<pid>.json; files of puzzles that no longer pass are removed, but
+    for a puzzle that is published and held now (kept_as_shipped). A puzzle whose
     as-shipped file would change only in its `at` keeps its file (_write_if_changed): its `at` stays the time it was
     shipped as it is."""
     d = Path(folder) / AS_SHIPPED
     docs = as_shipped(p, rec, public)
+    keep = kept_as_shipped(p)  # published and held now: the file stays as it was published
     d.mkdir(parents=True, exist_ok=True)
     for old in d.glob("*.json"):
-        if old.stem not in docs:
+        if old.stem not in docs and old.stem not in keep:
             old.unlink()
     out = []
     for pid, doc in docs.items():

@@ -713,3 +713,20 @@ def test_a_puzzle_read_on_one_key_and_pinned_to_another_holds_until_read_again(t
                                         for i in ALL}, "squares": {}})
     checks.run(d)
     assert decide.run(d)["decision"] == "ship"
+
+
+def test_blitz_puzzle_traces_with_the_store_beside_its_cache_unless_given_one(tmp_path, monkeypatch):
+    # as blitz drive's (trace.store_for): a fixed ~/Projects/xword-ocr/.cache/artifacts found no page OCR for a run
+    # over another cache (the Tribune first look, 2026-12-14)
+    from blitz import cli
+    d = make(tmp_path, HEAD + GRID + CLUES, HEAD + GRID + CLUES)
+    seen = []
+    monkeypatch.setattr(trace, "run", lambda d, records, store, cache, xo=None: seen.append((Path(store), Path(cache)))
+                        or {"counts": {"clues": {}, "headers": {}, "squares": {}}})
+    cache = tmp_path / "elsewhere" / "ia"
+    cli.main(["puzzle", "trace", str(d), "--cache", str(cache)])
+    cli.main(["puzzle", "trace", str(d), "--cache", str(cache), "--store", str(tmp_path / "given")])
+    cli.main(["puzzle", "trace", str(d)])
+    home = Path.home() / "Projects" / "xword-ocr" / ".cache"
+    assert seen == [(cache.parent / "artifacts", cache), (tmp_path / "given", cache), (home / "artifacts", home / "ia")]
+    assert trace.store_for(cache) == cache.parent / "artifacts" and trace.store_for(cache, "x") == Path("x")

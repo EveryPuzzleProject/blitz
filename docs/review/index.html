@@ -513,7 +513,7 @@ if (SITE && !location.search) location.replace('batch/');  // /review/ itself: t
 let ID = params.get('p') || 'judge1931-10-03';
 // the packet's files as the site lists them (null: not listed, so ask for each); the batch's ship record
 // (blitz ship: design/ship.md), which holds the questions puzzles are held on; this packet's xd, as text
-let FILES = null, SHIP = null, SHIPBY = {}, xdText = null, SHIPBATCH = '', SHIPPED = null;
+let FILES = null, SHIP = null, SHIPBY = {}, xdText = null, SHIPBATCH = '', SHIPPED = null, AIREC = null;  // AIREC: the packet's ai_review.json, as recorded
 async function loadShip(batch) {
   if (!SITE || !/^[\w.-]+$/.test(batch || '')) return;
   SHIPBATCH = batch;
@@ -846,6 +846,7 @@ async function load() {
 async function aiRound(fp) {
   let ai = null;
   try { const r = await fetch(dir + 'ai_review.json'); if (r.ok) ai = await r.json(); } catch (e) {}
+  AIREC = ai;
   if (!ai || !ai.review) return [];
   const r = ai.review, edits = r.edits || {}, comments = r.comments || [];
   const who = `AI proof reviewer (${ai.model_id || 'model not recorded'})`;
@@ -3632,6 +3633,29 @@ const keyReads = () => Object.entries(rev.supplied || {}).filter(([k, v]) => /^c
     const n = x => x.cell.match(/\d+/g).map(Number);
     return n(a)[0] - n(b)[0] || n(a)[1] - n(b)[1];
   });
+// <read-marks> (pure; tests/test_proof_read_marks.py runs this block under node)
+// A square read from the key's crop that differs from another letter recorded for that square (PM, 2026-12-14): the AI
+// proof review's edit there (the packet's ai_review.json, applied at ship), or the letter that shipped (the batch's ship
+// record, its as-shipped/<pid>.json: the last edit recorded on the square, the packet's or a reviewer's). Each mark is
+// {letter, from}: the other letter and where it is recorded. Nothing is worked out here but the comparison of letters
+// as recorded; a square the as-shipped file records no edit on gives no mark from it (the packet's own letter, which
+// the read's row already shows as "our xd had").
+function readMarks(cell, read, ai, shipped) {
+  const k = 'cell:' + cell, out = [], up = x => String(x ?? '').trim().toUpperCase();
+  const edits = ((ai || {}).review || {}).edits || {};
+  if (up(edits[k]) && up(edits[k]) !== up(read))
+    out.push({letter: up(edits[k]), what: "the AI proof review's edit",
+      from: `ai_review.json: ${ai.by || 'the AI proof reviewer'}${ai.record ? `, the ledger's ${ai.record} record` : ''}${ai.at ? ', ' + String(ai.at).slice(0, 10) : ''}`});
+  if (shipped && !shipped.stale) {
+    const recs = [...((shipped.edits || {}).packet || []), ...((shipped.edits || {}).records || [])].filter(r => r.key === k);
+    const last = recs[recs.length - 1];
+    if (last && up(last.after) && up(last.after) !== up(read))
+      out.push({letter: up(last.after), what: 'what shipped',
+        from: `the ship record's as-shipped file (${shipped.batch || 'the batch'}${shipped.at ? ', ' + String(shipped.at).slice(0, 10) : ''}): the edit by ${last.by || last.stage || 'a recorder not named'}`});
+  }
+  return out;
+}
+// </read-marks>
 // a square read is inferred (changes and settles nothing) unless both readers read it in the square itself: the
 // record's own kind, or a row recorded without both readings' how: square (PM, 2026-12-14)
 const inferredRead = v => v.kind === 'inferred' || !(v.readings || []).length || !(v.readings || []).every(x => x.how === 'square');
@@ -3646,6 +3670,7 @@ function keyReadsNote() {
       <span style="display:inline-flex;flex-direction:column;align-items:center"><canvas data-box="${esc(JSON.stringify(v.box))}" data-square="${esc(JSON.stringify(v.square || null))}" style="border:1px solid #888" title="${esc(v.from || '')}"></canvas>${v.square ? '' : '<span class="hint">square not recorded</span>'}</span>
       <span><a href="#" onclick="jumpTo('cell:${esc(v.cell)}');return false"><b>${esc(v.cell.toUpperCase())}</b></a>: read by Claude as <b>${esc(read(v))}</b>
       ${v.kind === 'corrected' ? `(our xd had ${esc(v.was || '?')} there, after the text step; changed)` : inferredRead(v) ? `<b>(taken from the word, not read in the square itself: changes nothing and settles nothing; our xd has ${esc(v.was || '?')})</b>` : '(as the xd has it)'}${v.key_read && v.key_read !== (v.readings || [])[0]?.text?.toUpperCase() ? `; the key reader had read ${esc(v.key_read === '.' ? 'nothing' : v.key_read)}` : ''}
+      ${readMarks(v.cell, v.text || (v.readings || [])[0]?.text, AIREC, SHIPPED).map(m => `<div class="m-flag readmark" style="padding:2px 6px;border-radius:4px;margin:2px 0"><b>Differs from ${esc(m.what)}:</b> read <b>${esc(read(v))}</b> from the key's crop; ${esc(m.what)} has <b>${esc(m.letter)}</b> <span class="hint">(${esc(m.from)})</span></div>`).join('')}
       <span class="hint">read by ${esc((v.readings || []).map(x => x.by + (x.how === 'square' ? ' (legible in the square itself)' : x.how === 'word' ? ' (taken from the word around it)' : '')).join('; '))}; recorded by ${esc(v.by || '')}${v.at ? ', ' + esc(String(v.at).slice(0, 10)) : ''}</span></span></div>`).join('')
     + '</div>';
 }
