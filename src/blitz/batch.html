@@ -417,8 +417,11 @@ function standsHtmlQ(p, x, q) {
               'to-take-out': ['To be withdrawn', 'it shipped, and a person has put it out since: the next blitz ship --write takes its file out'],
               'awaits-person': ['Still published', "it shipped, and the pipeline's own record put it out since: its file stays until a person sets it aside or drops it"]};
   const wd = x.withdraw ? `<br><span class="meta${x.withdraw.state === 'awaits-person' ? ' edline-held' : ''}"><b>${(WD[x.withdraw.state] || [esc(x.withdraw.state)])[0]}</b> (shipped as ${(x.withdraw.xdids || []).map(esc).join(', ')}): ${(WD[x.withdraw.state] || ['', 'state not recorded'])[1]}</span>` : '';
+  // published and held now (the record's published: ship.kept_as_shipped): still published as it shipped, and held on a
+  // later version; its as-shipped file is what was published
+  const pb = x.published ? `<br><span class="meta edline-held"><b>Still published</b> as ${esc(x.published.xdid)} (shipped ${esc(x.published.at)} on version ${esc(x.published.packet_xd)}); held now on version ${esc(x.published.held_on || 'not recorded')}: <a href="${shipViewUrl(p.pid)}">the xd as it was published</a></span>` : '';
   return `<div class="shipline ${q === 'broken' ? 'held' : esc(q)}" title="${esc(x.reason || x.rule || '')}: blitz ship, ${esc((SHIP.at || '').slice(0, 10))}"><b>${head}</b>`
-    + (why ? `<br><span class="meta">${why}</span>` : '') + wont + typed + ed + wd + (said ? `<br><span class="meta">${x.reviewed ? 'Reviewed by a person. ' : ''}${said}</span>` : '') + xdlink + `</div>`;
+    + (why ? `<br><span class="meta">${why}</span>` : '') + wont + typed + ed + wd + pb + (said ? `<br><span class="meta">${x.reviewed ? 'Reviewed by a person. ' : ''}${said}</span>` : '') + xdlink + `</div>`;
 }
 const U = u => u && DATA ? new URL(u, new URL(DATA, location.href)).href : u;
 // ---- the xd as it will ship (?ship=<pid>): blitz ship's file beside the record, as-shipped/<pid>.json, drawn as

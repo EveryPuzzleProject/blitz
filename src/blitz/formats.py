@@ -133,6 +133,9 @@ def check_supplied(sup, images: dict | None = None) -> list[tuple[str, str]]:
         if re.fullmatch(r"line:B\d+", key):
             out += check_line_read(name, e, images)
             continue
+        if re.fullmatch(r"cell:r\d+c\d+", key):
+            out += check_cell_read(name, e)
+            continue
         if not re.fullmatch(r"clue:[AD]\d+(\^[A-Za-z][\w-]*)?", key) or not isinstance(e, dict):
             out.append(("problem", f"{name}: not a clue row"))
             continue
@@ -239,6 +242,95 @@ def check_line_read(name: str, e, images: dict | None = None) -> list[tuple[str,
                                "of three readings are the same"))
     if "cut" in e and not (isinstance(e["cut"], str) and e["cut"].strip()):
         out.append(("problem", f"{name}: cut, when given, says in words where the print is cut"))
+    return out
+
+
+def check_cell_read(name: str, e) -> list[tuple[str, str]]:
+    """An answer square read from the key's crop (xword-ocr record-reads, a `cell` read; the owner, 2026-12-13: an agent
+    may read an answer square from the scan, blind, recorded with its crop and its reader): kind confirmed (the xd's
+    letter), corrected (both readers read it in the square itself, how: square) or inferred (not both in the square
+    itself: recorded, changes and settles nothing; PM, 2026-12-14), says, sourced (sourced_by named) from a box on answers.png (the key straightened, cut to the
+    grid), read blind twice by different readers, each one letter or # and the same, recorded by someone who is neither
+    (by); key_read, what the key reader read there; was, the square before the read; box, the crop the readers were
+    shown; context, what they saw besides the square (its neighbours' print: a word could be inferred); a reading's
+    how, the reader's own say: square (legible in the square itself) or word (taken from the word around it)."""
+    if not isinstance(e, dict) or e.get("kind") not in ("confirmed", "corrected", "inferred") or not isinstance(e.get("says"), str) \
+            or e.get("sourced") is not True or e.get("sourced_by") != "named":
+        return [("problem", f"{name}: a square's read is a confirmed, corrected or inferred row, sourced (sourced_by named), with says")]
+    out: list[tuple[str, str]] = []
+    if not _box(e.get("box")) or e.get("image") != "answers.png":
+        out.append(("problem", f"{name}: its source box is not four numbers on answers.png"))
+    rd = e.get("readings")
+    if not (isinstance(rd, list) and len(rd) == 2 and all(isinstance(r, dict) and isinstance(r.get("text"), str)
+                                                         and re.fullmatch(r"[A-Za-z#]", r["text"].strip())
+                                                         and isinstance(r.get("by"), str) and r["by"].strip() for r in rd)):
+        return out + [("problem", f"{name}: readings is not two {{text: one letter or #, by}}")]
+    if len({r["by"] for r in rd}) != 2 or not isinstance(e.get("by"), str) or e["by"] in {r["by"] for r in rd}:
+        out.append(("problem", f"{name}: the readings are by different readers, recorded by someone who is neither (by)"))
+    if e.get("agree") is not True or rd[0]["text"].strip().upper() != rd[1]["text"].strip().upper() \
+            or any(r.get("unsure") or r.get("unsure_of") for r in rd):
+        out.append(("problem", f"{name}: a square is recorded only when both readings are the same and neither doubts it (agree)"))
+    if not isinstance(e.get("key_read", ""), str) or not isinstance(e.get("was", ""), str):
+        out.append(("problem", f"{name}: key_read and was are the square's letters"))
+    if any("how" in r and r["how"] not in ("square", "word") for r in rd):
+        out.append(("problem", f"{name}: a reading's how is square (legible in the square itself) or word (taken from the word around it)"))
+    if "square" in e and not (isinstance(e["square"], list) and len(e["square"]) == 4 and all(isinstance(x, (int, float)) for x in e["square"])):
+        out.append(("problem", f"{name}: square is the read square's own box on answers.png, [x0, y0, x1, y1]"))
+    seen = all(isinstance(r, dict) and r.get("how") == "square" for r in rd)
+    if e["kind"] in ("corrected", "confirmed") and not seen:
+        out.append(("problem", f"{name}: a square read is {e['kind']} only when both readers read it in the square itself (how: square; "
+                               "PM, 2026-12-14); otherwise it is inferred"))
+    if e["kind"] == "inferred" and seen:
+        out.append(("problem", f"{name}: inferred is a read not both made in the square itself; this one was (confirmed or corrected)"))
+    if "context" in e and not (isinstance(e["context"], str) and e["context"].strip()):
+        out.append(("problem", f"{name}: context, when given, says in words what the readers saw besides the square"))
+    return out
+
+
+def check_cell_reads_hold(review: dict, xd: str | None) -> list[tuple[str, str]]:
+    """Each square read says what the square holds: a corrected read is corrections['cell:...'] and the xd's square; a
+    confirmed read is the square as it was (was) and as the xd has it; an inferred read changes nothing (no correction
+    from it). xd is the packet's puzzle.xd, or None to check review.json alone."""
+    out = []
+    grid = []
+    if xd:
+        parts = xd.replace("\r\n", "\n").split("\n\n\n")  # a packet's puzzle.xd is written with CRLF
+        grid = [g for g in parts[1].split("\n") if g.strip()] if len(parts) > 2 else []
+    for k, e in ((review.get("supplied") or {}).items() if isinstance(review.get("supplied"), dict) else []):
+        m = re.fullmatch(r"cell:r(\d+)c(\d+)", k)
+        if not m or not isinstance(e, dict) or not isinstance(e.get("readings"), list) or not e["readings"] \
+                or not isinstance(e["readings"][0], dict) or not isinstance(e["readings"][0].get("text"), str):
+            continue
+        now, kind, cor = e["readings"][0]["text"].strip().upper(), e.get("kind"), (review.get("corrections") or {}).get(k)
+        r, c = int(m[1]) - 1, int(m[2]) - 1
+        sq = grid[r][c].upper() if r < len(grid) and c < len(grid[r]) else None
+        sq = "#" if sq == "_" else sq
+        if kind == "corrected" and cor != now:
+            out.append(("problem", f"review.json: supplied['{k}'] was read as {now!r}, but corrections['{k}'] is {cor!r}"))
+        if kind == "confirmed" and e.get("was") != now:
+            out.append(("problem", f"review.json: supplied['{k}'] confirms {now!r}, but the square was {e.get('was')!r}"))
+        if kind in ("corrected", "confirmed") and sq is not None and sq != now:
+            out.append(("problem", f"review.json: supplied['{k}'] was read as {now!r}, but puzzle.xd has {sq!r} there"))
+    return out
+
+
+def check_cell_changes(review: dict) -> list[tuple[str, str]]:
+    """review.json's cell_changes (xword-ocr record-reads): [{cell: r1c14, was, now, by, why, at}]; the square's correction
+    is the last one's now, and its supplied row says what was read."""
+    ch = review.get("cell_changes")
+    if ch is None:
+        return []
+    if not isinstance(ch, list) or not all(isinstance(c, dict) and isinstance(c.get("cell"), str) and re.fullmatch(r"r\d+c\d+", c["cell"])
+                                           and all(isinstance(c.get(k), str) for k in ("was", "now", "by", "why", "at")) for c in ch):
+        return [("problem", "review.json: cell_changes is not a list of {cell: r<n>c<n>, was, now, by, why, at}")]
+    out, last = [], {c["cell"]: c["now"] for c in ch}
+    for n, now in last.items():
+        if (review.get("corrections") or {}).get("cell:" + n) != now:
+            out.append(("problem", f"review.json: cell_changes says square {n} is now {now!r}, but corrections['cell:{n}'] isn't that"))
+        if not isinstance((review.get("supplied") or {}).get("cell:" + n), dict):
+            out.append(("problem", f"review.json: cell_changes changes square {n} with no supplied['cell:{n}'] row (its crop and readings)"))
+        elif (review.get("supplied") or {})["cell:" + n].get("kind") == "inferred":
+            out.append(("problem", f"review.json: cell_changes changes square {n}, whose read was taken from the word (inferred): it changes nothing"))
     return out
 
 
@@ -378,6 +470,7 @@ def check_packet(packet: Path) -> list[tuple[str, str]]:
                 out.append(("problem", f"review.json: {name}['{bad[0]}'] is not text"))
         out += check_supplied(review.get("supplied"), images)
         out += check_line_changes(review)
+        out += check_cell_changes(review)
 
     # ---- puzzle.xd and the version it is
     xd_file = packet / "puzzle.xd"
@@ -390,6 +483,7 @@ def check_packet(packet: Path) -> list[tuple[str, str]]:
             if not FP.fullmatch(review["xd_fp"]):
                 out.append(("problem", f"review.json: xd_fp {review['xd_fp']!r} is not 12 hex digits"))
             fps = [review["xd_fp"], *[f for f in review.get("xd_fp_same") or [] if isinstance(f, str)]]
+            out += check_cell_reads_hold(review, xd)
             if puzzle_fingerprint(xd) not in fps and fingerprint(xd) not in fps:
                 out.append(("problem", f"puzzle.xd: its fingerprint ({puzzle_fingerprint(xd)}) is not review.json's "
                                        f"xd_fp ({review['xd_fp']}): the packet doesn't show its xd"))

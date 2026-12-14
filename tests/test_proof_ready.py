@@ -216,3 +216,43 @@ def test_the_question_the_owner_answered_is_kept_beside_his_words_and_never_coun
     owner_shell(monkeypatch)                                                        # the owner's own run quotes nobody
     with pytest.raises(SystemExit, match="--asked"):
         run(repo, proofs, "--asked", ASKED, "--write")
+
+
+def _ready(by, via, at, xd="fp", answer="ready", **kw):
+    return {"id": f"proof:{PID}", "answer": answer, "by": by, "via": via, "at": at, "note": "",
+            "proof": {"review": {"xd": xd}}, **kw}
+
+
+def test_the_owners_own_ready_is_credited_over_an_agents_on_his_word_on_the_same_version():
+    # collegian1979-12-04 (2026-12-14): his own site Ready, then Claude for the owner's 35 minutes later, both on one version
+    rule = Rule(owner=("oops6498",), ai_ready="both")
+    site = _ready("oops6498 (review site)", SITE, "2026-12-14T18:21:01Z")
+    agent = _ready(edition.FOR_OWNER_BY, edition.FOR_OWNER, "2026-12-14T18:56:16Z", owner_said={"quote": WORDS, "on": ON})
+    s = standing({}, [site, agent], current=("fp",), rule=rule)
+    assert (s["status"], s["rule"], s["by"]) == ("ship", "owner", "oops6498 (review site)")
+    assert s["why"].startswith("Ready by oops6498 (review site); Claude for the owner's Ready on the same version too")
+    assert [x["who"] for x in s["said"]] == ["oops6498 (review site)", edition.FOR_OWNER_BY]   # both still listed
+    # his own run of blitz proof-ready counts as his own hand too
+    cli_rec = _ready("oops6498 (blitz cli)", edition.CLI, "2026-12-14T18:21:01Z")
+    assert standing({}, [cli_rec, agent], current=("fp",), rule=rule)["by"] == "oops6498 (blitz cli)"
+    # the credit only: each case ships as the agent's record alone does
+    alone = standing({}, [agent], current=("fp",), rule=rule)
+    assert (alone["status"], alone["rule"], alone["by"]) == ("ship", "owner", edition.FOR_OWNER_BY)
+
+
+def test_the_agents_ready_keeps_the_credit_when_his_own_is_not_on_the_same_version_or_was_taken_back():
+    rule = Rule(owner=("oops6498",), ai_ready="both")
+    agent = _ready(edition.FOR_OWNER_BY, edition.FOR_OWNER, "2026-12-14T18:56:16Z", owner_said={"quote": WORDS, "on": ON})
+    cases = {
+        "another version, both current": ([_ready("oops6498 (review site)", SITE, "2026-12-14T18:21:01Z", xd="same")], ("fp", "same")),
+        "a stale one": ([_ready("oops6498 (review site)", SITE, "2026-12-14T18:21:01Z", xd="old")], ("fp",)),
+        "his Not ready between": ([_ready("oops6498 (review site)", SITE, "2026-12-14T18:21:01Z"),
+                                   _ready("oops6498 (review site)", SITE, "2026-12-14T18:30:00Z", answer="notready")], ("fp",)),
+        "an AI's Ready": ([AI], ("fp",)),
+    }
+    for name, (before, current) in cases.items():
+        s = standing({}, [*before, agent], current=current, rule=rule)
+        assert (s["status"], s["by"]) == ("ship", edition.FOR_OWNER_BY), name
+    # his own Ready given after the agent's is his latest decision, credited as before
+    later = _ready("oops6498 (review site)", SITE, "2026-12-14T19:00:00Z")
+    assert standing({}, [agent, later], current=("fp",), rule=rule)["by"] == "oops6498 (review site)"
