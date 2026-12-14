@@ -305,3 +305,34 @@ and `results/index.json` with what the bucket lists: never copy a bundle up by h
 puzzles); `blitz site-build`
 makes docs/review/puzzle/ and docs/review/results/. The site's calls need site/schema-9-calls.sql and
 site/schema-10-audit-marks.sql, run once in Supabase.
+
+### The review site on merge: `blitz site-sync`
+
+A push to a publication repo's main puts what main says on the review site, as the status pages rebuild: the
+repo's `.github/workflows/site-sync.yml` runs `blitz site-sync .` (src/blitz/sitesync.py), pinned to a blitz
+commit. It sends, as committed and byte for byte:
+
+- the results page: `results/<pub>.json` and the harvest results (`harvest-<pub>.json`), with `results/index.json`
+  merged with the bucket's (no other publication is dropped);
+- each batch's ship record: `pipeline/ship/<batch>.json` and its `as-shipped/` files, to `batch/<batch>/`. These
+  are what `blitz ship --publish` sends, so no proof packet is needed. Only a batch the site has (its
+  `batch/<batch>/batch.json`) gets one.
+
+It writes only under `results/` and `batch/<batch>/`, deletes nothing (an as-shipped file of a puzzle the record no
+longer counts is left and named; `blitz ship --publish` removes it), and skips what the bucket has byte for byte,
+so a second run sends nothing. It computes nothing the repo doesn't record: when `blitz puzzle results` would now
+write `results/<pub>.json` differently (its `made` aside), the results page is not sent and the run fails. Run
+`blitz puzzle results <repo>` and commit it before merging a ship, and the next push sends it. The ship records go
+all the same.
+
+By hand, from a checkout of the publication repo (the secrets from ~/.blitz-site.env):
+
+```
+uv run --extra site blitz site-sync ../games --dry-run     # what would be sent; nothing is
+uv run --extra site blitz site-sync ../games
+```
+
+The workflow needs four repository secrets (Settings, Secrets and variables, Actions), the ones ~/.blitz-site.env
+holds: `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_BUCKET`. Without them it says "skipped" and
+passes. Its manual run (Actions, Run workflow) is a dry run unless told otherwise. When blitz's site-sync changes,
+move the pin (`BLITZ_REF` in the workflow) to the new commit.

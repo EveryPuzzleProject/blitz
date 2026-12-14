@@ -24,6 +24,8 @@ The public review site (helpers check agents' reviews in the browser; see site/R
                                          sync; stops on surprises (dry run without --go)
     blitz checkup [folder] [--all]       grade each reviewed puzzle: check closely / worth a look / looks clean
     blitz site-status                    how many helpers checked each puzzle, and where they disagree
+    blitz site-sync <repo> [--dry-run]   what a publication repo's main says, as committed, to the review site: its
+                                         results page and each batch's ship record (the workflow on a push to main)
     blitz site-close <puzzle...>         take puzzles off the site
     blitz check-format <folder...> [--lines] [--notes] [--artifacts <store>]
                                          check proof packets and xd files against formats/ (reads files only)
@@ -417,6 +419,42 @@ def cmd_checkup(a) -> None:
                 print(f"  {x}: " + "; ".join(w["text"] for w in ws[:3]) + (f" (+{len(ws) - 3} more)" if len(ws) > 3 else ""))
     if not a.all and count["look"]:
         print(f"\n({count['look']} more are worth a look: --all lists them)")
+
+
+def cmd_site_sync(a) -> int:
+    """A publication repo's committed results page and ship records to the review site's bucket (sitesync.py): what
+    a workflow runs on a push to main. Without the R2 secrets in the environment it says so and does nothing (exit 0
+    with --skip-without-secrets, else 1); the secrets' values are never printed."""
+    import os
+
+    from . import r2, sitesync
+    from .site import _env
+
+    repo = Path(a.repo).resolve()
+    if a.skip_without_secrets:
+        missing = [n for n in sitesync.SECRETS if not os.environ.get(n)]
+        if missing:
+            print(f"site-sync: skipped: {', '.join(missing)} not set (repository secrets); nothing read or sent")
+            return 0
+    try:
+        account, key_id, secret, bucket = _env(*sitesync.SECRETS)
+    except work.Stop as e:
+        raise SystemExit(f"blitz site-sync: {e}")
+    s3 = r2.client(account, key_id, secret)
+    try:
+        res = sitesync.run(repo, s3, bucket, dry_run=a.dry_run, check=not a.no_check)
+    except ValueError as e:   # a key outside results/ and batch/<batch>/: nothing sent
+        raise SystemExit(f"blitz site-sync: {e}")
+    for line in res["says"]:
+        print(line)
+    keys = [p.key for p in res["puts"]]
+    for k in keys:
+        print(f"  {'would send' if a.dry_run else 'sent'}: {k}")
+    print(f"{repo.name}: {len(keys)} file(s) {'would be sent' if a.dry_run else 'sent'}, {len(res['same'])} already on the "
+          "site byte for byte" + (" (dry run: nothing sent)" if a.dry_run else ""))
+    if res["stale"]:
+        raise SystemExit(f"blitz site-sync: {', '.join(res['stale'])} out of date: the results page was not sent")
+    return 0
 
 
 def cmd_site_status(a) -> None:
@@ -1081,6 +1119,15 @@ def main(argv=None) -> None:
     q.add_argument("folder", nargs="?")
     q.add_argument("--all", action="store_true", help="also list the puzzles that are only worth a look")
     q.set_defaults(fn=cmd_checkup)
+    q = sub.add_parser("site-sync", help="a publication repo's results page and batch ship records, as committed on its "
+                                         "main, to the review site (only results/ and batch/<batch>/; deletes nothing)")
+    q.add_argument("repo", help="the publication repo's checkout")
+    q.add_argument("--dry-run", action="store_true", help="read the bucket and say what would be sent; send nothing")
+    q.add_argument("--skip-without-secrets", action="store_true",
+                   help="with no R2 secrets in the environment, say so and exit 0 (a workflow in a repo without them)")
+    q.add_argument("--no-check", action="store_true", help="send results/<pub>.json even when `blitz puzzle results` "
+                                                          "would now write it differently")
+    q.set_defaults(fn=cmd_site_sync)
     sub.add_parser("site-status", help="how many puzzles on the site have been checked, by how many helpers, and where they disagree").set_defaults(fn=cmd_site_status)
     q = sub.add_parser("site-import", help="what helpers decided on the site, for xword-ocr 0.x import-reviews --decisions")
     q.add_argument("-o", "--out")
