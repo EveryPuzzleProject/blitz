@@ -3598,9 +3598,13 @@ function drawGrid(s) {
   g.innerHTML = kdNote + keyReadsNote() + (confirm.length ? `<div class="m-flag" style="padding:6px 8px;border-radius:6px;margin-bottom:8px"><b>Suggested by the text step, to confirm:</b>${confirm.join('')}</div>` : '') + notes.join('');
   g.querySelectorAll('.sugbtn').forEach(b => b.onclick = () => fixSquare(+b.dataset.r, +b.dataset.c, b.dataset.l));
   g.querySelectorAll('.keyread canvas[data-box]').forEach(cv => {  // each read's crop: the recorded box on answers.png, as the readers saw it
-    const [x0, y0, x1, y1] = JSON.parse(cv.dataset.box);
+    // drawn at the box's own size and aspect (answers.png's squares are 40 px), the read square outlined from the box
+    // record-reads recorded for it (square); with none recorded, nothing is outlined and the crop says so
+    const [x0, y0, x1, y1] = JSON.parse(cv.dataset.box), sq = JSON.parse(cv.dataset.square || 'null');
     cv.width = x1 - x0; cv.height = y1 - y0;
-    if (ansImg) cv.getContext('2d').drawImage(ansImg, x0, y0, x1 - x0, y1 - y0, 0, 0, x1 - x0, y1 - y0);
+    const cx = cv.getContext('2d');
+    if (ansImg) cx.drawImage(ansImg, x0, y0, x1 - x0, y1 - y0, 0, 0, x1 - x0, y1 - y0);
+    if (sq) { cx.strokeStyle = '#d00'; cx.lineWidth = 2; cx.strokeRect(sq[0] - x0 + 1, sq[1] - y0 + 1, sq[2] - sq[0] - 2, sq[3] - sq[1] - 2); }
   });
   if (open) g.prepend(open);
   s.querySelector('#gspecial').innerHTML = specialList();
@@ -3621,7 +3625,7 @@ function keyReadsNote() {
     <span class="hint">(${rs.length === 1 ? 'a square' : rs.length + ' squares'}, each read twice, blind: the readers saw only the crop shown, not our letters, the clues or gxd's answer)</span>`
     + ([...new Set(rs.map(v => v.context).filter(Boolean))].map(c => `<div class="hint" style="margin-top:2px"><b>What the readers saw:</b> ${esc(c)}.</div>`).join(''))
     + rs.map(v => `<div class="keyread" style="display:flex;gap:8px;align-items:center;margin-top:4px">
-      <canvas data-box="${esc(JSON.stringify(v.box))}" style="width:44px;height:44px;image-rendering:pixelated;border:1px solid #888" title="${esc(v.from || '')}"></canvas>
+      <span style="display:inline-flex;flex-direction:column;align-items:center"><canvas data-box="${esc(JSON.stringify(v.box))}" data-square="${esc(JSON.stringify(v.square || null))}" style="border:1px solid #888" title="${esc(v.from || '')}"></canvas>${v.square ? '' : '<span class="hint">square not recorded</span>'}</span>
       <span><a href="#" onclick="jumpTo('cell:${esc(v.cell)}');return false"><b>${esc(v.cell.toUpperCase())}</b></a>: read by Claude as <b>${esc(read(v))}</b>
       ${v.kind === 'corrected' ? `(our xd had ${esc(v.was || '?')} there, after the text step; changed)` : v.kind === 'inferred' ? `<b>(taken from the word, not read in the square itself: changes nothing and settles nothing; our xd has ${esc(v.was || '?')})</b>` : '(as the xd has it)'}${v.key_read && v.key_read !== (v.readings || [])[0]?.text?.toUpperCase() ? `; the key reader had read ${esc(v.key_read === '.' ? 'nothing' : v.key_read)}` : ''}
       <span class="hint">read by ${esc((v.readings || []).map(x => x.by + (x.how === 'square' ? ' (legible in the square itself)' : x.how === 'word' ? ' (taken from the word around it)' : '')).join('; '))}; recorded by ${esc(v.by || '')}${v.at ? ', ' + esc(String(v.at).slice(0, 10)) : ''}</span></span></div>`).join('')

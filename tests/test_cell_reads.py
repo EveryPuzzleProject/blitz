@@ -64,3 +64,18 @@ def test_a_square_changes_only_when_both_readers_read_it_in_the_square_itself():
     assert check_supplied({"cell:r1c3": _row(kind="corrected", readings=wd)})
     assert check_supplied({"cell:r1c3": _row(kind="inferred", readings=wd)}) == []
     assert check_supplied({"cell:r1c3": _row(kind="inferred", readings=sq)})
+
+
+def test_a_square_read_holds_what_the_square_holds():
+    from blitz.formats import check_cell_reads_hold
+
+    xd = "Title: t\n\n\nDUET\nO#AE\n\n\nA1. x ~ DUET\n"
+    ok = {"supplied": {"cell:r1c3": _row()}, "corrections": {"cell:r1c3": "E"}}
+    assert check_cell_reads_hold(ok, xd) == []
+    assert check_cell_reads_hold({**ok, "corrections": {}}, xd)
+    assert check_cell_reads_hold(ok, xd.replace("DUET\n", "DUBT\n"))
+    conf = {"supplied": {"cell:r1c3": _row(kind="confirmed", was="E")}}
+    assert check_cell_reads_hold(conf, xd) == []
+    assert check_cell_reads_hold({"supplied": {"cell:r1c3": _row(kind="confirmed", was="B")}}, xd)
+    assert check_supplied({"cell:r1c3": _row(square=[80, 0, 120, 40])}) == []
+    assert check_supplied({"cell:r1c3": _row(square="r1c3")})
