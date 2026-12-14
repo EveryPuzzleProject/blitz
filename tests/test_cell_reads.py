@@ -47,3 +47,11 @@ def test_a_square_a_read_changed_is_credited_to_its_reader():
     assert (by["cell:r1c3"]["what"], by["cell:r1c3"]["before"], by["cell:r1c3"]["after"]) == ("key square", "B", "E")
     assert (by["cell:r1c3"]["by"], by["cell:r1c3"]["stage"], by["cell:r1c3"]["via"]) == (BY, READ_STAGE, READ_VIA)
     assert (by["cell:r2c4"]["by"], by["cell:r2c4"]["stage"]) == ("AI reviewer · m", "text review")
+
+
+def test_a_square_read_row_says_what_the_readers_saw_and_how_each_read_it():
+    ok = _row(context="the square outlined, with its neighbours' print in view",
+              readings=[{"text": "E", "by": A, "how": "square"}, {"text": "E", "by": B, "how": "word"}])
+    assert check_supplied({"cell:r1c3": ok}) == []
+    assert check_supplied({"cell:r1c3": {**ok, "context": ""}})
+    assert check_supplied({"cell:r1c3": {**ok, "readings": [{"text": "E", "by": A, "how": "guess"}, ok["readings"][1]]}})

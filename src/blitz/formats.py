@@ -250,7 +250,9 @@ def check_cell_read(name: str, e) -> list[tuple[str, str]]:
     may read an answer square from the scan, blind, recorded with its crop and its reader): kind confirmed (the xd's
     letter) or corrected, says, sourced (sourced_by named) from a box on answers.png (the key straightened, cut to the
     grid), read blind twice by different readers, each one letter or # and the same, recorded by someone who is neither
-    (by); key_read, what the key reader read there; was, the square before the read."""
+    (by); key_read, what the key reader read there; was, the square before the read; box, the crop the readers were
+    shown; context, what they saw besides the square (its neighbours' print: a word could be inferred); a reading's
+    how, the reader's own say: square (legible in the square itself) or word (taken from the word around it)."""
     if not isinstance(e, dict) or e.get("kind") not in ("confirmed", "corrected") or not isinstance(e.get("says"), str) \
             or e.get("sourced") is not True or e.get("sourced_by") != "named":
         return [("problem", f"{name}: a square's read is a confirmed or corrected row, sourced (sourced_by named), with says")]
@@ -269,6 +271,10 @@ def check_cell_read(name: str, e) -> list[tuple[str, str]]:
         out.append(("problem", f"{name}: a square is recorded only when both readings are the same and neither doubts it (agree)"))
     if not isinstance(e.get("key_read", ""), str) or not isinstance(e.get("was", ""), str):
         out.append(("problem", f"{name}: key_read and was are the square's letters"))
+    if any("how" in r and r["how"] not in ("square", "word") for r in rd):
+        out.append(("problem", f"{name}: a reading's how is square (legible in the square itself) or word (taken from the word around it)"))
+    if "context" in e and not (isinstance(e["context"], str) and e["context"].strip()):
+        out.append(("problem", f"{name}: context, when given, says in words what the readers saw besides the square"))
     return out
 
 

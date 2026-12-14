@@ -3634,11 +3634,12 @@ function keyReadsNote() {
   const read = v => (v.readings || [])[0]?.text?.toUpperCase() === '#' ? 'a black square' : (v.readings || [])[0]?.text?.toUpperCase();
   return `<div class="keyreads m-src" style="padding:6px 8px;border-radius:6px;margin-bottom:8px"><b>Read from the key's crop</b>
     <span class="hint">(${rs.length === 1 ? 'a square' : rs.length + ' squares'}, each read twice, blind: the readers saw only the crop shown, not our letters, the clues or gxd's answer)</span>`
+    + ([...new Set(rs.map(v => v.context).filter(Boolean))].map(c => `<div class="hint" style="margin-top:2px"><b>What the readers saw:</b> ${esc(c)}.</div>`).join(''))
     + rs.map(v => `<div class="keyread" style="display:flex;gap:8px;align-items:center;margin-top:4px">
       <canvas data-box="${esc(JSON.stringify(v.box))}" style="width:44px;height:44px;image-rendering:pixelated;border:1px solid #888" title="${esc(v.from || '')}"></canvas>
       <span><a href="#" onclick="jumpTo('cell:${esc(v.cell)}');return false"><b>${esc(v.cell.toUpperCase())}</b></a>: read by Claude as <b>${esc(read(v))}</b>
       ${v.kind === 'corrected' ? `(the square was ${esc(v.was || '?')}; changed)` : '(as the xd has it)'}${v.key_read && v.key_read !== (v.readings || [])[0]?.text?.toUpperCase() ? `; the key reader had read ${esc(v.key_read === '.' ? 'nothing' : v.key_read)}` : ''}
-      <span class="hint">read by ${esc((v.readings || []).map(x => x.by).join('; '))}; recorded by ${esc(v.by || '')}${v.at ? ', ' + esc(String(v.at).slice(0, 10)) : ''}</span></span></div>`).join('')
+      <span class="hint">read by ${esc((v.readings || []).map(x => x.by + (x.how === 'square' ? ' (legible in the square itself)' : x.how === 'word' ? ' (taken from the word around it)' : '')).join('; '))}; recorded by ${esc(v.by || '')}${v.at ? ', ' + esc(String(v.at).slice(0, 10)) : ''}</span></span></div>`).join('')
     + '</div>';
 }
 // ---- circled and shaded squares (xd's Special: the square's letter is lowercase in the xd file) ----
