@@ -606,7 +606,7 @@ def cmd_ship(a) -> None:
         r2.sync(s3, bucket, [r2.Put(key, body=json.dumps(pub, ensure_ascii=False, indent=1).encode("utf-8"), cache="no-cache", type="application/json"),
                              *[r2.Put(f"batch/{p['batch']}/{ship.AS_SHIPPED}/{pid}.json", body=json.dumps(doc, ensure_ascii=False, indent=1).encode("utf-8"),
                                       cache="no-cache", type="application/json") for pid, doc in docs.items()]], {}, force=True)
-        gone = ship.stale_as_shipped(r2.listing(s3, bucket, f"batch/{p['batch']}/{ship.AS_SHIPPED}/"), p["batch"], docs)
+        gone = ship.stale_as_shipped(r2.listing(s3, bucket, f"batch/{p['batch']}/{ship.AS_SHIPPED}/"), p["batch"], docs, ship.kept_as_shipped(p))
         for k in gone:  # a puzzle that no longer passes: its file goes, so nothing public says it will ship
             s3.delete_object(Bucket=bucket, Key=k)
         print(f"published {key} and {len(docs)} as-shipped file(s)" + (f", removed {len(gone)} stale one(s)" if gone else "")

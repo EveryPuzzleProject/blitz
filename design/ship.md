@@ -33,6 +33,12 @@ One function, `ship.standing()`. Its options are `ship.Rule`, read from the publ
    own proof page's Ready / Not ready. Which proof records are the owner's is an allow list
    (below, "Who can give a Ready"). It overrides a Not ready by anyone else,
    earlier or later; the reason then says so ("over a Not ready by ..., given after it").
+   Who is credited: when that latest decision is a Ready an agent gave on the owner's word (`agent
+   for the owner`) and his own Ready (the review site, or his own `blitz cli` run) stands on the
+   same recorded version with no Not ready of his between them, the ship record credits his own
+   (`ship.owners_own`): it is the stronger evidence. The agent's Ready is still listed in `said`, and
+   the why names both ("Ready by oops6498 (review site); Claude for the owner's Ready on the same
+   version too ..."). Only the credit changes, never the status (collegian1979-12-04, 2026-12-14).
 2. Otherwise any Not ready that stands holds the puzzle for the owner: a person's, whatever
    version it was given on, or the AI proof reviewer's on the current version.
 3. Otherwise one person's Ready ships it.
@@ -759,6 +765,12 @@ with any downstream reader (design/publishing-editions.md). It names no reader. 
   batch page draws; a dry run lists what `--write` would take out. `--record` alone takes nothing out (the puzzle's
   as-shipped file goes with the record, and its edition stays published until the write). A puzzle gxd has already
   taken (`gxd_mr` or `exported` set in `gxd-exports.tsv`) keeps its row there. An edition
+- A published puzzle that a later run holds (its Ready gone stale, or a Not ready on its current version) is not
+  withdrawn: its file in `xd/`, its edition and its manifest row stay as published. The record's row is `held` with
+  its reason and carries `published: {xdid, at, xd, packet_xd, why, held_on}`: the version it shipped on
+  (`packet_xd`) and the one it is held on now (`held_on`). Its as-shipped file stays as it was published: neither
+  `--write` nor `--publish` removes it (`kept_as_shipped()`), and the batch page says "Still published" with a link to
+  it. (PM, 2026-12-14: a write had deleted the files of 10 published Collegian puzzles whose Ready had gone stale.)
   taken back puts the batch's rows back to `held: not-published` (not a withdrawal). The gxd export's own hold list
   (`NOT_EXPORTED`) is not consulted.
 
