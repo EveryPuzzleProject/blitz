@@ -379,11 +379,23 @@ def test_a_standing_heading_decided_as_title_answers_the_missing_title(tmp_path)
     assert out["decision"] == "ship", out["waits"]
     assert xd.split("\n\n\n")[0].startswith("Title: Try Your Luck") and "Feature:" not in xd.split("\n\n\n")[0]
     assert "is the paper's standing heading, each puzzle's Title:" in xd and "not a title" not in xd
+    # the failed check that waits on nothing says why: the Title the rule gave, and who decided the rule (#195)
+    (ans,) = out["checks_answered"]
+    assert (ans["check"], ans["header"], ans["value"], ans["by"]) == ("headers-present", "Title", "Try Your Luck With This Deep One", "owner")
+    assert ans["says"].startswith("no Title") and "standing_headings" in ans["source"] and "2026-12-13" in ans["source"]
     # without the rule, the same puzzle waits on its missing Title
     d = make(tmp_path / "b", "x", {"headers_not_printed": [{"header": "Author", "why": "x", "source": "t"}]})
     _two(d, "Feature: Try Your Luck With This Deep One\n\n\n" + GRID + CLUES, "Feature: Try Your Luck With This Deep One\n\n\n" + GRID + CLUES)
     assert any(w.startswith("check headers-present: no Title") for w in settle(d, tmp_path / "b")["waits"])
 
+
+def test_a_failed_header_check_answered_by_a_call_names_who_called():
+    c = {"code": "headers-present", "ok": False, "says": "no Title and no Author"}
+    call = {"who": {"kind": "person", "name": "pat"}, "at": "2026-12-13T10:00:00Z", "choice": "typed"}
+    got = decide.headers_answered(c, {"Title": "Odds and Ends"}, {"header:Title": call}, None)
+    assert got == [{"check": "headers-present", "says": "no Title and no Author", "header": "Title", "value": "Odds and Ends",
+                    "by": "pat", "source": "a call on header:Title (2026-12-13T10:00:00Z)"}]   # Author: not given, not answered
+    assert decide.headers_answered(c, {}, {}, None) == []
 
 def test_a_run_rule_holds_only_between_its_dates(tmp_path):
     rule = {"headers_not_printed": [{"header": "Author", "why": "x", "source": "y", "from": "1914-09-01"}]}
