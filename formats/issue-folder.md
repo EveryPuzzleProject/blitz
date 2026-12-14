@@ -56,6 +56,11 @@ What holds for the publication as a rule (`src/blitz/harvest/rules.py`):
 - `pointers` (optional): extra pointer phrasings, `[{"kind", "pattern"}]`.
 - `map_note`: what the mapping model should know about the publication.
 - `count_issues`: the issues a person counts on the count page.
+- `ocr` (optional): `{"tiles": n, "why"}`: the page OCR reads each page in n x n tiles as well as whole (small type).
+- `grid` (optional): `{"shaded_blocks": true, "why"}`: the publication printed its blocks as shading (the World's FUN,
+  1914), so a blank grid's shaded square is a block whatever its shape and an odd shape keeps its outside squares.
+  blitz passes it to every pinned xword-ocr call that reads grids (XWORD_SHADED_BLOCKS, `toolset.grid_env`), and a
+  drawn grid's entry in drawn.json records it (a change reads it again).
 - `rules/pins.tsv` (optional): pairings a person settled (`issue, leaf, key_issue, key_source, key_scan, key_leaf,
   key_box, by, note`; `key_leaf` -1: no key was printed). `pair` keeps them unless `--no-pins` (a blind measure).
   design/rethink.md §2b names a pages.tsv `answers` column for these; they live here instead, because a pin is a

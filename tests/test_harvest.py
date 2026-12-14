@@ -538,6 +538,8 @@ def test_scan_env_passes_the_publications_ocr_tiles(monkeypatch):
     assert scan_env({"ocr": {"tiles": 2}})["XWORD_OCR_TILES"] == "2"
     assert "XWORD_OCR_TILES" not in scan_env({})                  # no rule: read whole, whatever the shell had
     assert "XWORD_OCR_TILES" not in scan_env({"ocr": {"tiles": 1}})
+    assert scan_env({"grid": {"shaded_blocks": True}})["XWORD_SHADED_BLOCKS"] == "1"   # the World's blocks
+    assert "XWORD_SHADED_BLOCKS" not in scan_env({})
 
 
 def test_word_list_era_names_the_page_of_the_issue_its_rule_says():
@@ -654,6 +656,15 @@ def test_drawn_grids_are_read_again_by_a_new_xword_ocr(tmp_path, monkeypatch):
     assert len(runs) == 2 and list(got.values())[0]["code"] == "xword-ocr==1.1.0"   # a new release reads it again
     store = json.loads((run / "pages" / "drawn.json").read_text(encoding="utf-8"))
     assert [v["code"] for v in store.values()] == ["xword-ocr==1.1.0"]
+    # the publication's grid settings: a changed one reads the squares again, with it set, and is recorded
+    (tmp_path / "rules" / "harvest.json").write_text('{"grid": {"shaded_blocks": true}}', encoding="utf-8")
+    envs = []
+    monkeypatch.setattr(D.subprocess, "run", lambda cmd, check, env: (envs.append(env), fake_run(cmd, check, env)))
+    got = D.cells(tmp_path, run, folder, tmp_path, code="xword-ocr==1.1.0")
+    assert len(runs) == 3 and envs[-1].get("XWORD_SHADED_BLOCKS") == "1"
+    assert list(got.values())[0]["settings"] == {"shaded_blocks": True}
+    D.cells(tmp_path, run, folder, tmp_path, code="xword-ocr==1.1.0")
+    assert len(runs) == 3   # same settings: kept
 
 
 def test_a_confirmed_link_is_recorded_and_reversible(tmp_path):

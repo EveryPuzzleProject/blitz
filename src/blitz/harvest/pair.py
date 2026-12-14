@@ -29,6 +29,7 @@ import sys
 import tempfile
 from pathlib import Path
 
+from .. import toolset
 from ..run import folder as F
 from . import pages as P
 from . import rules as R
@@ -278,7 +279,7 @@ def run_fits(jobs: list[dict], rules: dict, xword_ocr: Path, cache: Path, folder
         if folder:
             args += ["--folder", str(folder)]
         p = subprocess.run(args, capture_output=True, text=True, encoding="utf-8", errors="replace",
-                           env={**os.environ, "PYTHONIOENCODING": "utf-8"})
+                           env=toolset.grid_env(rules, {**os.environ, "PYTHONIOENCODING": "utf-8"}))
         if p.returncode != 0 or not of.exists():
             raise RuntimeError(f"xword-ocr fit-keys failed: {p.stderr[-2000:]}")
         data = json.loads(of.read_text(encoding="utf-8"))
