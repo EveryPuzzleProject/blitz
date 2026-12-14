@@ -264,16 +264,53 @@ FINDERS_OUTLINE = "the key finder's outline (puzzle.json pages[].area)"
 
 
 def pinned_from(squares: dict, p: dict) -> None:
-    """A squares entry whose boxes are a pinned area divided evenly names the pin, in place: the tool says "the key
-    finder's outline" for any area puzzle.json gives it, but an area a person pinned (rules/pins.tsv, pair's
-    `area_from` "pinned by a person") was not found by the key finder. The rest of the tool's words stand (a lattice's
-    squares that disagree with the readings' are said as the tool said them, never left out)."""
+    """A key whose area a person pinned (rules/pins.tsv; pair's `area_from` "pinned in rules/pins.tsv") is traced in
+    that area, in place. xword-ocr's trace takes any grid on the page whose black squares match the readings exactly
+    before it looks at the area, so a twin grid elsewhere on the page (GAMES October 1992 leaf 44: the solver's
+    handwritten grid under the printed key) would win over the pin. A finder grid stands only when its squares lie
+    inside the pinned box; else the pinned box is divided evenly. Either way the words name the pin and say that the
+    key's black squares were not compared with the grid's within that box (no key fit limited to a box exists yet: an
+    xword-ocr feature), so a pin on the wrong key does not read as checked."""
     for role, sq in squares.items():
         pg = next((g for g in p.get("pages") or [] if g.get("role") == role), None)
-        if (pg and str(pg.get("area_from", "")).startswith("pinned") and isinstance(sq, dict)
-                and str(sq.get("from", "")).startswith(FINDERS_OUTLINE)):
-            sq["from"] = (f"the area pinned in rules/pins.tsv ({pg.get('how') or pg['area_from']}), divided evenly"
-                          + sq["from"][len(FINDERS_OUTLINE) + len(", divided evenly"):])
+        if not (pg and str(pg.get("area_from", "")).startswith("pinned") and pg.get("area") and isinstance(sq, dict)):
+            continue
+        area, cells = pg["area"], sq.get("cells") or {}
+        if not cells:
+            continue
+        pin = f"the area pinned in rules/pins.tsv ({pg.get('how') or pg['area_from']})"
+        if sq.get("tightness") == "tight" and inside(cells.values(), area):
+            sq["from"] = f"{sq.get('from', '')}; the grid lies inside {pin}"
+            continue
+        rows = max(int(k[1:].split("c")[0]) for k in cells)
+        cols = max(int(k.split("c")[1]) for k in cells)
+        was = sq.get("from", "")
+        sq.update({"tightness": "loose", "black_mismatches": None, "cells": even_boxes(area, rows, cols),
+                   "from": f"{pin}, divided evenly; {PIN_UNCHECKED}"
+                   + ("" if was.startswith(FINDERS_OUTLINE) else f" (not used, outside the pinned box: {was})")})
+        sq.pop("area", None)
+        sq.pop("bounds", None)
+
+
+PIN_UNCHECKED = ("its black squares were not compared with the grid's within the pinned box (no key fit limited to a box "
+                 "yet), so a pin on the wrong key would not show here")
+
+
+def inside(boxes, area: list[int], slack: float = 0.02) -> bool:
+    """Every box lies within area, give or take a small share of the area's size."""
+    x0, y0, x1, y1 = area
+    dx, dy = (x1 - x0) * slack, (y1 - y0) * slack
+    return all(b[0] >= x0 - dx and b[1] >= y0 - dy and b[2] <= x1 + dx and b[3] <= y1 + dy for b in boxes)
+
+
+def even_boxes(area: list[int], rows: int, cols: int) -> dict[str, list[int]]:
+    """xword-ocr trace's even division of an area into squares (xword_ocr.trace.even_boxes in 1.1.0): the same numbers."""
+    x0, y0, x1, y1 = area
+    cw, ch = (x1 - x0) / cols, (y1 - y0) / rows
+    return {f"r{r + 1}c{c + 1}": [round(x0 + c * cw), round(y0 + r * ch), round(x0 + (c + 1) * cw), round(y0 + (r + 1) * ch)]
+            for r in range(rows) for c in range(cols)}
+
+
 
 def bounds(squares: dict) -> None:
     """Give each squares entry with boxes and no area the bounds of its squares' boxes, in place: the figure's box,

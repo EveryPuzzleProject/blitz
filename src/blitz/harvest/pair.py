@@ -579,7 +579,7 @@ def pin_past_located(d: Path, p: dict, r: dict, issue: str) -> bool:
     pin never reaches such a folder: the readers' work stands on the key they were given. Returns whether it wrote."""
     s = r["paired"]
     page = {"source": f"{s.get('source', 'ia')}:{s['scan']}", "scan": s["scan"], "leaf": s["leaf"], "role": "solution",
-            "area": s.get("box"), "area_from": "pinned by a person", "how": s.get("how") or "pinned"}
+            "area": s.get("box"), "area_from": "pinned in rules/pins.tsv", "how": s.get("how") or "pinned"}
     old = next((g for g in p["pages"] if g["role"] == "solution"), None)
     pages = [g for g in p["pages"] if g["role"] != "solution"] + [page]
     lb = p.setdefault("located_by", {})
@@ -740,7 +740,7 @@ def apply(repo: Path, pairing: dict) -> None:
             pages.append({"source": f"{s.get('source', 'ia')}:{s['scan']}",
                           "scan": s["scan"], "leaf": s["leaf"], "role": "solution", "area": s.get("box"),
                           **({"form": s["form"]} if s.get("form") else {}),
-                          "area_from": ("pinned by a person" if dec == "pinned" else
+                          "area_from": ("pinned in rules/pins.tsv" if dec == "pinned" else
                                         "no area: a list of words, not a grid, named by the era rule" if s.get("form") else
                                         f"the answer grid {s['key']} ({s['key_size']}, for a {s['grid_size']} blank grid), found by "
                                         f"{s['by']}" if s.get("grid_from") else

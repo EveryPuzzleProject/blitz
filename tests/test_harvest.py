@@ -1529,7 +1529,7 @@ def test_a_pin_reaches_a_shipped_folder_and_changes_only_its_solution_page(tmp_p
     assert [g for g in q["pages"] if g["role"] != "solution"] == p["pages"]
     sol = [g for g in q["pages"] if g["role"] == "solution"]
     assert len(sol) == 1 and sol[0]["leaf"] == 39 and sol[0]["area"] == [3080, 740, 4361, 2035]
-    assert sol[0]["area_from"] == "pinned by a person"
+    assert sol[0]["area_from"] == "pinned in rules/pins.tsv"
     assert "solution_candidates" not in q["located_by"] and q["located_by"]["pairing"]["decision"] == "pinned"
     assert len(q["log"]) == 1 and "trace runs again" in q["log"][0]["says"] and "state" not in q["log"][0]
     PR.apply(tmp_path, {"issue": "1992-02-01", "puzzles": [PIN]})   # the same pin again: no write, no log line
@@ -1560,25 +1560,68 @@ def test_a_pairing_that_is_not_a_pin_never_reaches_a_shipped_folder(tmp_path: Pa
     assert json.loads((d / "puzzle.json").read_text(encoding="utf-8")) == p   # a carried pin record is not applied
 
 
-def test_a_pinned_key_box_names_the_pin_not_the_key_finder():
-    """trace's words for a key box that is a pinned area divided evenly name the pin (and keep what the tool said of
-    the finder's lattice); an area the finder found keeps the tool's words."""
+def _pinned(area):
+    return {"pages": [{"role": "solution", "area": area, "area_from": "pinned in rules/pins.tsv",
+                       "how": "said which key this is (a pin) by Claude: why"},
+                      {"role": "grid", "area": [0, 0, 10, 10], "area_from": "the grid finder"}]}
+
+
+def test_a_pinned_key_box_names_the_pin_and_says_it_was_not_compared():
+    """A pinned area divided evenly names the pin, not the key finder, and says its black squares were not compared
+    with the grid (no key fit limited to a box yet); a grid page that is not pinned keeps the tool's words."""
     from blitz.run import trace as T
-    tool = T.FINDERS_OUTLINE + ", divided evenly; the finder's 15x15 lattice has 3 square(s) black where the readings' are not, or not where they are"
-    sq = {"solution": {"tightness": "loose", "from": tool}, "grid": {"tightness": "loose", "from": T.FINDERS_OUTLINE + ", divided evenly"}}
-    p = {"pages": [{"role": "solution", "area_from": "pinned by a person", "how": "said which key this is (a pin) by Claude: why"},
-                   {"role": "grid", "area_from": "the grid finder"}]}
-    T.pinned_from(sq, p)
-    assert sq["solution"]["from"].startswith("the area pinned in rules/pins.tsv (said which key this is (a pin) by Claude: why), divided evenly")
-    assert sq["solution"]["from"].endswith("3 square(s) black where the readings' are not, or not where they are")
+    pin = [100, 100, 400, 400]
+    cells = T.even_boxes(pin, 3, 3)
+    sq = {"solution": {"tightness": "loose", "from": T.FINDERS_OUTLINE + ", divided evenly", "cells": cells, "black_mismatches": None},
+          "grid": {"tightness": "loose", "from": T.FINDERS_OUTLINE + ", divided evenly", "cells": T.even_boxes([0, 0, 10, 10], 3, 3)}}
+    T.pinned_from(sq, _pinned(pin))
+    f = sq["solution"]["from"]
+    assert f.startswith("the area pinned in rules/pins.tsv (said which key this is (a pin) by Claude: why), divided evenly")
+    assert T.PIN_UNCHECKED in f and "key finder" not in f and sq["solution"]["cells"] == cells
     assert sq["grid"]["from"] == T.FINDERS_OUTLINE + ", divided evenly"
+
+
+def test_a_matching_grid_outside_the_pin_is_not_the_key():
+    """xword-ocr's trace takes any grid on the page whose black squares match exactly, before the area: a twin grid
+    below the pinned printed key (GAMES October 1992 leaf 44, the solver's handwritten grid) must not stand for the
+    key. The pinned box is divided evenly instead, with no mismatch count from the other grid."""
+    from blitz.run import trace as T
+    pin, twin = [3097, 718, 4382, 2009], [3097, 2225, 4382, 3507]
+    sq = {"solution": {"tightness": "tight", "black_mismatches": 0, "cells": T.even_boxes(twin, 15, 15),
+                       "from": "the grid finder (layout/11 x): grid 15x15, every black square where the readings have one"}}
+    T.pinned_from(sq, _pinned(pin))
+    s = sq["solution"]
+    assert s["tightness"] == "loose" and s["black_mismatches"] is None and s["cells"] == T.even_boxes(pin, 15, 15)
+    assert s["from"].startswith("the area pinned in rules/pins.tsv") and "not used, outside the pinned box: the grid finder" in s["from"]
+    # the same grid inside the pin stands, its words saying so
+    sq = {"solution": {"tightness": "tight", "black_mismatches": 0, "cells": T.even_boxes([3110, 730, 4370, 2000], 15, 15),
+                       "from": "the grid finder (layout/11 x): grid 15x15"}}
+    T.pinned_from(sq, _pinned(pin))
+    assert sq["solution"]["tightness"] == "tight" and sq["solution"]["cells"] == T.even_boxes([3110, 730, 4370, 2000], 15, 15)
+    assert sq["solution"]["from"].endswith("the grid lies inside the area pinned in rules/pins.tsv (said which key this is (a pin) by Claude: why)")
+
+
+def test_xword_ocr_trace_words_and_division_are_the_ones_pinned_from_expects():
+    """pinned_from recognises xword-ocr trace's words for an area divided evenly and divides a pinned box as it does:
+    the pinned toolset's (xword-ocr 1.1.0) wording and numbers, read from its source."""
+    from blitz import toolset
+    from blitz.run import trace as T
+    try:
+        src = (toolset.pinned(None) / "src" / "xword_ocr" / "trace.py").read_text(encoding="utf-8")
+    except Exception:
+        pytest.skip("the pinned xword-ocr toolset is not at $XWORD_OCR (or ~/Projects/xword-ocr)")
+    assert '"the key finder\'s outline (puzzle.json pages[].area), divided evenly"' in src
+    ns: dict = {}
+    body = src[src.index("def even_boxes"):src.index("def trace_squares")]
+    exec(body, ns)
+    assert ns["even_boxes"]([3097, 718, 4382, 2009], 15, 15) == T.even_boxes([3097, 718, 4382, 2009], 15, 15)
 
 
 def test_a_form_only_reship_from_a_pin_says_which_pin():
     """A re-ship whose only change is the Solution-Source line a pinned key page brings says so in its provenance row,
     naming the pin, and carries decide's verdict (the transcription is the shipped one)."""
     from blitz.run import ship as S
-    p = {"pages": [{"role": "solution", "scan": "x", "leaf": 39, "area": [1, 2, 3, 4], "area_from": "pinned by a person",
+    p = {"pages": [{"role": "solution", "scan": "x", "leaf": 39, "area": [1, 2, 3, 4], "area_from": "pinned in rules/pins.tsv",
                     "how": "said which key this is (a pin) by Claude: why"}]}
     drift = "--- a\n+++ b\n@@ -6,0 +7 @@\n+Solution-Source: https://archive.org/details/x/page/n39/mode/2up\n"
     fc = S.form_change(p, drift, {"xd_fp": "abc"})
