@@ -279,3 +279,64 @@ def test_the_shipped_letter_is_the_ship_records_last_edit_on_the_square(tmp_path
     assert pub["source"] == "published" and pub["cites"].endswith(f"as-shipped/{PID}.json edits")
     assert "printed K, corrected to D" in pub["short"]
     assert "R" not in {c["letter"] for c in s["candidates"]}   # the last edit on the square is what shipped
+
+
+C = "Claude (blind square reader C, claude-opus-5-5)"
+
+
+def illegible(letter, fits, texts=("N", "?", "?"), how=("square", "square", "square")):
+    """review.json illegible["cell:.."] as xword-ocr #117 records it."""
+    return {"image": "answers.png", "box": [0, 0, 120, 120], "square": [40, 40, 80, 80], "letter": letter, "fits": fits,
+            "readings": [{"text": t, "by": b, "how": h} for t, b, h in zip(texts, (A, B, C), how)],
+            "words": {"A4": "ORE", "D2": "ARE"}, "note": "illegible in the print", "key_read": "E", "was": "E",
+            "by": "Claude for the owner", "at": READ_AT}
+
+
+def packet_with_illegible(tmp_path, cell):
+    d = packet(tmp_path, cells={}, findings=[])
+    rv = json.loads((d / "review.json").read_text(encoding="utf-8"))
+    rv["illegible"] = {"cell:r2c2": cell}
+    (d / "review.json").write_text(json.dumps(rv), encoding="utf-8")
+    repo(tmp_path)
+    return build(tmp_path)
+
+
+def test_two_of_three_readers_settle_the_print_and_are_listed_like_two(tmp_path):
+    r = cell_read(letters=("K", "K"))
+    r["readings"].append({"text": "H", "by": C, "how": "square"})
+    r.update(agree=False, decided="2 of 3", text="K")
+    packet(tmp_path, cells={"r2c2": r})
+    repo(tmp_path)
+    s = build(tmp_path)["squares"][0]
+    assert (s["kind"], s["read"]["letter"], s["read"]["decided"]) == ("two readers", "K", "2 of 3")
+    assert s["choices"][0] == {"answer": "print", "letter": "K"}
+    assert {"answer": "misprint", "letter": "K", "correction": "R"} in s["choices"]
+    assert "2 of 3 read K" in s["candidates"][0]["from"][0]["short"]
+
+
+def test_one_reader_in_the_square_against_the_words_is_a_square_to_settle(tmp_path):
+    s = packet_with_illegible(tmp_path, illegible("R", ["R"]))["squares"][0]
+    assert (s["kind"], s["read"]["letter"]) == ("one reader", "")
+    c = {x["letter"]: [f["source"] for f in x["from"]] for x in s["candidates"]}
+    assert c["N"] == ["blind readers"] and c["R"][0] == "crossing words"
+    assert s["choices"] == [{"answer": "print", "letter": "N"}, {"answer": "misprint", "letter": "N", "correction": "R"},
+                            {"answer": "print", "letter": "R"}]
+
+
+def test_an_illegible_square_the_words_settle_with_no_reader_against_them_is_not_listed(tmp_path):
+    res = packet_with_illegible(tmp_path, illegible("R", ["R"], texts=("?", "?", "R"), how=("square", "square", "word")))
+    assert res["squares"] == [] and any("inferred from the words" in n for n in res["left_out"])
+
+
+def test_an_illegible_square_no_one_letter_fits_is_listed_held(tmp_path):
+    s = packet_with_illegible(tmp_path, illegible(None, ["R", "W"], texts=("?", "?", "?")))["squares"][0]
+    assert s["kind"] == "illegible"
+    assert [c["answer"] for c in s["choices"]] == ["print", "print"] and {c["letter"] for c in s["choices"]} == {"R", "W"}
+    lst = json.loads((tmp_path / "list.json").read_text(encoding="utf-8"))
+    row = {"id": 1, "answer": "cannot tell", "who": "oops6498", "at": "2026-12-15T00:00:00Z", "shown": {"read": "", "read_at": READ_AT}}
+    rec, why = settle.to_record(row, lst["squares"][0], "supabase")
+    assert not why and rec["answer"] == "cannot tell" and rec["kind"] == "illegible"
+    # "the print reads W" on an illegible square: the letter is the person's
+    rec, why = settle.to_record({**row, "id": 2, "answer": "print", "letter": "w"}, lst["squares"][0], "supabase")
+    assert not why and rec["letter"] == "W"
+    assert settle.to_record({**row, "answer": "print"}, lst["squares"][0], "supabase")[1] == "say which letter the print has"

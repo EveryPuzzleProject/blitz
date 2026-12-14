@@ -165,12 +165,68 @@ def _gxd(g: dict, labels: dict, r: int, c: int) -> list[dict]:
     return out
 
 
+KINDS = ("two readers", "one reader", "illegible")  # a square's kind on the list (formats/settle-squares.md)
+LETTER_READ = re.compile(r"[A-Z#]")  # a reading that is a letter (or a black square), not "?"
+
+
+def _settled(v: dict) -> tuple[str, list[dict], str]:
+    """(the settled letter, the readings that read it, why not) for a `supplied` cell row: two readers the same, or two
+    of three (`decided: "2 of 3"`, xword-ocr #117, the letter in `text`). Every reading of the settled letter must be
+    in the square itself; '' and the reason when the row is no square to settle."""
+    reads = v.get("readings") or []
+    up = lambda x: str(x.get("text") or "").strip().upper()
+    if v.get("decided"):
+        letter = str(v.get("text") or "").strip().upper()
+        agree = [x for x in reads if up(x) == letter]
+        if not letter or len(agree) < 2:
+            return "", [], "the readers did not agree"
+    else:
+        letters = {up(x) for x in reads}
+        if len(reads) < 2 or len(letters) != 1 or not v.get("agree"):
+            return "", [], "the readers did not agree"
+        letter, agree = letters.pop(), reads
+    if any(x.get("how") != "square" for x in agree):
+        return "", [], "read from the word by a reader (inferred), not in the square"
+    return letter, agree, ""
+
+
+def choices_of(kind: str, read: str, printed: list[str], others: list[str]) -> list[dict]:
+    """What a person may answer on a square (besides can't tell), recorded on the list so the page only draws them:
+    - two readers (the print read): the print is right (keep it), or a misprint corrected to each other letter;
+    - one reader, illegible: the print reads each letter a reader saw in the square (keep it), or that letter as a
+      misprint corrected to each letter something else gives; or the print reads a letter something else gives (the
+      readers could not make it out)."""
+    out, seen = [], set()
+
+    def add(answer, letter, correction=""):
+        if (answer, letter, correction) not in seen and letter != correction:
+            seen.add((answer, letter, correction))
+            out.append({"answer": answer, "letter": letter, **({"correction": correction} if correction else {})})
+    if kind == "two readers":
+        add("print", read)
+        for q in others:
+            add("misprint", read, q)
+        return out
+    for p in printed:
+        add("print", p)
+        for q in others:
+            add("misprint", p, q)
+    for q in others:
+        add("print", q)
+    return out
+
+
 def squares_of(d: Path, repo: Path, shipped: dict, gxd: dict | None = None) -> tuple[list[dict], list[str]]:
-    """(the squares to settle in one packet, notes on reads left out and why)."""
+    """(the squares to settle in one packet, notes on reads left out and why). Three kinds (the PM, 2026-12-14):
+    - two readers: two (or two of three) blind readers read one letter in the square, and another source says another;
+    - one reader: an illegible square (review.json `illegible`, xword-ocr #117) where one reader read a letter in the
+      square and the letter the crossing words give is another: a contradiction, not an inference;
+    - illegible: an illegible square the crossing words give no one letter for (held; "can't tell" is an answer)."""
     from .squares import label_clues, parse_xd
     rev = _load(d / "review.json") or {}
     gxd = gxd or {}
-    cells = {k[5:]: v for k, v in (rev.get("supplied") or {}).items() if k.startswith("cell:")}
+    cells = {k[5:]: ("supplied", v) for k, v in (rev.get("supplied") or {}).items() if k.startswith("cell:")}
+    cells.update({k[5:]: ("illegible", v) for k, v in (rev.get("illegible") or {}).items() if k.startswith("cell:")})
     if not cells or not (d / "puzzle.xd").exists():
         return [], []
     xd = parse_xd((d / "puzzle.xd").read_text(encoding="utf-8"))
@@ -180,24 +236,55 @@ def squares_of(d: Path, repo: Path, shipped: dict, gxd: dict | None = None) -> t
         for rc in sq:
             pos.setdefault(rc, {})[lab[0]] = lab
     changes = rev.get("cell_changes") or []
+    ai = _load(d / "ai_review.json")
     out, notes = [], []
-    for cell, v in sorted(cells.items(), key=lambda kv: tuple(map(int, CELL.fullmatch(kv[0]).groups()))):
+    for cell, (where, v) in sorted(cells.items(), key=lambda kv: tuple(map(int, CELL.fullmatch(kv[0]).groups()))):
         m = CELL.fullmatch(cell)
         r, c = int(m[1]) - 1, int(m[2]) - 1
         reads = v.get("readings") or []
-        letters = {str(x.get("text") or "").upper() for x in reads}
-        if len(reads) < 2 or len(letters) != 1 or not v.get("agree"):
-            notes.append(f"{d.name} {cell}: the readers did not agree: not a square to settle here")
-            continue
-        read = letters.pop()
-        if any(x.get("how") != "square" for x in reads):
-            notes.append(f"{d.name} {cell}: read from the word by a reader (inferred), not in the square: left out")
-            continue
+        up = lambda x: str(x.get("text") or "").strip().upper()
+        cand: dict[str, list] = {}
+        printed: list[str] = []
+        if where == "supplied":
+            read, agree, why = _settled(v)
+            if not read:
+                notes.append(f"{d.name} {cell}: {why}: not a square to settle here")
+                continue
+            kind = "two readers"
+            printed = [read]
+            cand.setdefault(read, []).append({
+                "source": "blind readers", "cites": f"review.json supplied.cell:{cell}",
+                "short": f"{'both' if len(agree) == len(reads) else v.get('decided') or len(agree)} read {read}, in the square itself",
+                "detail": "; ".join(f"{x.get('by', '')}: {x.get('text', '')} ({x.get('how', '')})" for x in reads)})
+        else:
+            read = str(v.get("letter") or "").strip().upper()   # the letter the words give, inferred; '' when none
+            for x in reads:
+                if x.get("how") == "square" and LETTER_READ.fullmatch(up(x)) and up(x) not in printed:
+                    printed.append(up(x))
+            if not read:
+                kind = "illegible"
+            elif any(p != read for p in printed):
+                kind = "one reader"
+            else:
+                notes.append(f"{d.name} {cell}: illegible, {read} inferred from the words, and no reader saw another "
+                             "letter in the square: not a square to settle here")
+                continue
+            for p in printed:
+                cand.setdefault(p, []).append({
+                    "source": "blind readers", "cites": f"review.json illegible.cell:{cell}",
+                    "short": f"{sum(up(x) == p and x.get('how') == 'square' for x in reads)} of {len(reads)} read {p} in the square",
+                    "detail": "; ".join(f"{x.get('by', '')}: {x.get('text', '')} ({x.get('how', '')})" for x in reads)})
+            words = v.get("words") or {}
+            for f in ([read] if read else []) + [x.upper() for x in v.get("fits") or [] if x.upper() != read]:
+                cand.setdefault(f, []).append({
+                    "source": "crossing words", "cites": f"review.json illegible.cell:{cell} " + ("letter" if f == read else "fits"),
+                    "short": (f"the words give {f}: " if f == read else f"{f} fits the words: ") + ", ".join(f"{k} {w}" for k, w in words.items()),
+                    "detail": v.get("note", "")})
         others = _ai(rev.get("findings"), labels, r, c, cell)
-        others += _proof_review(_load(d / "ai_review.json"), cell)
+        others += _proof_review(ai, cell)
         others += _gxd(gxd.get(d.name) or {}, labels, r, c)
         was = str(v.get("was") or "").upper()
-        if was and was not in (read, str(v.get("key_read") or "").upper()):
+        if where == "supplied" and was and was not in (read, str(v.get("key_read") or "").upper()):
             by = next((x.get("by", "") for x in reversed(changes) if x.get("cell") == cell and str(x.get("now", "")).upper() == was), "")
             others.append({"letter": was, "source": "before the read", "cites": "review.json supplied.was",
                            "short": f"our xd had {was}" + (f", set by {by}" if by else ""),
@@ -206,32 +293,31 @@ def squares_of(d: Path, repo: Path, shipped: dict, gxd: dict | None = None) -> t
         if pub:
             others.append(pub)
         notes += [f"{d.name} {cell}: {o['detail']}" for o in others if not o["letter"]]
-        if not any(o["letter"] and o["letter"] != read for o in others):
+        if kind == "two readers" and not any(o["letter"] and o["letter"] != read for o in others):
             continue
-        cand: dict[str, list] = {}
-        cand.setdefault(read, []).append({"source": "blind readers", "cites": f"review.json supplied.cell:{cell}",
-                                          "short": f"both read {read}, in the square itself",
-                                          "detail": "; ".join(f"{x.get('by', '')}: {x.get('text', '')} ({x.get('how', '')})" for x in reads)})
         kr = str(v.get("key_read") or "").upper()
-        if kr:
-            cand.setdefault(kr, []).append({"source": "key reader", "cites": "review.json supplied.key_read (ocr.json answers)",
-                                            "short": f"the OCR read {kr}",
-                                            "detail": "the key reader (OCR) read " + kr})
+        if kr and LETTER_READ.fullmatch(kr):
+            cand.setdefault(kr, []).append({"source": "key reader", "cites": f"review.json {where}.cell:{cell} key_read (ocr.json answers)",
+                                            "short": f"the OCR read {kr}", "detail": "the key reader (OCR) read " + kr})
         for o in others:
             if o["letter"]:
                 cand.setdefault(o["letter"], []).append({k: o[k] for k in ("source", "short", "cites", "detail")})
         lp = pos.get((r, c), {})
         sides = [x for x in (_side(labels, lp, "A", r, c), _side(labels, lp, "D", r, c)) if x]
         # each letter as it would stand in the answers through the square: our xd's answers with that letter there
-        words = lambda L, sides=sides: {w["label"]: w["answer"][:w["i"]] + L + w["answer"][w["i"] + 1:] for w in sides}
+        words_for = lambda L, sides=sides: {w["label"]: w["answer"][:w["i"]] + L + w["answer"][w["i"] + 1:] for w in sides}
+        # the letters something other than the readers (and the OCR, which the reads were there to check) gives
+        given = [k for k, src in cand.items() if any(f["source"] not in ("blind readers", "key reader") for f in src)]
         out.append({
-            "pid": d.name, "cell": cell, "xd": rev.get("xd_fp", ""),
+            "pid": d.name, "cell": cell, "kind": kind, "xd": rev.get("xd_fp", ""),
             "title": xd["head"].get("Title", ""), "date": xd["head"].get("Date", ""),
-            "read": {"letter": read, "at": v.get("at", ""), "by": v.get("by", ""), "readings": reads,
-                     "context": v.get("context", ""), "kind": v.get("kind", "")},
+            "read": {"letter": read if kind == "two readers" else "", "at": v.get("at", ""), "by": v.get("by", ""),
+                     "readings": reads, "context": v.get("context", "") or v.get("note", ""), "kind": v.get("kind", where),
+                     **({"decided": v["decided"]} if v.get("decided") else {})},
             "image": v.get("image") or "answers.png", "box": v.get("box"), "square": v.get("square"),
             "now": xd["grid"][r][c].upper() if r < len(xd["grid"]) and c < len(xd["grid"][r]) else "",
-            "candidates": [{"letter": k, "words": words(k), "from": src} for k, src in cand.items()],
+            "candidates": [{"letter": k, "words": words_for(k), "from": src} for k, src in cand.items()],
+            "choices": choices_of(kind, read, printed, [g for g in given if g != (read if kind == "two readers" else None)]),
             "across": _side(labels, lp, "A", r, c), "down": _side(labels, lp, "D", r, c),
             "published": bool(pub and pub["letter"]),
             "proof": f"{PROOF_PAGE}{d.name}&k=cell:{cell}"})
@@ -326,12 +412,23 @@ def to_record(row: dict, sq: dict, source: str) -> tuple[dict | None, str]:
     if shown.get("read") != sq["read"]["letter"] or shown.get("read_at") != sq["read"]["at"]:
         return None, "made on another read of the square than the list's (read again since): answer it again"
     corr = str(row.get("correction") or "").strip().upper()
-    if ans == "misprint" and (not LETTER.fullmatch(corr) or corr == sq["read"]["letter"]):
+    # the printed letter the answer is about: on a two-reader square, the one they read; on one read by one reader
+    # or illegible, the one the person says the print has (a column of its own, `letter`)
+    two = sq.get("kind", "two readers") == "two readers"
+    letter = sq["read"]["letter"] if two else str(row.get("letter") or "").strip().upper()
+    if ans in ("print", "misprint"):
+        if two and str(row.get("letter") or letter).strip().upper() != letter:
+            return None, f"the readers read {letter} there: an answer on another printed letter is not one of this square's"
+        if not LETTER.fullmatch(letter):
+            return None, "say which letter the print has"
+    else:
+        letter = sq["read"]["letter"]
+    if ans == "misprint" and (not LETTER.fullmatch(corr) or corr == letter):
         return None, "a misprint needs the letter it should be, other than the printed one"
     who, local = str(row.get("who") or "").strip(), source.startswith("local:")
     if not who:
         return None, "no name given on the page"
-    rec = {"id": f"{ID}{sq['pid']}:{sq['cell']}", "answer": ans, "letter": sq["read"]["letter"],
+    rec = {"id": f"{ID}{sq['pid']}:{sq['cell']}", "answer": ans, "letter": letter, "kind": sq.get("kind", "two readers"),
            **({"correction": corr} if ans == "misprint" else {}), "note": str(row.get("note") or "")[:500],
            # a local file's rows are tests (the local server): kept, and counted as nobody's (ship.kind_of)
            "by": f"{who} ({LOCAL_TEST if local else SITE})", "via": LOCAL_TEST if local else SITE, "at": row.get("at") or _now(), "account": row.get("user_id", ""),
@@ -427,7 +524,7 @@ class LocalRows:
         return [{**json.loads(ln), "id": i} for i, ln in enumerate(lines, 1)]
 
     def insert(self, row: dict) -> dict:
-        r = {k: row.get(k) for k in ("pub", "batch", "pid", "cell", "answer", "correction", "note", "who", "shown")}
+        r = {k: row.get(k) for k in ("pub", "batch", "pid", "cell", "answer", "letter", "correction", "note", "who", "shown")}
         if r["answer"] not in ANSWERS:
             raise ValueError(f"answer is one of {', '.join(ANSWERS)}")
         if not CELL.fullmatch(str(r["cell"] or "")):

@@ -17,8 +17,17 @@ the 7 published squares the shipped-reads table found; one more published square
 reviewer's W, W, W, O, O, T); the K-for-H kind in 1979-04-10; and the "print against gxd" holds (BISK/OMSK,
 ENTI/ENTO, RANP/RAMP).
 
-Splits and "?" reads are not on this page: they go to a third reader first (the Collegian lane's part i). A read
-inferred from the word (`how: "word"`) is not either.
+Splits and "?" reads go to a third reader first (xword-ocr #117). Two of three in the square settle the print, and
+such a read is listed like two. A square no two read alike is recorded as **illegible**, and comes here in two
+cases:
+- **one reader**: one reader read a letter in the square that the crossing words don't give. This is a
+  contradiction for a person, not an inference (e.g. Collegian 1979-10-17 r9c12 and 1979-12-04 r10c4: N in the
+  square, two "?", the words give W). The person says what the print has, and whether it is a misprint.
+- **illegible**: the words give no one letter. The puzzle is held, and "can't tell" is an answer.
+
+An illegible square the words settle, with no reader against them, ships inferred and noted (blitz #228) and is not
+listed. A read inferred from the word (`how: "word"`) is not listed either. Before #117's reads are in the
+packets, none of these show; the list reads them from the packet once recorded.
 
 ## The page (`/review/settle/`, src/blitz/settle.html)
 
@@ -73,6 +82,9 @@ slice makes each answer act at its stage, and re-ships:
   edit, case 3): corrected in `xd/` and noted under `Answer key corrected:`, with the printed letter, the
   correction, who and the square's crop. It reaches the packet as a `cell:` correction whose record is the
   `square:` record (not a typed letter with no source), so `check-format`'s cell rows still hold.
+- **the print reads X** (a `one reader` or `illegible` square): X goes in the xd as read by a person from the crop,
+  recorded like a blind read (who, the crop), replacing the inferred letter; with `misprint`, X is the printed letter
+  and the correction is case 3 as above.
 - **can't tell**: the puzzle stays held, with a reason naming the square and the owner's answer, so it is not
   asked again until the square is read again.
 - **published puzzles** (7 in Collegian): an owner's `misprint` changes a published edition: the puzzle is re-shipped

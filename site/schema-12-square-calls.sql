@@ -20,6 +20,7 @@ create table if not exists square_calls (
   pid text not null check (char_length(pid) <= 80),                  -- the proof packet's id
   cell text not null check (cell ~ '^r[0-9]+c[0-9]+$'),
   answer text not null check (answer in ('print', 'misprint', 'cannot tell', 'undecided')),
+  letter text not null default '' check (letter ~ '^[A-Z0-9#]?$'),            -- print/misprint: the letter the print has (a square no two readers read: the person says)
   correction text not null default '' check (correction ~ '^[A-Z0-9#]?$'),   -- misprint: the letter it should be
   note text not null default '' check (char_length(note) <= 500),
   who text not null default '' check (char_length(who) <= 40),      -- the name they gave on the page
@@ -39,4 +40,4 @@ grant select on square_calls to anon, authenticated;
 -- A client sets only what the person chose and what the page says it showed; the database sets id, user_id (checked by
 -- the policy above) and at.
 revoke insert, update, delete on square_calls from anon, authenticated;
-grant insert (pub, batch, pid, cell, answer, correction, note, who, shown) on square_calls to authenticated;
+grant insert (pub, batch, pid, cell, answer, letter, correction, note, who, shown) on square_calls to authenticated;

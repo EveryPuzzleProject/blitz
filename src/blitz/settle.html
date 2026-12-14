@@ -88,12 +88,13 @@ details { font-size: .85rem; color: var(--muted) }
 <body>
 <header>
   <h1>Squares to settle <span id="batch" class="hint"></span></h1>
-  <p class="lede">Each square here was read blind by two readers, who agree on the printed letter, and something else
-  says another letter: the AI review (from the crossing words), the letter the xd had, or the letter already
-  published. For each one, say whether <b>the print is right</b>, <b>the print is a misprint</b> (corrected to the
-  letter you pick and noted), or <b>can't tell</b> (the puzzle stays held). Anyone signed in may answer; the owner's
-  answer is the one that settles a square. Keys: <kbd>1</kbd>–<kbd>9</kbd> pick a letter, <kbd>T</kbd> type another,
-  <kbd>C</kbd> can't tell, <kbd>U</kbd> take back, <kbd>J</kbd>/<kbd>K</kbd> next/previous.</p>
+  <p class="lede">Answer-key squares where the print and something else disagree. Most were read blind by two readers
+  (or two of three) who agree on the printed letter, while the AI review, gxd, the letter the xd had or the letter
+  already published says another. Some are illegible in the print: one reader saw a letter the crossing words don't
+  give, or the words give no one letter. For each one, say whether <b>the print is right</b>, <b>the print is a
+  misprint</b> (corrected to the letter you pick and noted), or <b>can't tell</b> (the puzzle stays held). Anyone signed
+  in may answer; the owner's answer is the one that settles a square. Keys: <kbd>1</kbd>–<kbd>9</kbd> pick an answer,
+  <kbd>T</kbd> type a letter, <kbd>C</kbd> can't tell, <kbd>U</kbd> take back, <kbd>J</kbd>/<kbd>K</kbd> next/previous.</p>
   <div class="bar">
     <label>Your name <input type="text" id="who" autocomplete="nickname" placeholder="as on the proof page"></label>
     <label>Show <select id="show"><option value="open">not answered by you</option><option value="all">all</option><option value="published">published puzzles</option><option value="mine">answered by you</option></select></label>
@@ -164,7 +165,7 @@ $('show').addEventListener('change', () => { at = 0; render(); show(); });
 
 function tag(r) {
   if (!r) return '';
-  return r.answer === 'print' ? '<span class="tag print">print</span>' : r.answer === 'misprint' ? `<span class="tag misprint">→${esc(r.correction)}</span>`
+  return r.answer === 'print' ? `<span class="tag print">print${r.letter ? ' ' + esc(r.letter) : ''}</span>` : r.answer === 'misprint' ? `<span class="tag misprint">→${esc(r.correction)}</span>`
     : r.answer === 'cannot tell' ? '<span class="tag cannot">held</span>' : '';
 }
 function render() {
@@ -216,7 +217,7 @@ function saidList(s) {
   site.forEach(r => latest[r.user_id] = r);
   Object.keys(latest).forEach(u => { if (taken.has(latest[u].id)) delete latest[u]; });   // shown below, from the ledger
   const own = n => (L.owners || []).includes(n) ? ' (the owner)' : '';
-  const say = r => r.answer === 'print' ? 'the print is right' : r.answer === 'misprint' ? `a misprint: correct to ${esc(r.correction)}` : r.answer === 'cannot tell' ? "can't tell: leave held" : 'took the answer back';
+  const say = r => r.answer === 'print' ? `the print is right${r.letter ? ': it reads ' + esc(r.letter) : ''}` : r.answer === 'misprint' ? `a misprint${r.letter ? ' of ' + esc(r.letter) : ''}: correct to ${esc(r.correction)}` : r.answer === 'cannot tell' ? "can't tell: leave held" : 'took the answer back';
   const items = Object.values(latest).map(r => `<li class="${current(r, s) ? '' : 'old'}"><b>${esc(r.who)}${own(r.who)}</b>: ${say(r)}${r.note ? ` (“${esc(r.note)}”)` : ''}, ${esc((r.at || '').slice(0, 16).replace('T', ' '))}${current(r, s) ? '' : ' (on an older read of the square)'} <span class="hint">on the site, not taken in yet</span></li>`);
   items.push(...(s.decisions || []).map(d => `<li class="${d.current ? '' : 'old'}"><b>${esc(d.by)}</b> (${esc(d.kind)}): ${say(d)}${d.note ? ` (“${esc(d.note)}”)` : ''}, ${esc(d.at.slice(0, 16).replace('T', ' '))} <span class="hint">in the ledger</span></li>`));
   return items.length ? `<ul class="said">${items.join('')}</ul>` : '<p class="hint">No one has answered yet.</p>';
@@ -228,16 +229,29 @@ function show() {
   const s = vis[at];
   if (!s) { $('card').innerHTML = '<p class="hint">No squares to show. Pick “all” above to see the ones answered.</p>'; return; }
   const m = answered(s);
-  const cands = s.candidates.map((c, j) => {
-    const isPrint = c.letter === s.read.letter;
-    const chosen = m && ((isPrint && m.answer === 'print') || (!isPrint && m.answer === 'misprint' && m.correction === c.letter));
-    return `<button class="cand ${chosen ? 'chosen ' + (isPrint ? 'print' : 'misprint') : ''}" data-l="${esc(c.letter)}">
-      <span class="L">${esc(c.letter === '#' ? '■' : c.letter)}</span>
-      <span><span class="act"><kbd>${j + 1}</kbd>${isPrint ? 'The print is right: keep ' + esc(c.letter) : 'The print is a misprint: correct to ' + esc(c.letter) + ' and note it'}</span>
-      <span class="ws">${Object.entries(c.words || {}).map(([l, w]) => `<span><small>${esc(l)}</small> ${hl(w, s, l)}</span>`).join('')}</span>
-      <ul>${c.from.map(f => `<li title="${esc(f.detail)} [${esc(f.cites)}]"><b>${esc(f.source)}</b>: ${esc(f.short || f.detail)}</li>`).join('')}</ul></span></button>`;
+  // the buttons are the list's own choices for the square (settle.choices_of); each shows the letter it leaves in the
+  // xd, that letter in the answers through the square, and what says it
+  const by = Object.fromEntries(s.candidates.map(c => [c.letter, c]));
+  const two = (s.kind || 'two readers') === 'two readers';
+  const result = c => c.correction || c.letter;
+  const sameAs = (c, r) => r && r.answer === c.answer && (r.letter || s.read.letter) === c.letter && (c.answer !== 'misprint' || r.correction === c.correction);
+  const act = c => c.answer === 'print'
+    ? (two ? 'The print is right: keep ' + esc(c.letter) : 'The print reads ' + esc(c.letter) + ': keep it')
+    : (two ? 'The print is a misprint: correct to ' + esc(c.correction) + ' and note it'
+           : 'The print reads ' + esc(c.letter) + ', a misprint: correct to ' + esc(c.correction) + ' and note it');
+  const src = L => (by[L]?.from || []).map(f => `<li title="${esc(f.detail)} [${esc(f.cites)}]"><b>${esc(f.source)}</b>: ${esc(f.short || f.detail)}</li>`).join('');
+  const cands = (s.choices || []).map((c, j) => {
+    const R = result(c), cand = by[R] || {words: {}};
+    return `<button class="cand ${sameAs(c, m) ? 'chosen ' + c.answer : ''}" data-j="${j}">
+      <span class="L">${esc(R === '#' ? '■' : R)}</span>
+      <span><span class="act"><kbd>${j + 1}</kbd>${act(c)}</span>
+      <span class="ws">${Object.entries(cand.words || {}).map(([l, w]) => `<span><small>${esc(l)}</small> ${hl(w, s, l)}</span>`).join('')}</span>
+      <ul>${src(R)}${c.answer === 'misprint' && !two ? `<li class="hint">the print's ${esc(c.letter)}:</li>${src(c.letter)}` : ''}</ul></span></button>`;
   }).join('');
-  const typed = m && m.answer === 'misprint' && !s.candidates.some(c => c.letter === m.correction) ? m.correction : '';
+  const kindNote = two ? '' : s.kind === 'one reader'
+    ? `<p class="m-flag">Illegible in the print: of three blind readers, one read a letter in the square itself that the crossing words do not give. Say what the print has.</p>`
+    : `<p class="m-flag">Illegible in the print, and the crossing words give no one letter${by && Object.keys(by).length ? '' : ' (none fits)'}. "Can't tell" keeps the puzzle held.</p>`;
+  const typed = m && m.answer === 'misprint' && !(s.choices || []).some(c => sameAs(c, m)) ? m.correction : '';
   $('card').innerHTML = `
     <div class="head"><h2>${esc(s.date || s.pid)}${s.title ? ': ' + esc(s.title) : ''}, square ${esc(s.cell)}</h2>
       ${s.published ? '<span class="tag pub">published</span>' : ''}
@@ -246,9 +260,9 @@ function show() {
     <div class="row">
       <div class="crop"><canvas id="big"></canvas>
         <span class="hint">The crop the blind readers saw (${esc(s.image)}, box ${esc(JSON.stringify(s.box))}), the square outlined. ${esc(s.read.context)}</span></div>
-      <div class="cands">${cands}
+      <div class="cands">${kindNote}${cands}
         <div class="acts">
-          <label><kbd>T</kbd>misprint, another letter <input id="other" maxlength="1" value="${esc(typed)}"></label>
+          <label><kbd>T</kbd>${two ? 'misprint, another letter' : 'the print reads another letter'} <input id="other" maxlength="1" value="${esc(typed)}"></label>
           <button id="cant" class="${m && m.answer === 'cannot tell' ? 'chosen' : ''}"><kbd>C</kbd>Can't tell: leave held</button>
           <button id="back"><kbd>U</kbd>Take my answer back</button>
           <label>Note <input id="note" style="width:18em;text-transform:none;font:inherit" value="${esc(m?.note || '')}"></label>
@@ -258,20 +272,22 @@ function show() {
     <div><h3>Answers</h3>${saidList(s)}</div>
     <details><summary>The read's record</summary><p>Read ${esc(s.read.at)}, recorded by ${esc(s.read.by)}; ${s.read.readings.map(r => `${esc(r.by)}: ${esc(r.text)} (${esc(r.how)})`).join('; ')}. Packet version ${esc(s.xd)}.</p></details>`;
   drawCrop($('big'), s, 360);
-  $('card').querySelectorAll('.cand').forEach(b => b.onclick = () => decide(s, b.dataset.l === s.read.letter ? 'print' : 'misprint', b.dataset.l));
+  $('card').querySelectorAll('.cand').forEach(b => b.onclick = () => choose(s, s.choices[+b.dataset.j]));
   $('cant').onclick = () => decide(s, 'cannot tell');
   $('back').onclick = () => decide(s, 'undecided');
-  $('other').addEventListener('keydown', e => { if (e.key === 'Enter') { const v = e.target.value.trim().toUpperCase(); if (v && v !== s.read.letter) decide(s, 'misprint', v); } e.stopPropagation(); });
+  $('other').addEventListener('keydown', e => { if (e.key === 'Enter') { const v = e.target.value.trim().toUpperCase(); if (v && two && v !== s.read.letter) decide(s, 'misprint', v, s.read.letter); else if (v && !two) decide(s, 'print', '', v); } e.stopPropagation(); });
   $('note').addEventListener('keydown', e => e.stopPropagation());
 }
 
 // An answer moves on at once and is saved behind it, in order, so a key pressed while one is saving goes to the square
 // on screen. Until saved, an answer shows as this person's (`pending`); one that fails is dropped and said.
 let queue = Promise.resolve();
-function decide(s, answer, correction = '') {
+const choose = (s, c) => decide(s, c.answer, c.correction || '', c.letter);
+function decide(s, answer, correction = '', letter = '') {
   const who = $('who').value.trim();
   if (!who) { msg('Give your name first (top of the page).', 'err'); $('who').focus(); return; }
   const row = {pub: L.pub, batch: L.batch || '', pid: s.pid, cell: s.cell, answer, correction: answer === 'misprint' ? correction : '',
+               letter: answer === 'print' || answer === 'misprint' ? (letter || s.read.letter) : '',
                note: ($('note')?.value || '').trim(), who,
                shown: {read: s.read.letter, read_at: s.read.at, xd: s.xd, letters: s.candidates.map(c => c.letter)}};
   const before = visible();
@@ -306,7 +322,7 @@ document.addEventListener('keydown', e => {
   if (e.key === 'j' || e.key === 'ArrowDown') { at = Math.min(at + 1, vis.length - 1); show(); }
   else if (e.key === 'k' || e.key === 'ArrowUp') { at = Math.max(at - 1, 0); show(); }
   else if (!s) return;
-  else if (/^[1-9]$/.test(e.key) && s.candidates[+e.key - 1]) { const c = s.candidates[+e.key - 1]; decide(s, c.letter === s.read.letter ? 'print' : 'misprint', c.letter); }
+  else if (/^[1-9]$/.test(e.key) && (s.choices || [])[+e.key - 1]) choose(s, s.choices[+e.key - 1]);
   else if (e.key === 'c') decide(s, 'cannot tell');
   else if (e.key === 'u') decide(s, 'undecided');
   else if (e.key === 't') { e.preventDefault(); $('other').focus(); }
