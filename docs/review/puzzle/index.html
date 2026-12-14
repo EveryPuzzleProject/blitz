@@ -666,6 +666,7 @@ function draw() {
       <span style="flex:1"></span>
       <button id="mode" aria-pressed="${CHECK}">Check mode</button></div>
     ${shippedLine(p)}
+    ${(d.checks_answered || []).length ? `<p class="small muted">${d.checks_answered.map(x => `Check ${esc(x.check)} failed on the readings (${esc(x.says)}); answered: ${esc(x.header)} “${esc(x.value)}”, by ${esc(x.by)}, from ${esc(x.source)}.`).join(' ')}</p>` : ''}
     ${CHECK || !P.txText ? '' : keyBand()}
     ${CHECK ? (why.length ? `<details class="small"><summary>Why it waits (${why.length})</summary><ul class="why">${why.map(w => `<li>${esc(w)}</li>`).join('')}</ul></details>` : '') : waitsCard()}
     ${pending.length ? `<p class="note">${pending.length} call${pending.length === 1 ? '' : 's'} recorded on ${esc(DB.where)} and not yet taken into calls.jsonl: ${pending.map(r => `<a href="#" data-open="${esc(r.value)}">${esc(label(r.value))}</a> (${esc(r.choice)}, ${esc(r.who || 'a helper')})`).join(', ')}. The puzzle is remade when they are taken in.</p>` : ''}

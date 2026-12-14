@@ -127,11 +127,13 @@ def run(puzzle: Path) -> dict:
                 wait_on(w, f"reading {n} guessed “{d.get('wrote', '')}” ({d.get('why', '')})", "guess")
     numbered = title_number(m["headers"], rules, issue)
     not_printed = headers_not_printed(m["headers"], rules, issue)
+    answered = []
     for c in chk["checks"]:
         if c["ok"] is False:
             if c["code"] == "headers-present" and (not_printed or not [h for h in ("Title", "Author") if not m["headers"].get(h)]):
                 # the only headers missing are ones the publication's rules say it does not print, or none is missing
                 # now: checks ran on the readings, and a rule here gave the header (a standing heading decided as Title)
+                answered += headers_answered(c, m["headers"], called, heading)
                 continue
             waits.append(f"check {c['code']}: {c['says']}")
     tv = tr.get("values") or {}
@@ -208,6 +210,7 @@ def run(puzzle: Path) -> dict:
                                + ([heading] if heading and heading["decided"] else []) + not_printed}
               if ruled or numbered or not_printed or (heading and heading["decided"]) else {}),
            **({"rule_proposed": heading} if heading and not heading["decided"] else {}),
+           **({"checks_answered": answered} if answered else {}),
            "transcription": F.text_sha(puzzle / "transcription.xd"),
            "inputs": F.inputs(puzzle, [f"readings/{n}.{e}" for n in (a, b) for e in ("xd", "doubts.tsv")]
                               + ["compare.json", "trace.json", "checks.json", "calls.jsonl", F.RUN_RULES])}
@@ -359,6 +362,27 @@ def title_number(headers: dict, rules: dict, issue: str = "") -> dict | None:
                 return {"rule": "title_numbers", "header": h, "said": v, "number": mt.group(1), "why": r.get("why", ""),
                         "source": r.get("source", "")}
     return None
+
+
+def headers_answered(c: dict, headers: dict, called: dict, heading: dict | None) -> list[dict]:
+    """Why a failed headers-present check (run on the readings) waits on nothing: for each header it said was missing
+    and decide's headers now hold, who gave it and from what. A person's call on the header (its `who`), else a
+    standing heading decided as that header (whoever decided the rule), else the readings as decide merged them."""
+    out = []
+    for h in re.findall(r"no (Title|Author)", c.get("says", "")):
+        if not headers.get(h):
+            continue   # answered by headers_not_printed, recorded in rule_applied
+        call = called.get(f"header:{h}")
+        if call:
+            by, source = (call.get("who") or {}).get("name") or "a person", f"a call on header:{h} ({call.get('at', '')})"
+        elif heading and heading.get("decided") and heading.get("as") == h:
+            by = heading["decided"].get("by") or "?"
+            source = (f"publication rule: “{heading['name']}” is the paper's standing heading, {_as_said(h)} "
+                      f"(rules/run.json standing_headings; {heading['source']}; decided {heading['decided'].get('at', '')})")
+        else:
+            by, source = "decide", "the readings as decide merged them"
+        out.append({"check": c["code"], "says": c["says"], "header": h, "value": headers[h], "by": by, "source": source})
+    return out
 
 
 def _as_said(as_header: str) -> str:
