@@ -266,6 +266,36 @@ def test_trace_is_not_run_again_by_the_same_release_on_the_same_inputs(tmp_path,
     assert len(calls) == 2          # another release traces again
 
 
+def test_trace_is_run_again_when_the_publications_grid_settings_change(tmp_path, monkeypatch):
+    """trace's tools read grids with the publication's grid settings (toolset.grid_env): trace.json records them, so
+    turning the World's grid.shaded_blocks on traces again; another harvest rule, or none, leaves the trace standing."""
+    d = make(tmp_path, HEAD + GRID + CLUES, HEAD + GRID + CLUES)
+    calls = []
+
+    def fake_tool(rq, records, store, legacy, xo):
+        calls.append(xo)
+        return {"tool": "xword-ocr==1.1.0", "version": "trace/3", "pages": {}, "squares": {},
+                "values": {i["id"]: {"tightness": "tight", "boxes": []} for i in rq["items"]}}
+    monkeypatch.setattr(trace, "run_tool", fake_tool)
+    monkeypatch.setattr(trace.toolset, "pinned", lambda p=None: tmp_path)
+    monkeypatch.setattr(trace.toolset, "stamp_of", lambda c: {"stamp": "xword-ocr==1.1.0", "release": True})
+    rules = tmp_path / "rules" / "harvest.json"   # the repo's: make() puts the puzzle at <repo>/puzzles/p1
+    trace.run(d, tmp_path / "pipeline", tmp_path, tmp_path)
+    assert len(calls) == 1 and "grid_settings" not in F.load(d, "trace.json")
+    rules.parent.mkdir()
+    rules.write_text('{"ocr": {"tiles": 2}}', encoding="utf-8")
+    trace.run(d, tmp_path / "pipeline", tmp_path, tmp_path)
+    assert len(calls) == 1          # another harvest rule: the trace stands
+    rules.write_text('{"ocr": {"tiles": 2}, "grid": {"shaded_blocks": true}}', encoding="utf-8")
+    trace.run(d, tmp_path / "pipeline", tmp_path, tmp_path)
+    assert len(calls) == 2 and F.load(d, "trace.json")["grid_settings"] == {"shaded_blocks": True}
+    trace.run(d, tmp_path / "pipeline", tmp_path, tmp_path)
+    assert len(calls) == 2          # recorded: the same setting is not traced again
+    rules.write_text('{"ocr": {"tiles": 2}}', encoding="utf-8")
+    trace.run(d, tmp_path / "pipeline", tmp_path, tmp_path)
+    assert len(calls) == 3 and "grid_settings" not in F.load(d, "trace.json")   # turned off: traced again
+
+
 def _with_solution(d: Path, area=None) -> None:
     p = F.load(d, "puzzle.json")
     p["pages"].append({"source": "ia:k", "scan": "k", "leaf": 3, "role": "solution", "area": area, "how": "test"})
@@ -596,6 +626,7 @@ def test_trace_carries_an_earlier_trace_on_when_no_key_fit_is_needed(tmp_path):
     c = trace.carry(was, inputs, req, ns, "s")
     assert c["request"] == "trace/4" and c["carried_from"] == "trace/3" and c["squares"]["solution"]["area"] == [1, 2, 31, 32]
     assert trace.carry(was, inputs, req, ns, "other toolset") is None
+    assert trace.carry(was, inputs, req, ns, "s", grid={"shaded_blocks": True}) is None   # a grid setting since: trace again
     _with_solution(d)   # a second solution page with no area: the first is used by request(); make the only one area-less
     p = F.load(d, "puzzle.json"); p["pages"] = [x for x in p["pages"] if not (x["role"] == "solution" and x["area"])]; F.save(d, "puzzle.json", p)
     req2, _, _ = trace.request(d)

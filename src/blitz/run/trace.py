@@ -183,12 +183,22 @@ def key_fit(req: dict, records: Path, cache: Path, xword_ocr: Path, fit=None, pi
     return {"solution": rec}
 
 
-def carry(was: dict, inputs: dict, req: dict, ns: list[str], stamp: str, puzzle: Path | None = None) -> dict | None:
+def grid_settings(puzzle: Path) -> dict:
+    """The publication's grid settings (rules/harvest.json `grid`, toolset.grid_settings) seen from a puzzle folder:
+    what trace's tools were run with (toolset.grid_env), recorded in trace.json as `grid_settings` ({} not written), so
+    a changed rule (the World's grid.shaded_blocks turned on) traces again. Only those settings, not the whole rules
+    file: an edit to another harvest rule leaves the trace standing."""
+    return toolset.grid_settings(toolset.repo_rules(Path(puzzle).parent.parent))
+
+
+def carry(was: dict, inputs: dict, req: dict, ns: list[str], stamp: str, puzzle: Path | None = None,
+          grid: dict | None = None) -> dict | None:
     """A trace made by an earlier request (CARRIED) carried on as this one, without running the tool, when nothing it
     read has changed and the new request adds nothing to it (no key fit needed): the squares get their bounds (bounds()),
     the only other change trace/4 makes. None when it must be traced again."""
     old = lambda d: {k: v for k, v in d.items() if k not in (F.RUN_RULES, KEY_FIT)}
     if not (was and was.get("request") in CARRIED and was.get("toolset") == stamp and was.get("readings") == ns
+            and (was.get("grid_settings") or {}) == (grid or {})
             and (F.inputs_stand(puzzle, old(was.get("inputs") or {}), old(inputs)) if puzzle is not None
                  else old(was.get("inputs") or {}) == old(inputs)) and not needs_fit(req)):
         return None
@@ -277,15 +287,16 @@ def run(puzzle: Path, records: Path, store: Path, legacy: Path, xword_ocr: Path 
     inputs = F.inputs(puzzle, [f"readings/{n}.xd" for n in ns] + [F.PAGES, F.RUN_RULES]
                       + ([KEY_FIT] if (Path(puzzle) / KEY_FIT).exists() else []))
     was = F.load(puzzle, "trace.json")
+    grid = grid_settings(puzzle)
     if tool is None:
         xo = toolset.pinned(xword_ocr)
         stamp = toolset.stamp_of(xo).get("stamp")
         # run once: the same readings and pages, traced by the same code, are not traced again
         if (was and stamp and was.get("toolset") == stamp and F.inputs_stand(puzzle, was.get("inputs") or {}, inputs)
-                and was.get("readings") == ns
+                and was.get("readings") == ns and (was.get("grid_settings") or {}) == grid
                 and was.get("request") == VERSION):
             return was
-        if (c := carry(was, inputs, req, ns, stamp, puzzle)):
+        if (c := carry(was, inputs, req, ns, stamp, puzzle, grid)):
             F.save(puzzle, "trace.json", c)
             F.log(puzzle, "trace", f"carried on from {c['carried_from']} as {VERSION}: no key fit needed, nothing it read changed")
             return c
@@ -302,7 +313,7 @@ def run(puzzle: Path, records: Path, store: Path, legacy: Path, xword_ocr: Path 
     count = lambda ids: {t: sum(1 for i in ids if values[i]["tightness"] == t) for t in ("tight", "loose", "page")}
     out = {"format": "trace/1", "tool": F.TOOL, "toolset": res["tool"], "version": res["version"], "request": VERSION,
            "made": F.now(),
-           "readings": ns, "inputs": inputs,
+           "readings": ns, "inputs": inputs, **({"grid_settings": grid} if grid else {}),
            "pages": res["pages"], "counts": {"clues": count(clue_ids), "headers": count([i for i in values if i.startswith("header:")]),
                                              "squares": {k: v["tightness"] for k, v in squares.items()}},
            "seconds": round(time.perf_counter() - t0, 2), "values": values, "squares": squares}
