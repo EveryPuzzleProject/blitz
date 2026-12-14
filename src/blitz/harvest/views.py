@@ -250,6 +250,9 @@ def confirm_repeat(repo: Path, row: dict) -> dict:
              outside_check(repo, issue, z, same, row.get("gxd")) if outside(same) else None) if z is not None else None
     if check is not None and "error" in check:
         raise ValueError(check["error"])
+    carried = z is None and check is None and before and before.get("same_as") == same and before.get("reprint")
+    if carried:   # decided again on a grid already out: count no longer lists it, so keep the check made before
+        check = {**before["reprint"], "carried_from": before["at"]}
     if not named and check is None and not (before and before.get("same_as") == same):
         raise ValueError("decide only a grid count.json counted with a repeat the map named and its check did not pass, "
                          "a reprint of another issue's grid (same_as <issue>/<grid>) or of an outside puzzle (same_as "
