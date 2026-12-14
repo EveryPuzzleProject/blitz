@@ -590,3 +590,111 @@ def test_shipping_twice_with_nothing_changed_writes_nothing(tmp_path):
     write_record(repo, plan(repo, proofs, rule, "b"))
     rec = json.loads(f.read_text(encoding="utf-8"))
     assert rec["at"] != "2000-01-01T00:00:00+00:00" and rec["edition_published"]["published"]
+
+
+# ---- publishing the edition from the command line (blitz edition-publish) ----
+
+SAID = {"quote": "Well I can't even find the publish button so i guess we're stuck unless we do something", "on": "2026-12-14"}
+
+
+def agent_rec(answer="publish", at="2026-12-14T10:00:00Z", said=SAID, via=edition.FOR_OWNER):
+    return edition.publish_record("b", answer == "unpublish", edition.FOR_OWNER_BY, via, at, said)
+
+
+def owner_shell(monkeypatch):
+    for k in ("CLAUDECODE", "CLAUDE_CODE_ENTRYPOINT"):
+        monkeypatch.delenv(k, raising=False)
+
+
+def edpub(repo, *args):
+    from blitz import cli
+    cli.main(["edition-publish", "games", "--repo", str(repo), "--batch", "b", *args])
+
+
+def test_the_owners_own_cli_record_counts_and_is_the_owner_in_the_public_copy(tmp_path, monkeypatch, capsys):
+    repo, proofs = ship_one(tmp_path)
+    owner_shell(monkeypatch)
+    before = (repo / "fixes" / "decisions.jsonl").read_bytes() if (repo / "fixes" / "decisions.jsonl").exists() else b""
+    edpub(repo)                                                                             # dry run: says, writes nothing
+    out = capsys.readouterr().out
+    assert "b: 1 shipped puzzle(s)' edition(s) would be published" in out and "dry run" in out
+    assert ((repo / "fixes" / "decisions.jsonl").read_bytes() if before else b"") == before
+    edpub(repo, "--write")
+    r = ledger(repo)[-1]
+    assert (r["id"], r["answer"], r["by"], r["via"]) == ("publish-edition:b", "publish", f"{OWNER} ({edition.CLI})", edition.CLI)
+    run(repo, "games")
+    assert read_manifest(repo)[X]["status"] == "published"
+    rec = record(plan(repo, proofs, Rule(ai_ready="both", owner=(OWNER,), owner_ids=(ACCT,)), "b"))
+    assert rec["edition_published"]["by"] == "the owner" and "said" not in rec["edition_published"]
+    n = len(ledger(repo))
+    edpub(repo, "--write")                                                                  # a second run records nothing
+    assert len(ledger(repo)) == n and "already published" in capsys.readouterr().out
+    with pytest.raises(SystemExit, match="for an agent's run"):                             # the owner's shell can't claim an agent's
+        edpub(repo, "--owner-said", "x", "--said-on", "2026-12-14")
+
+
+def test_an_agent_for_the_owner_counts_only_with_his_words_quoted(tmp_path, monkeypatch):
+    repo, proofs = ship_one(tmp_path)
+    monkeypatch.setenv("CLAUDECODE", "1")
+    with pytest.raises(SystemExit, match="only on the owner's word"):
+        edpub(repo, "--write")
+    with pytest.raises(SystemExit, match="no later than today"):
+        edpub(repo, "--write", "--owner-said", SAID["quote"], "--said-on", "2026-14-12")
+    assert not any(r["id"].startswith("publish-edition:") for r in ledger(repo))
+    edpub(repo, "--write", "--owner-said", SAID["quote"], "--said-on", SAID["on"])
+    r = ledger(repo)[-1]
+    assert (r["by"], r["via"], r["owner_said"]) == (edition.FOR_OWNER_BY, edition.FOR_OWNER, SAID)
+    assert run(repo, "games")["published"]["b"]["said"] == SAID and read_manifest(repo)[X]["status"] == "published"
+    rec = record(plan(repo, proofs, Rule(ai_ready="both", owner=(OWNER,), owner_ids=(ACCT,)), "b"))
+    assert rec["edition_published"]["by"] == edition.FOR_OWNER_BY and rec["edition_published"]["said"] == SAID  # drawn as recorded
+
+
+def test_an_agent_record_without_the_owners_words_counts_for_nothing(tmp_path):
+    repo, _ = ship_one(tmp_path)
+    ledger_add(repo, agent_rec(said=None))                                                  # no quote
+    ledger_add(repo, agent_rec(said={"quote": "  ", "on": "2026-12-14"}, at="2026-12-14T10:01:00Z"))  # a blank one
+    ledger_add(repo, agent_rec(said={"quote": "yes", "on": ""}, at="2026-12-14T10:02:00Z"))           # no day
+    ledger_add(repo, agent_rec(said=None, via=edition.OWNERS_WORD, at="2026-12-14T10:03:00Z"))       # the older label, bare
+    ledger_add(repo, {**publish(by="an AI reviewer", at="2026-12-14T10:04:00Z"), "via": AGENT})      # an AI reviewer's
+    assert run(repo, "games")["published"] == {} and read_manifest(repo)[X]["status"] == "held"
+    ledger_add(repo, agent_rec(via=edition.OWNERS_WORD, at="2026-12-14T10:05:00Z"))                  # the older label, quoted
+    assert "b" in run(repo, "games")["published"]
+
+
+def test_taking_back_from_the_cli_is_the_latest_record_and_the_quote_goes_with_it(tmp_path, monkeypatch, capsys):
+    repo, _ = ship_one(tmp_path)
+    ledger_add(repo, publish())                                                             # the owner's site record
+    run(repo, "games")
+    monkeypatch.setenv("CLAUDECODE", "1")
+    edpub(repo, "--take-back", "--owner-said", "take GAMES back", "--said-on", "2026-12-14")  # dry run
+    assert "would be taken back" in capsys.readouterr().out
+    edpub(repo, "--take-back", "--write", "--owner-said", "take GAMES back", "--said-on", "2026-12-14")
+    assert ledger(repo)[-1]["answer"] == "unpublish"
+    assert run(repo, "games")["published"] == {} and read_manifest(repo)[X]["why"].startswith("not-published")
+    edpub(repo, "--take-back", "--write", "--owner-said", "take GAMES back", "--said-on", "2026-12-14")
+    assert "already taken back" in capsys.readouterr().out and ledger(repo)[-1]["answer"] == "unpublish"
+
+
+def test_an_older_site_record_and_a_newer_cli_one_the_latest_wins(tmp_path):
+    repo, _ = ship_one(tmp_path)
+    ledger_add(repo, publish(at="2026-12-01T23:50:06.503+00:00"))                           # the site's, as the site stamps it
+    ledger_add(repo, edition.publish_record("b", True, f"{OWNER} ({edition.CLI})", edition.CLI, "2026-12-14T10:00:00+00:00"))
+    assert run(repo, "games")["published"] == {}
+    ledger_add(repo, publish(at="2026-12-15T00:00:00.000+00:00"))                           # the site's again, newer
+    assert run(repo, "games")["published"]["b"]["by"] == f"{OWNER} ({SITE})"
+
+
+def test_other_publications_and_unknown_batches_are_untouched(tmp_path, monkeypatch):
+    a, _ = ship_one(tmp_path / "a")
+    other, _ = ship_one(tmp_path / "other")
+    for repo in (a, other):
+        run(repo, "games")
+    files = [other / "shipped.tsv", *(other / "fixes").glob("*")]
+    before = {f: f.read_bytes() for f in files}
+    owner_shell(monkeypatch)
+    edpub(a, "--write")
+    run(other, "games")
+    assert all(f.read_bytes() == b for f, b in before.items()) and read_manifest(other)[X]["status"] == "held"
+    with pytest.raises(SystemExit, match="was shipped in games-1999"):                       # a batch the publication never shipped
+        from blitz import cli
+        cli.main(["edition-publish", "games", "--repo", str(a), "--batch", "games-1999", "--write"])
