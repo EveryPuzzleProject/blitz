@@ -582,13 +582,19 @@ class Drive:
 
         self._model_tasks("read", jobs, collect, model_of=lambda ident: self.o.reader(place.get(ident, 1)))
 
+    def store(self) -> Path:
+        """xword-ocr's artifact store for the drive's --cache: the artifacts folder beside the image cache, where
+        xword-ocr keeps the artifacts of the stages the drive runs with --cache alone (harvest scan and pair), and
+        its own default for trace. Not a fixed ~/Projects/xword-ocr/.cache/artifacts: a drive over another cache
+        (the Tribune first look, 2026-12-14) traced against a store its own harvest never wrote to."""
+        return self.o.cache.parent / "artifacts"
+
     def _settle_one(self, d: Path, trace_too: bool = True) -> dict:
         from . import checks, compare, decide, trace
         records = d.resolve().parents[1] / "pipeline" / "ia"
-        store = Path.home() / "Projects" / "xword-ocr" / ".cache" / "artifacts"
         xo = Path(self.o.xword_ocr) if self.o.xword_ocr else None
         if trace_too:
-            trace.run(d, records, store, self.o.cache, xo)
+            trace.run(d, records, self.store(), self.o.cache, xo)
         checks.run(d)
         return decide.run(d)
 
@@ -778,7 +784,8 @@ def add_parser(sub, fn) -> None:
                                                                "ship only when named)")
     q.add_argument("--run-root", help="the run folder outside the repos (default $EPP_RUNS, else ~/Projects/blitz-work/runs)")
     q.add_argument("--xword-ocr", help="the pinned xword-ocr checkout (harvest scan and pair, trace)")
-    q.add_argument("--cache", default=str(Path.home() / "Projects" / "xword-ocr" / ".cache" / "ia"), help="the page-image cache")
+    q.add_argument("--cache", default=str(Path.home() / "Projects" / "xword-ocr" / ".cache" / "ia"), help="the page-image cache; xword-ocr's artifacts are kept beside it (<cache>/../artifacts), "
+                   "as the harvest stages and settle's trace read them")
     q.add_argument("--device", default="auto", choices=["auto", "cpu", "cuda"], help="pair: where the key fit runs")
     q.add_argument("--transcripts", help="where the subagents' transcripts are (default <CLAUDE_CONFIG_DIR or ~/.claude>/projects)")
     q.add_argument("--reader-model", nargs="+", metavar="MODEL", help=f"the readers' model: one for both readings, or two "

@@ -561,3 +561,24 @@ def test_reader_model_names_must_have_a_price():
     import pytest
     with pytest.raises(SystemExit, match="claude-sonet-5-5 has no list price"):
         D.reader_models(["claude-opus-5-5", "claude-sonet-5-5"])
+
+
+def test_settle_traces_with_the_store_beside_the_drives_cache(tmp_path, monkeypatch):
+    # the Tribune first look (2026-12-14): settle's trace took a fixed ~/Projects/xword-ocr/.cache/artifacts whatever
+    # --cache said, while xword-ocr keeps the harvest stages' artifacts beside the cache it was given
+    from blitz.run import trace
+    fake_trace(monkeypatch)
+    faked, seen = trace.run, []
+
+    def run(d, records, store, cache, xo=None, tool=None):
+        seen.append((Path(store), Path(cache)))
+        return faked(d, records, store, cache, xo, tool)
+
+    monkeypatch.setattr(trace, "run", run)
+    repo, cache = repo_with_puzzle(tmp_path)
+    ss = drive(repo, cache, tmp_path, agents_for(tmp_path), stages=("read", "settle"))
+    assert all(s["exceptions"] == [] for s in ss) and seen
+    assert set(seen) == {(cache.parent / "artifacts", cache)}
+    # the default --cache keeps the store it always had
+    o = D.Options(repo=repo, issues=[], batch="b", run_root=tmp_path)
+    assert D.Drive(o).store() == Path.home() / "Projects" / "xword-ocr" / ".cache" / "artifacts"
