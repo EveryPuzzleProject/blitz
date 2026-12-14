@@ -367,8 +367,8 @@ entry is a reading fix; with neither it is `unclassed`, and listed.
 review's `corrections` in `review.json`): `{key, what, before, after, by, stage: "text review",
 why}`, `before` being the reading the packet's `ocr.json` holds for that clue, printed line, key
 square or header (`read: false` when it holds none). The xd's `Text-Review:` header says how many
-there were; this is the list. These are not classed. A clue or printed line read again from its crop
-(xword-ocr record-reads: its `clue_changes` / `line_changes` entry, while the correction is still that
+there were; this is the list. These are not classed. A clue, printed line or answer square read again from its crop
+(xword-ocr record-reads: its `clue_changes` / `line_changes` / `cell_changes` entry, while the correction is still that
 read's text) is credited to whoever recorded the read: its `by`, `stage: "read from the crop"`, and `via`,
 from the text the read started from (its `was`). When that is not the OCR's reading, the text review keeps
 its own entry, OCR → the read's `was`, with its note (1979-12-04 A28: the text review restored the clue, the

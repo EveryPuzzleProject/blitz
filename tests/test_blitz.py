@@ -297,8 +297,20 @@ def test_the_proof_page_shows_a_supplied_clues_source_crop_and_badge_from_the_pa
     page = (Path(__file__).parents[1] / "src" / "blitz" / "proof.html").read_text(encoding="utf-8")
     for needed in ("const suppliedFor = k => (rev.supplied || {})['clue:' + k]", "function sourceStrip(box, im)",
                    "const src = !sup ? sourceFor(k)", "esc(sup.says)", "sup.sourced ? 'm-src' : 'm-flag m-nosrc'",
-                   "Object.values(rev.supplied || {}).map(c => c.box && c.image)", "'clues supplied or replaced whole'",
+                   "Object.entries(rev.supplied || {}).filter(([k]) => !k.startsWith('cell:')).map(([, c]) => c.box && c.image)", "'clues supplied or replaced whole'",
                    "The crop the text step read this from:"):
+        assert needed in page, needed
+
+
+def test_the_proof_page_lists_squares_read_from_the_keys_crop_from_the_packets_record():
+    # an answer square read twice blind from answers.png (review.json's supplied['cell:...'], cell_changes: xword-ocr
+    # record-reads): listed beside the key with the recorded crop and "read by Claude", the square outlined, a change
+    # in the square's history credited to its reader; the row's image is answers.png, never asked of _src/
+    from pathlib import Path
+
+    page = (Path(__file__).parents[1] / "src" / "blitz" / "proof.html").read_text(encoding="utf-8")
+    for needed in ("function keyReadsNote()", "read by Claude as", "kdNote + keyReadsNote()", "drawImage(ansImg, x0, y0", "cx.strokeRect(sq[0] - x0", "square not recorded",
+                   "...(rev.cell_changes || []).map(c => ['cell:' + c.cell, c])", "x.classList.add('kread')"):
         assert needed in page, needed
 
 

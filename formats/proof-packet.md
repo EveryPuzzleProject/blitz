@@ -183,6 +183,24 @@ words' case, so `agree` and `decided` compare the readings with it set aside, an
 saw (for a line split from a byline, its parent's whole region), not the line's own highlight; a cut print is said
 only in `cut` (the text carries no mark).
 
+**An answer square read from the key's crop** (since 2026-12-14, xword-ocr `record-reads`, a `cell` read; the owner,
+2026-12-13: an agent may read an answer square from the scan, blind, recorded with its crop and its reader):
+`supplied['cell:r1c14']`, checked by `check-format`'s `check_cell_read`: `kind` `confirmed` (the xd's letter) or
+`corrected`, `says`, `sourced: true`, `sourced_by: named`, `from`, `box` on `answers.png` (the key straightened and
+cut to the grid, 40 pixels a square: the square and a little of the print around it), `image: "answers.png"`, `by`
+(who recorded it: neither reader), `readings` (two `{text, by}`, each one letter or `#`, the same, neither unsure),
+`agree: true`, `key_read` (what the key reader read there, ocr.json's `answers`), `was` (the square before the read),
+`why`, `at`; `context`, what the readers saw besides the square (xword-ocr key-reads shows its neighbours' print,
+so part of the words through it is in view and a reader could infer the letter from the word: weaker than a
+square-only read; the owner, 2026-12-14, asked whether a read may see the neighbouring printed letters: "Neighbours
+visible is fine"), and on each reading `how`, the reader's own say: `square`
+(legible in the square itself) or `word` (taken from the word around it). `box` is the crop the readers were shown. A changed square is in `corrections['cell:r1c14']`, the xd's grid and the answers through it, and
+`cell_changes` `[{cell, was, now, by, why, at}]`: `check-format` holds a square whose last change isn't its
+correction, or that has no row. The proof page lists every such read beside the key with its crop ("read by
+Claude") and outlines the square; a changed square's history credits its reader. Triage counts each as
+`key-read-by-agent` (it holds nothing), and the reads settle the key's doubts they cover (xword-ocr triage.py,
+`settle_key_reads`).
+
 A typed clue is written only with its source crop (2026-11-26); `check-format` notes a packet made
 before that, whose unsourced typed clues were written. What holds is the source, not the
 agreement (the owner, 2026-11-26): a typed clue with a recorded crop is triage's
