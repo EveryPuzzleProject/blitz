@@ -759,6 +759,12 @@ with any downstream reader (design/publishing-editions.md). It names no reader. 
   batch page draws; a dry run lists what `--write` would take out. `--record` alone takes nothing out (the puzzle's
   as-shipped file goes with the record, and its edition stays published until the write). A puzzle gxd has already
   taken (`gxd_mr` or `exported` set in `gxd-exports.tsv`) keeps its row there. An edition
+- A published puzzle that a later run holds (its Ready gone stale, or a Not ready on its current version) is not
+  withdrawn: its file in `xd/`, its edition and its manifest row stay as published. The record's row is `held` with
+  its reason and carries `published: {xdid, at, xd, packet_xd, why, held_on}`: the version it shipped on
+  (`packet_xd`) and the one it is held on now (`held_on`). Its as-shipped file stays as it was published: neither
+  `--write` nor `--publish` removes it (`kept_as_shipped()`), and the batch page says "Still published" with a link to
+  it. (PM, 2026-12-14: a write had deleted the files of 10 published Collegian puzzles whose Ready had gone stale.)
   taken back puts the batch's rows back to `held: not-published` (not a withdrawal). The gxd export's own hold list
   (`NOT_EXPORTED`) is not consulted.
 
