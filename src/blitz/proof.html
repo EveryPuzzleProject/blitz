@@ -3623,7 +3623,7 @@ function keyReadsNote() {
     + rs.map(v => `<div class="keyread" style="display:flex;gap:8px;align-items:center;margin-top:4px">
       <canvas data-box="${esc(JSON.stringify(v.box))}" style="width:44px;height:44px;image-rendering:pixelated;border:1px solid #888" title="${esc(v.from || '')}"></canvas>
       <span><a href="#" onclick="jumpTo('cell:${esc(v.cell)}');return false"><b>${esc(v.cell.toUpperCase())}</b></a>: read by Claude as <b>${esc(read(v))}</b>
-      ${v.kind === 'corrected' ? `(the square was ${esc(v.was || '?')}; changed)` : '(as the xd has it)'}${v.key_read && v.key_read !== (v.readings || [])[0]?.text?.toUpperCase() ? `; the key reader had read ${esc(v.key_read === '.' ? 'nothing' : v.key_read)}` : ''}
+      ${v.kind === 'corrected' ? `(our xd had ${esc(v.was || '?')} there, after the text step; changed)` : '(as the xd has it)'}${v.key_read && v.key_read !== (v.readings || [])[0]?.text?.toUpperCase() ? `; the key reader had read ${esc(v.key_read === '.' ? 'nothing' : v.key_read)}` : ''}
       <span class="hint">read by ${esc((v.readings || []).map(x => x.by + (x.how === 'square' ? ' (legible in the square itself)' : x.how === 'word' ? ' (taken from the word around it)' : '')).join('; '))}; recorded by ${esc(v.by || '')}${v.at ? ', ' + esc(String(v.at).slice(0, 10)) : ''}</span></span></div>`).join('')
     + '</div>';
 }
