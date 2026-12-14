@@ -1268,6 +1268,9 @@ async function liveEditionPublish() {
     }
   } catch (e) { AM_PUBLISHER = false; }
 }
+// the owner's words an agent's record quotes (blitz edition-publish run by an agent on the owner's word, recorded
+// "Claude for the owner": the ledger's owner_said, carried in the ship record as edition_published.said), drawn as recorded
+const saidHtml = s => s && s.quote ? `, on the owner's word of ${esc(s.on || 'a day not recorded')}: <q>${esc(s.quote)}</q>` : '';
 function drawEditionPublish() {
   const el = $('#edpub');
   if (!el) return;
@@ -1285,7 +1288,7 @@ function drawEditionPublish() {
   const now = live ? !!live.published : !!r.published, mine = SITE && AM_PUBLISHER;
   el.className = 'edpub' + (r.published ? ' on' : '');
   el.innerHTML = (r.published
-      ? `<b>Edition published</b> on ${esc(at)} by ${esc(r.by || 'the owner')}: the editions of <b>${n} puzzle${n === 1 ? '' : 's'}</b>`
+      ? `<b>Edition published</b> on ${esc(at)} by ${esc(r.by || 'the owner')}${saidHtml(r.said)}: the editions of <b>${n} puzzle${n === 1 ? '' : 's'}</b>`
       : `<b>Edition not published</b>: none of this batch's editions is published until the owner publishes it`)
     + ` <span class="meta">· ${shipped.length} shipped, ${made.length} edition${made.length === 1 ? '' : 's'} made`
     + (held.length ? `, <span class="edline-held">${held.length} held: ${held.map(x => `<a href="${shipViewUrl(x.pid)}">${esc(x.xdid || x.pid)}</a> (${x.edition.held.map(esc).join(', ')})`).join('; ')}</span>` : '')

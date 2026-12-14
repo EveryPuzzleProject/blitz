@@ -3918,8 +3918,10 @@ def editions_published(p: dict) -> int:
 
 def _published_public(rel: dict, public: bool) -> dict:
     """Whether the edition is published, as the record shows it: the owner's review-site account is "the owner" in
-    the public copy."""
-    if public and str(rel.get("by", "")).endswith(f"({SITE})"):
+    the public copy, and so is the owner's own run of blitz edition-publish; "Claude for the owner" stays as it is, with
+    the owner's quoted words (`said`)."""
+    from .edition import CLI
+    if public and str(rel.get("by", "")).endswith((f"({SITE})", f"({CLI})")):
         return {**rel, "by": "the owner"}
     return dict(rel)
 

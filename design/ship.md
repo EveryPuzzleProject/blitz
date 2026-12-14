@@ -605,7 +605,52 @@ account id, never by the name typed on the proof page:
 - `blitz ship` takes a row into the ledger only for the batch it is shipping, as `{id: "publish-edition:<batch>",
   answer: publish | unpublish, by: "<name> (review site)", account: <user_id>, via: "review site", at}`
   (`from_site`), and it counts only when `account` is one of the ship rule's `owner_ids` (`edition.publications`).
-  A record from the owner's own tools (not via the review site or an agent) counts too.
+  The only other records that count are those `blitz edition-publish` writes (below).
+
+**From the command line** (since 2026-12-14): `blitz edition-publish <pub> --batch <b> [--batch ...] [--take-back]
+[--write]` appends a `publish-edition:<batch>` record per batch to the publication's ledger, which the next `blitz
+edition`, `blitz ship` or `blitz puzzle ship` reads like any other. Without `--write` it is a dry run: per batch, how
+many shipped puzzles' editions would become published (or held again, with `--take-back`), each row that stays held
+whatever the mark with its `why`, each row about to be published that the batch's ship record (`pipeline/ship/<batch>.json`)
+doesn't count as shipped (held there since, e.g. the Collegian's `collegian1979-12-04`, `proof-stale`: published with
+the rest, so the person publishing decides about it first), and the record it would write; nothing is written. A batch whose mark already says
+what is asked gets no record, so a second run writes nothing; a batch the publication never shipped is refused. The
+records are of two kinds, told apart by the shell the command runs in, never by a name typed:
+
+- **the owner's own run**: a shell with no agent in it (no `CLAUDECODE` or `CLAUDE_CODE_ENTRYPOINT`, which Claude Code
+  sets in every shell it runs). `{by: "<owner> (blitz cli)", via: "blitz cli"}`, the owner's name being the ship
+  rule's first `owner` (else git's `user.name`). It counts as the owner's own tools always have. `--owner-said` is
+  refused here, so the owner's run can't be written down as an agent's.
+- **an agent's run on the owner's word**: a shell with an agent in it, only with `--owner-said "<the owner's words,
+  verbatim>"` and `--said-on YYYY-MM-DD` (a real day, no later than today); without both it is refused.
+  `{by: "Claude for the owner", via: "agent for the owner", owner_said: {quote, on}}`, as the `reread` reason credits
+  Claude for the owner with the owner's words quoted (blitz #212).
+
+**The shell is a guard against mistakes, not a security boundary.** An agent that unsets the two variables (`env -u
+CLAUDECODE -u CLAUDE_CODE_ENTRYPOINT blitz edition-publish ...`) is recorded as the owner, and its record can't be told
+from his. What makes an owner's record checkable is the owner's own commit of the ledger line; what makes an agent's
+checkable is the owner's words quoted in it. (The owner running it from a shell that carries the agent variables, such
+as the Claude app's Terminal panel, is refused as an agent's run: that fails safe.)
+
+`edition.counts_as_owners` is the whole rule, an allow list, each `via` matched exactly: a review-site record (`via:
+"review site"`) with an `account` among `owner_ids`; the owner's run (`via: "blitz cli"`); an agent's on the owner's
+word (`via: "agent for the owner"`, or the older `"owner's word"` the set-asides of 2026-12-02 use) with `owner_said`
+holding a quote that isn't blank and a real day. Nothing else counts: no `via`, an AI reviewer's (`"agent review"`),
+any other label (`agent`, `call`, `watch`, `conversion`), or one cased or spaced differently. Until 2026-12-14 the rule
+counted every record that wasn't the site's or an AI reviewer's; every publication's ledger then held only the owner's
+site records (games-1977-79, games-1980-82, nyw-1914-s1), which count under both rules. Among the records that count, each
+batch's latest (by `at`) decides, whichever way it came: an older site record and a newer CLI one, the CLI one; a
+take-back is a record like any other.
+
+**This loosens the owner-only gate of 2026-11-16**, which was by account id alone. The reason: that account id belongs
+to one browser (the site signs people in anonymously), and the owner, working from another device, can't see the button
+at all ("Well I can't even find the publish button so i guess we're stuck unless we do something", 2026-12-14). An
+agent's record is not a person's proof of who decided; what makes it checkable is the owner's words in the ledger, beside
+the record, and the pages drawing them. The owner's standing instruction of 2026-12-13 ("if you can approve it from the
+CLI you have my permission to do so") is what an agent quotes when he has asked for a batch's edition to be published.
+The ship record's `edition_published` carries `said: {quote, on}` for such a record; the batch page and the results page
+draw who published, when, and the quoted words. In the public copy the owner's own record (site or CLI) reads "the
+owner"; "Claude for the owner" and the quote stay as they are.
 
 **One-time setup** (the owner's). The site signs people in anonymously only, so the owner's account id belongs to
 one browser: submit a review once on the proof page in the browser you will publish from; take that account's
@@ -618,7 +663,7 @@ data is cleared. A sign-in with a provider, one id on every browser, is a follow
 publication's ledger, including those from a file given with `--decisions`. Point a hand-made decisions file only at
 a scratch copy of a publication repo.
 
-The ship record carries `edition_published: {published, at, by}` ("the owner" in the public copy) and
+The ship record carries `edition_published: {published, at, by[, said]}` ("the owner" in the public copy) and
 `editions_published`, the manifest's count of this batch's published rows. The batch page draws both above the
 queues, with the editions made and held (each held one linked to its xd as it will ship), and a mark given on the
 site since the record as "since the record", not yet counted. Each shipped card says "Edition made" (with the
