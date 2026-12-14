@@ -392,6 +392,7 @@ body.show-fixed .typedgrid div.fixed { box-shadow: inset 0 0 0 2.5px var(--fixc)
 .typedgrid div.cur { background: #e2ecfb !important; }
 /* a square where the key reader's black squares differ from the grid's (ocr.json key_differ: assembly's record) */
 .typedgrid div.kdiff { outline: 3px dashed #7a3fbf; outline-offset: -3px; }
+.typedgrid .kread { outline: 2px dotted #1f4f9c; outline-offset: -4px; }   /* a square read from the key's crop (record-reads) */
 /* a finding's suggested letter for a square (the text step's, from review.json findings): in the corner, to confirm */
 .typedgrid div.sug, .acells > span.sug { box-shadow: inset 0 0 0 2px #c46e00; }
 .typedgrid div.sug::after, .acells > span.sug::after { content: attr(data-sug); position: absolute; right: 1px; top: 0; font: 700 10px/1 var(--sans); color: #c46e00; }
@@ -768,7 +769,7 @@ async function load() {
   store.xd = fp;
   // every page a crop is cut from: the clues' and the printed lines' (a title on the grid's page when most clues are on another)
   const names = new Set([MAIN(), ...Object.values(ocr.clues).map(c => c.image), ...(ocr.lines || []).map(l => l.image),
-    ...(ocr.clue_sets || []).map(c => c.image), ...Object.values(rev.supplied || {}).map(c => c.box && c.image),
+    ...(ocr.clue_sets || []).map(c => c.image), ...Object.entries(rev.supplied || {}).filter(([k]) => !k.startsWith('cell:')).map(([, c]) => c.box && c.image),
     ...(ocr.candidates || []).flatMap(c => [...(c.parts || []).map(p => p.image), ...Object.values(c.clues || {}).map(x => x.image)])].filter(Boolean));
   images = {};
   await Promise.all([...names].map(n => new Promise((ok, bad) => {
@@ -874,11 +875,13 @@ function checksCarried(xd, rev) {
 }
 // </carried-rules>
 
-// A reading recorded after the text step (review.json's clue_changes and line_changes: xword-ocr record-reads, a clue or a
-// printed line read blind from its crop): a round of its own for each recorder, so the row's history says who changed
-// it. The text step's round keeps what it had made of the field (the first change's `was`). Drawn from the record.
+// A reading recorded after the text step (review.json's clue_changes, line_changes and cell_changes: xword-ocr
+// record-reads, a clue, a printed line or an answer square read blind from its crop): a round of its own for each
+// recorder, so the row's history (a square's, on the key) says who changed it. The text step's round keeps what it had
+// made of the field (the first change's `was`). Drawn from the record.
 function readRounds(agent) {
-  const changes = [...(rev.clue_changes || []).map(c => ['clue:' + c.clue, c]), ...(rev.line_changes || []).map(c => ['line:' + c.line, c])];
+  const changes = [...(rev.clue_changes || []).map(c => ['clue:' + c.clue, c]), ...(rev.line_changes || []).map(c => ['line:' + c.line, c]),
+    ...(rev.cell_changes || []).map(c => ['cell:' + c.cell, c])];
   const first = {}, by = new Map();
   for (const [k, c] of changes) {
     if (!(k in first)) first[k] = c.was;
@@ -3548,6 +3551,8 @@ function cells(cls) {
     else if (low.has(`r${r+1}c${c+1}`)) { x.classList.add('unsure'); x.title += ': the OCR was unsure of this letter'; }
     if (ch !== '#') { paintSpecial(x, r, c); markSuggest(x, r, c, sug); }
     const kd = kdiff[`r${r+1}c${c+1}`];
+    const kr = (rev.supplied || {})[`cell:r${r+1}c${c+1}`];
+    if (kr && kr.box) { x.classList.add('kread'); x.title += `: read from the key's crop by Claude, twice blind (${kr.kind === 'corrected' ? 'changed from ' + kr.was : 'as the xd has it'}): listed beside the key`; }
     if (kd) { x.classList.add('kdiff'); x.title += `: the key reader read this square as ${kd.key === 'black' ? 'black' : 'a letter'}; the grid has it ${kd.grid === 'black' ? 'black' : 'as a letter square'} (assembly's record)`; }
     if (selCell && selCell[0] === r && selCell[1] === c) x.classList.add('cur');
     x.onclick = e => markMode ? markSquare(r, c, document.querySelector('#gnotes')) : pickSquare(r, c, e);
@@ -3590,10 +3595,36 @@ function drawGrid(s) {
   const kdNote = kd && kd.squares.length ? `<div class="m-flag" style="padding:6px 8px;border-radius:6px;margin-bottom:8px;border-left:3px dashed #7a3fbf"><b>The key reader saw ${kd.squares.length === 1 ? 'one square' : kd.squares.length + ' squares'} differently from the grid</b> (dashed):
     ${kd.squares.map(q => `${esc(q.cell.toUpperCase())}: the grid has it ${q.grid === 'black' ? 'black' : 'as a letter'}, the key reader read ${q.key === 'black' ? 'black' : 'a letter'}`).join('; ')}.
     ${kd.key_reader ? "The grid's black squares are symmetric and the key reader's aren't, so the key reader most likely misread them: check them on the printed key; nothing in the xd changes." : 'Check them against the printed key and the grid.'}</div>` : '';
-  g.innerHTML = kdNote + (confirm.length ? `<div class="m-flag" style="padding:6px 8px;border-radius:6px;margin-bottom:8px"><b>Suggested by the text step, to confirm:</b>${confirm.join('')}</div>` : '') + notes.join('');
+  g.innerHTML = kdNote + keyReadsNote() + (confirm.length ? `<div class="m-flag" style="padding:6px 8px;border-radius:6px;margin-bottom:8px"><b>Suggested by the text step, to confirm:</b>${confirm.join('')}</div>` : '') + notes.join('');
   g.querySelectorAll('.sugbtn').forEach(b => b.onclick = () => fixSquare(+b.dataset.r, +b.dataset.c, b.dataset.l));
+  g.querySelectorAll('.keyread canvas[data-box]').forEach(cv => {  // each read's crop: the recorded box on answers.png, as the readers saw it
+    const [x0, y0, x1, y1] = JSON.parse(cv.dataset.box);
+    cv.width = x1 - x0; cv.height = y1 - y0;
+    if (ansImg) cv.getContext('2d').drawImage(ansImg, x0, y0, x1 - x0, y1 - y0, 0, 0, x1 - x0, y1 - y0);
+  });
   if (open) g.prepend(open);
   s.querySelector('#gspecial').innerHTML = specialList();
+}
+// Answer squares read from the key's crop (review.json's supplied['cell:r1c14']: xword-ocr record-reads, a square read
+// blind twice and recorded with its crop): each with the crop the readers saw (its box on answers.png), what they read,
+// who read it and who recorded it, and what the key reader had read there. Drawn from the record.
+const keyReads = () => Object.entries(rev.supplied || {}).filter(([k, v]) => /^cell:r\d+c\d+$/.test(k) && v && v.box)
+  .map(([k, v]) => ({cell: k.slice(5), ...v})).sort((a, b) => {
+    const n = x => x.cell.match(/\d+/g).map(Number);
+    return n(a)[0] - n(b)[0] || n(a)[1] - n(b)[1];
+  });
+function keyReadsNote() {
+  const rs = keyReads();
+  if (!rs.length) return '';
+  const read = v => (v.readings || [])[0]?.text?.toUpperCase() === '#' ? 'a black square' : (v.readings || [])[0]?.text?.toUpperCase();
+  return `<div class="keyreads m-src" style="padding:6px 8px;border-radius:6px;margin-bottom:8px"><b>Read from the key's crop</b>
+    <span class="hint">(${rs.length === 1 ? 'a square' : rs.length + ' squares'}, each read twice, blind: the readers saw only the crop shown, not our letters, the clues or gxd's answer)</span>`
+    + rs.map(v => `<div class="keyread" style="display:flex;gap:8px;align-items:center;margin-top:4px">
+      <canvas data-box="${esc(JSON.stringify(v.box))}" style="width:44px;height:44px;image-rendering:pixelated;border:1px solid #888" title="${esc(v.from || '')}"></canvas>
+      <span><a href="#" onclick="jumpTo('cell:${esc(v.cell)}');return false"><b>${esc(v.cell.toUpperCase())}</b></a>: read by Claude as <b>${esc(read(v))}</b>
+      ${v.kind === 'corrected' ? `(the square was ${esc(v.was || '?')}; changed)` : '(as the xd has it)'}${v.key_read && v.key_read !== (v.readings || [])[0]?.text?.toUpperCase() ? `; the key reader had read ${esc(v.key_read === '.' ? 'nothing' : v.key_read)}` : ''}
+      <span class="hint">read by ${esc((v.readings || []).map(x => x.by).join('; '))}; recorded by ${esc(v.by || '')}${v.at ? ', ' + esc(String(v.at).slice(0, 10)) : ''}</span></span></div>`).join('')
+    + '</div>';
 }
 // ---- circled and shaded squares (xd's Special: the square's letter is lowercase in the xd file) ----
 const SPECIAL = {circle: 'circled', shaded: 'shaded'};

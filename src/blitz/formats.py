@@ -133,6 +133,9 @@ def check_supplied(sup, images: dict | None = None) -> list[tuple[str, str]]:
         if re.fullmatch(r"line:B\d+", key):
             out += check_line_read(name, e, images)
             continue
+        if re.fullmatch(r"cell:r\d+c\d+", key):
+            out += check_cell_read(name, e)
+            continue
         if not re.fullmatch(r"clue:[AD]\d+(\^[A-Za-z][\w-]*)?", key) or not isinstance(e, dict):
             out.append(("problem", f"{name}: not a clue row"))
             continue
@@ -239,6 +242,51 @@ def check_line_read(name: str, e, images: dict | None = None) -> list[tuple[str,
                                "of three readings are the same"))
     if "cut" in e and not (isinstance(e["cut"], str) and e["cut"].strip()):
         out.append(("problem", f"{name}: cut, when given, says in words where the print is cut"))
+    return out
+
+
+def check_cell_read(name: str, e) -> list[tuple[str, str]]:
+    """An answer square read from the key's crop (xword-ocr record-reads, a `cell` read; the owner, 2026-12-13: an agent
+    may read an answer square from the scan, blind, recorded with its crop and its reader): kind confirmed (the xd's
+    letter) or corrected, says, sourced (sourced_by named) from a box on answers.png (the key straightened, cut to the
+    grid), read blind twice by different readers, each one letter or # and the same, recorded by someone who is neither
+    (by); key_read, what the key reader read there; was, the square before the read."""
+    if not isinstance(e, dict) or e.get("kind") not in ("confirmed", "corrected") or not isinstance(e.get("says"), str) \
+            or e.get("sourced") is not True or e.get("sourced_by") != "named":
+        return [("problem", f"{name}: a square's read is a confirmed or corrected row, sourced (sourced_by named), with says")]
+    out: list[tuple[str, str]] = []
+    if not _box(e.get("box")) or e.get("image") != "answers.png":
+        out.append(("problem", f"{name}: its source box is not four numbers on answers.png"))
+    rd = e.get("readings")
+    if not (isinstance(rd, list) and len(rd) == 2 and all(isinstance(r, dict) and isinstance(r.get("text"), str)
+                                                         and re.fullmatch(r"[A-Za-z#]", r["text"].strip())
+                                                         and isinstance(r.get("by"), str) and r["by"].strip() for r in rd)):
+        return out + [("problem", f"{name}: readings is not two {{text: one letter or #, by}}")]
+    if len({r["by"] for r in rd}) != 2 or not isinstance(e.get("by"), str) or e["by"] in {r["by"] for r in rd}:
+        out.append(("problem", f"{name}: the readings are by different readers, recorded by someone who is neither (by)"))
+    if e.get("agree") is not True or rd[0]["text"].strip().upper() != rd[1]["text"].strip().upper() \
+            or any(r.get("unsure") or r.get("unsure_of") for r in rd):
+        out.append(("problem", f"{name}: a square is recorded only when both readings are the same and neither doubts it (agree)"))
+    if not isinstance(e.get("key_read", ""), str) or not isinstance(e.get("was", ""), str):
+        out.append(("problem", f"{name}: key_read and was are the square's letters"))
+    return out
+
+
+def check_cell_changes(review: dict) -> list[tuple[str, str]]:
+    """review.json's cell_changes (xword-ocr record-reads): [{cell: r1c14, was, now, by, why, at}]; the square's correction
+    is the last one's now, and its supplied row says what was read."""
+    ch = review.get("cell_changes")
+    if ch is None:
+        return []
+    if not isinstance(ch, list) or not all(isinstance(c, dict) and isinstance(c.get("cell"), str) and re.fullmatch(r"r\d+c\d+", c["cell"])
+                                           and all(isinstance(c.get(k), str) for k in ("was", "now", "by", "why", "at")) for c in ch):
+        return [("problem", "review.json: cell_changes is not a list of {cell: r<n>c<n>, was, now, by, why, at}")]
+    out, last = [], {c["cell"]: c["now"] for c in ch}
+    for n, now in last.items():
+        if (review.get("corrections") or {}).get("cell:" + n) != now:
+            out.append(("problem", f"review.json: cell_changes says square {n} is now {now!r}, but corrections['cell:{n}'] isn't that"))
+        if not isinstance((review.get("supplied") or {}).get("cell:" + n), dict):
+            out.append(("problem", f"review.json: cell_changes changes square {n} with no supplied['cell:{n}'] row (its crop and readings)"))
     return out
 
 
@@ -378,6 +426,7 @@ def check_packet(packet: Path) -> list[tuple[str, str]]:
                 out.append(("problem", f"review.json: {name}['{bad[0]}'] is not text"))
         out += check_supplied(review.get("supplied"), images)
         out += check_line_changes(review)
+        out += check_cell_changes(review)
 
     # ---- puzzle.xd and the version it is
     xd_file = packet / "puzzle.xd"

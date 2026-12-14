@@ -3494,14 +3494,14 @@ def packet_edits(ocr: dict, review: dict) -> list[dict]:
 
 
 def _reads_by(review: dict) -> dict[str, dict]:
-    """The clues and printed lines read again from their crops and recorded in the packet's corrections (xword-ocr
-    record-reads: review.json's clue_changes and line_changes), the last read of each: {key: {was (the text before the
+    """The clues, printed lines and answer squares read again from their crops and recorded in the packet's corrections
+    (xword-ocr record-reads: review.json's clue_changes, line_changes and cell_changes), the last read of each: {key: {was (the text before the
     first read), now, by}}. Such a
     correction is the reader's, not the text review's (collegian #20, 2026-12-14: 13 re-read note lines listed as the AI
     reviewer's in the packet's edits). Only a read with its own `by`; packet_edits credits it only while the
     correction is still that read's text."""
     out = {}
-    for field, key in (("clue_changes", "clue:"), ("line_changes", "line:")):
+    for field, key in (("clue_changes", "clue:"), ("line_changes", "line:"), ("cell_changes", "cell:")):
         for c in review.get(field) or []:
             name = c.get(field.split("_")[0]) if isinstance(c, dict) else None
             if isinstance(name, str) and isinstance(c.get("now"), str) and c.get("by"):
