@@ -1245,6 +1245,13 @@ def test_a_reprint_of_a_puzzle_outside_the_publication_names_its_gxd_file(tmp_pa
     V.confirm_repeat(tmp_path, {**row, "same_as": "gxd:nyw1913-12-21"})
     assert C.write(RULES, issue, tmp_path)["puzzles"] == []
     assert json.loads((tmp_path / "puzzles" / pid / "puzzle.json").read_text(encoding="utf-8"))["state"] == "out"
+    # decided again on the grid already out: count no longer lists it, so the check made before is carried (#197)
+    first = [d for d in V.decisions(tmp_path, issue) if d["what"] == "repeat confirmed"][-1]
+    V.confirm_repeat(tmp_path, {**row, "same_as": "gxd:nyw1913-12-21", "by": "b"})
+    d = [d for d in V.decisions(tmp_path, issue) if d["what"] == "repeat confirmed"][-1]
+    assert d["by"] == "b" and d["reprint"]["ok"] is True and d["reprint"]["carried_from"] == first["at"]
+    assert C.write(RULES, issue, tmp_path)["puzzles"] == []
+    assert json.loads((tmp_path / "puzzles" / pid / "puzzle.json").read_text(encoding="utf-8"))["state"] == "out"
 
 
 def _diagramless_issue(tmp_path: Path, title: str, keys: list[tuple[str, str, int, int]]) -> dict:
