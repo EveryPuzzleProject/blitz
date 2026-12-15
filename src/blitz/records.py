@@ -324,12 +324,13 @@ def render(pub: str, xdid: str, xd: dict, exp: dict, status: dict, ocr: dict, re
         if r["action"] == "correct" and r["was"] != r["value"] and r["item"].startswith("clue:"):
             changed[r["item"][5:]] = r
 
-    # The xd's notes: text printed with the puzzle and misprints kept as printed are shown;
-    # "OCR review flags" and "Warnings" are pipeline bookkeeping, told better by the history below.
+    # The xd's notes: text printed with the puzzle and misprints kept as printed are shown; the pipeline's working
+    # notes (edition.PIPELINE_NOTES: OCR and assembly flags, the text step's doubts) are told better by the history below.
+    from .edition import is_pipeline_note
     shown, misprints = [], {}
     for para in re.split(r"\n\s*\n", xd["notes"]):
         first = para.split("\n", 1)[0]
-        if first.startswith(("OCR review flags", "Warnings")) or not para.strip():
+        if is_pipeline_note(para) or not para.strip():
             continue
         if first.startswith("Misprints"):
             for line in para.split("\n")[1:]:
