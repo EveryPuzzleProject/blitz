@@ -77,6 +77,7 @@ input[type=text] { font-weight: 400; cursor: text }
 .v.on { background: var(--blue-soft) }
 .v .k { font: 600 .85rem var(--f-mono); color: var(--muted); white-space: nowrap }
 .v .t { min-width: 0 }
+.callans { margin: 4px 0 8px } .callans b { font-size: 1.15rem; letter-spacing: .12em; margin-left: 6px }
 .v .ans { font: 500 .8rem var(--f-mono); color: var(--muted); letter-spacing: .06em; margin-left: 6px }
 .v .crop { grid-column: 2 / 4; margin-top: 4px }
 .v .wr { grid-column: 2 / 4; display: flex; gap: 6px; align-items: center; margin-top: 4px }
@@ -908,6 +909,7 @@ async function openCall(id, group) {
   const same = va === vb;
   const model = n => (P.meta[n] || {}).model || '';
   const isCell = id.startsWith('cell:'), isGrid = id === 'grid';
+  const ansOf = whatOf(id) === 'clue' ? (P.tx.clues[id.slice(5)] || {}).answer || (P.tx.clues[id.slice(5).replace(/\^.*$/, '')] || {}).answer || '' : '';   // the answer on the clue's line of the transcription (a second set's clue shows its first-set clue's); nothing worked out here
   const g = groupOf(id), gi = g ? g.values.indexOf(id) : -1, all = waitingIds();
   if (g) document.querySelectorAll(`.chips a[data-open="${CSS.escape(id)}"][data-g="${CSS.escape(g.key)}"]`).forEach(e => e.classList.add('cur'));
   const why = (P.dec.waits_on || []).filter(x => x.value === id).map(x => x.why);
@@ -918,6 +920,7 @@ async function openCall(id, group) {
         <button id="nextwait" title="the next value the puzzle waits on, of any group">Next waiting</button><button id="close" aria-label="Close" title="Close (Esc)">Close</button></div></div>
     <div class="callgrid"><div class="callside">
     <div class="big">${cur === null ? '<span class="muted">(not in the transcription)</span>' : esc(cur)}</div>
+    ${ansOf ? `<div class="callans"><span class="small muted">its answer in the transcription’s grid, read from the key</span> <b class="mono">${esc(ansOf)}</b></div>` : ''}
     <div>${badges(id)}</div>
     ${why.length ? `<ul class="why small">${why.map(x => `<li>waits: ${esc(x)}</li>`).join('')}</ul>` : ''}
     <table class="rd">
