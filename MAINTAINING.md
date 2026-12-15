@@ -213,6 +213,32 @@ nothing classes ("unclassed <pid> <key> by <reviewer>": no comment on the row, n
   It can only rebuild a puzzle whose xd in `xd/` is still exactly what the ledger and the packet
   make, and says which it can't.
 
+### Squares to settle
+
+The key squares where two blind readers agree on the printed letter and something else (the AI review, the letter
+our xd had, the published edition) says another: the owner settles each on /review/settle/, the print is right, a
+misprint corrected to another letter, or can't tell (design/settle-squares.md; formats/settle-squares.md). For a
+run's packets:
+
+```
+uv run blitz settle-squares build collegian --packets <run's proof packets> --batch collegian-1976-81
+uv run blitz settle-squares serve --list <packets>/settle-squares.json --packets <run's proof packets>
+```
+
+`serve` is the page on http://localhost:8766/ over the packets as they are, with a local file for the answers: to
+look, or to change the page (an edit to src/blitz/settle.html shows on reload). On the site (once
+site/schema-12-square-calls.sql has been run): `uv run --extra site blitz settle-squares publish --list <list>
+--packets <packets> --write`, `blitz site-build`, and the page is `/review/settle/?pub=<pub>&batch=<batch>`. The
+answers come into the ledger, dry run first:
+
+```
+uv run --extra site blitz settle-squares take-in collegian --list <list>
+uv run --extra site blitz settle-squares take-in collegian --list <list> --write
+```
+
+The owner's answer is the one that settles a square (as for a Ready); a helper's shows beside it. Applying the
+answers to the packets and re-shipping is the next slice: until then they are recorded, and nothing ships by them.
+
 ### Working on the site's pages
 
 To change the proof page or the batch page (`src/blitz/proof.html`, `batch.html`) and see each edit
