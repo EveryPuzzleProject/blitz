@@ -28,7 +28,7 @@ It reads only what is recorded:
 - the publication repo's `shipped.tsv` (rows `shipped` or `published`, matched to the packet by the `p=` of their
   `proof_url`), the batch's as-shipped file for the packet, and the edition file `shipped.tsv` names, read only when
   its SHA-256 is the one `shipped.tsv` records;
-- the publication repo's `fixes/ship-rule.json` (`owner`) and `fixes/decisions.jsonl` (`square:` records).
+- the publication repo's `fixes/ship-rule.json` (`owner_ids`) and `fixes/decisions.jsonl` (`square:` records).
 
 **Which squares.** Three kinds (`kind` on each square), from the PM, 2026-12-14:
 
@@ -72,7 +72,7 @@ Top level:
 | `made` | when it was built (UTC) |
 | `packets` | the folder it was built from |
 | `repo_commit` | the publication repo's HEAD when it was built |
-| `owners` | the ship rule's `owner` names, which the page marks "(the owner)" |
+| `owner_ids` | the ship rule's `owner_ids` (the owner's review-site accounts): the page marks an answer "(the owner)" by its signed-in account, never by the name typed |
 | `squares` | below, in packet then square order |
 | `counts` | `squares`, `puzzles`, `published` (squares in published puzzles) |
 | `left_out` | one line per read not listed and why, and per source not cited and why |
@@ -92,7 +92,7 @@ Each square:
 | `across`, `down` | `{label, answer, clue, i, n}`: the answers through the square in our xd now, the square at index `i` of `n` |
 | `published` | whether the puzzle is published (an edition letter was cited) |
 | `proof` | the proof page at the square (`?p=<pid>&k=cell:<cell>`) |
-| `choices` | the page's buttons, in order: `[{answer, letter, correction?}]`. A `two readers` square: `print` the read letter, then `misprint` of it corrected to each letter another source (not the key reader) gives. Otherwise, for each letter a reader read in the square: `print` it, then `misprint` of it to each letter another source gives; then `print` each letter another source gives (the readers could not make it out). Can't tell, take back, and a typed letter are always there besides |
+| `choices` | the page's buttons, in order: `[{answer, letter, correction?}]`. A `two readers` square: `print` the read letter, then `misprint` of it corrected to each letter another source (not the key reader) gives. Otherwise, for each letter a reader read in the square: `print` it, then `misprint` of it to each letter another source gives; then `print` each letter another source gives (the readers could not make it out). Can't tell, take back, and one typed letter are always there besides: on a `two readers` square the read letter a misprint for another (`misprint`), on the others the print read from the crop as another letter (`print`). Never `#` (a black square) |
 | `decisions` | the ledger's answers on the square when the list was built: each account's latest `{answer, correction, note, by, at, kind, current, site_row}`; `kind` is ship.kind_of's, `current` whether it was made on this read |
 
 `blitz settle-squares publish --list <file> --packets <folder> [--write]` puts the list on R2 at
@@ -109,7 +109,7 @@ One row per answer; rows are never changed or deleted. A person's latest row on 
 | `pub`, `batch`, `pid`, `cell` | the square |
 | `answer` | `print`, `misprint`, `cannot tell`, or `undecided` (an answer taken back) |
 | `letter` | `print` and `misprint`: the letter the print has. On a `two readers` square the read letter; otherwise the one the person picked or typed |
-| `correction` | `misprint` only: the letter it should be (one of A-Z, 0-9, `#`) |
+| `correction` | `misprint` only: the letter it should be (one of A-Z, 0-9; never `#`, which would make a letter square black) |
 | `note`, `who` | what they wrote, and the name they gave on the page |
 | `shown` | what the page showed: `{read, read_at, xd, letters}` (the read letter and its `at`, the packet's `xd_fp`, the candidate letters) |
 | `user_id`, `at` | set by the database: the signed-in account, and when |
@@ -134,13 +134,17 @@ row not yet taken (by its source and id), oldest first:
 `letter`); `kind` is the square's. `correction` only on a misprint. A row is refused, with why, when its square
 is not on the list, when it was made on another read (`shown.read` or `shown.read_at` is not the list's), when a
 `print` or `misprint` names no printed letter, or on a `two readers` square another than the read one, when a
-misprint gives no letter or the printed one, when it gives no name, or when its answer is not one of the four.
+misprint gives no letter or the printed one, when it gives no name, when its answer is not one of the four, or when a
+`print` or `misprint` is not one the page offers: one of the square's `choices`, or the page's typed field (recorded
+with `"typed": true`; any other shape is refused). The site lets any signed-in account insert any row, so this
+check is take-in's, not the page's. A letter or correction is one of A-Z, 0-9, never `#`.
 Rows from the local file are tests: taken only with `--local-ok`, by `<who> (local test)`, `via: "local test"`,
 which counts for nobody.
 
 **Whose answer settles a square** (`settle.standing`): the owner's latest answer on the square's current read, its
-kind by `ship.kind_of` (design/ship.md, "Who can give a Ready": under one of the ship rule's `owner` names on the
-review site). `undecided` settles nothing. Anyone else's answer is shown, on the page and in the list's
+kind by `settle.whose`: from the review site, the owner's only when its `account` is one of the ship rule's
+`owner_ids` (as the edition button counts, `edition.counts_as_owners`), never by the name typed, which anyone signed
+in can type; any other account is a helper. Otherwise as `ship.kind_of` (design/ship.md, "Who can give a Ready"). `undecided` settles nothing. Anyone else's answer is shown, on the page and in the list's
 `decisions`, and settles nothing. An answer made on an earlier read (the square read again since: another `at` or
 letter) no longer settles it.
 

@@ -39,7 +39,7 @@ One square at a time, a list of all of them beside it with a thumbnail of each c
   suggested and why, the xd's letter before the read, the published edition), and the answers through the square
   as that letter would make them (`ALFREDHITCHCOCK` / `MED` against `ALFRECHITCHCOCK` / `MEC`). The read letter's
   button is "the print is right"; each other letter's is "the print is a misprint: correct to X and note it";
-- a field for another letter, "can't tell: leave held", "take my answer back", a note;
+- a field for another letter (recorded as typed), "can't tell: leave held", "take my answer back", a note;
 - the answers and clues through the square, in our xd now;
 - who has answered (on the site, and in the ledger), the owner marked;
 - a link into the proof page at the square.
@@ -53,8 +53,11 @@ records them, from what the packets and the publication repo record (formats/set
 "not recorded" where the list has nothing.
 
 **Who may answer.** Anyone signed in, as on the proof page; everyone sees the answers. Whose settles a square is
-decided at take-in by ship.kind_of, as for a Ready (design/ship.md, "Who can give a Ready"): the owner's, under one
-of the rule's `owner` names on the review site. A helper's answer is a proposal the owner sees beside the square.
+decided at take-in by the signed-in account, as the edition button decides (edition.counts_as_owners): the owner's
+only from one of the ship rule's `owner_ids`, never by the name typed on the page, which any signed-in guest can
+type (#227 review). A helper's answer is a proposal the owner sees beside the square. Take-in also takes only an
+answer the page offers (the square's buttons, or its typed field), never `#`: the site table takes any row from any
+signed-in account, so take-in is the check.
 
 ## Run it
 

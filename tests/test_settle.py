@@ -38,7 +38,7 @@ def packet(root, pid=PID, cells=None, findings=None, xd=XD):
 def repo(root, published=None, sha_ok=True):
     r = root / "pub"
     (r / "fixes").mkdir(parents=True)
-    (r / "fixes" / "ship-rule.json").write_text(json.dumps({"owner": ["oops6498"]}), encoding="utf-8")
+    (r / "fixes" / "ship-rule.json").write_text(json.dumps({"owner": ["oops6498"], "owner_ids": ["u-oops6498"]}), encoding="utf-8")
     rows = ["xdid\tstatus\tedition\tedition_sha256\tshipped_at\tproof_url"]
     if published:
         (r / "edition").mkdir()
@@ -349,3 +349,55 @@ def test_one_reader_as_117_records_it_now_the_words_letter_not_put_in(tmp_path):
     assert s["kind"] == "one reader" and {"answer": "misprint", "letter": "N", "correction": "R"} in s["choices"]
     r = {x["letter"]: x["from"] for x in s["candidates"]}["R"][0]
     assert r["source"] == "crossing words" and r["cites"].endswith("word_letter")
+
+
+def test_the_owner_counts_by_his_signed_in_account_never_by_the_name_typed(listed):
+    """#227 review, must-fix 1: a guest who types the owner's name is a helper; the owner's account under any name
+    is the owner. The list carries the rule's owner_ids, which the page marks "(the owner)" by."""
+    r, lst = listed
+    from blitz.ship import rule_of
+    assert lst["owner_ids"] == ["u-oops6498"] and "owners" not in lst
+    guest = {**row(who="oops6498", i=1), "user_id": "u-dead"}
+    settle.take_in(r, lst, [guest], "supabase:x", write=True)
+    sq = lst["squares"][0]
+    assert [d["kind"] for d in settle.decisions_of(settle.records(r), sq, rule_of(r))] == ["helper"]
+    assert settle.standing(settle.records(r), sq, rule_of(r)) is None
+    owner = {**row(who="Alex", answer="print", correction="", i=2), "user_id": "u-oops6498"}
+    settle.take_in(r, lst, [owner], "supabase:x", write=True)
+    st = settle.standing(settle.records(r), sq, rule_of(r))
+    assert st["answer"] == "print" and st["by"] == "Alex (review site)" and st["kind"] == "owner"
+    # a site record with no account is nobody's owner, whatever its name
+    assert settle.whose({"via": "review site", "by": "oops6498 (review site)"}, rule_of(r)) == "helper"
+
+
+def test_take_in_refuses_an_answer_that_is_not_one_of_the_squares_own(tmp_path):
+    """#227 review, should-fix 4: only the square's buttons, or the page's one typed field (kept as `typed`)."""
+    s = packet_with_illegible(tmp_path, illegible("R", ["R"]))["squares"][0]   # one reader: N against the words' R
+    base = {"id": 1, "who": "oops6498", "at": "2026-12-15T00:00:00Z", "shown": {"read": "", "read_at": READ_AT}}
+    rec, why = settle.to_record({**base, "answer": "misprint", "letter": "N", "correction": "R"}, s, "supabase")
+    assert not why and "typed" not in rec
+    rec, why = settle.to_record({**base, "answer": "print", "letter": "Z"}, s, "supabase")   # the print read from the crop
+    assert not why and rec["typed"] is True
+    for bad in ({"answer": "misprint", "letter": "N", "correction": "Q"}, {"answer": "misprint", "letter": "Z", "correction": "R"}):
+        rec, why = settle.to_record({**base, **bad}, s, "supabase")
+        assert rec is None and "is not one of this square's answers" in why
+
+
+def test_a_two_reader_squares_typed_misprint_is_kept_as_typed(listed):
+    r, lst = listed
+    res = settle.take_in(r, lst, [row(correction="R", i=1), row(correction="X", i=2)], "supabase:x")
+    assert [x.get("typed", False) for x in res["taken"]] == [False, True] and not res["refused"]
+
+
+@pytest.mark.parametrize("bad", [{"correction": "#"}, {"answer": "print", "correction": "", "letter": "#"}])
+def test_a_black_square_is_no_answer_here(listed, bad):
+    """#227 review, should-fix 3: # would make a letter square black: refused in the letter and the correction."""
+    r, lst = listed
+    res = settle.take_in(r, lst, [row(**bad)], "supabase:x")
+    assert res["taken"] == [] and res["refused"]
+
+
+def test_an_illegible_squares_letters_never_offer_a_black_square(tmp_path):
+    assert settle.choices_of("illegible", "", ["#"], ["R", "#"]) == [{"answer": "print", "letter": "R"}]
+    assert settle.choices_of("two readers", "K", [], ["#", "E"]) == [{"answer": "print", "letter": "K"},
+                                                                    {"answer": "misprint", "letter": "K", "correction": "E"}]

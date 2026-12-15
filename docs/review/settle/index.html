@@ -230,9 +230,10 @@ function saidList(s) {
   const taken = new Set((s.decisions || []).map(d => d.site_row));
   site.forEach(r => latest[r.user_id] = r);
   Object.keys(latest).forEach(u => { if (taken.has(latest[u].id)) delete latest[u]; });   // shown below, from the ledger
-  const own = n => (L.owners || []).includes(n) ? ' (the owner)' : '';
+  // the owner by his signed-in account (the list's owner_ids, the ship rule's), never by the name typed
+  const own = r => (L.owner_ids || []).includes(r.user_id) ? ' (the owner)' : '';
   const say = r => r.answer === 'print' ? `the print is right${r.letter ? ': it reads ' + esc(r.letter) : ''}` : r.answer === 'misprint' ? `a misprint${r.letter ? ' of ' + esc(r.letter) : ''}: correct to ${esc(r.correction)}` : r.answer === 'cannot tell' ? "can't tell: leave held" : 'took the answer back';
-  const items = Object.values(latest).map(r => `<li class="${current(r, s) ? '' : 'old'}"><b>${esc(r.who)}${own(r.who)}</b>: ${say(r)}${r.note ? ` (“${esc(r.note)}”)` : ''}, ${esc((r.at || '').slice(0, 16).replace('T', ' '))}${current(r, s) ? '' : ' (on an older read of the square)'} <span class="hint">on the site, not taken in yet</span></li>`);
+  const items = Object.values(latest).map(r => `<li class="${current(r, s) ? '' : 'old'}"><b>${esc(r.who)}${own(r)}</b>: ${say(r)}${r.note ? ` (“${esc(r.note)}”)` : ''}, ${esc((r.at || '').slice(0, 16).replace('T', ' '))}${current(r, s) ? '' : ' (on an older read of the square)'} <span class="hint">on the site, not taken in yet</span></li>`);
   items.push(...(s.decisions || []).map(d => `<li class="${d.current ? '' : 'old'}"><b>${esc(d.by)}</b> (${esc(d.kind)}): ${say(d)}${d.note ? ` (“${esc(d.note)}”)` : ''}, ${esc(d.at.slice(0, 16).replace('T', ' '))} <span class="hint">in the ledger</span></li>`));
   return items.length ? `<ul class="said">${items.join('')}</ul>` : '<p class="hint">No one has answered yet.</p>';
 }

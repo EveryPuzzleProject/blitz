@@ -20,8 +20,8 @@ create table if not exists square_calls (
   pid text not null check (char_length(pid) <= 80),                  -- the proof packet's id
   cell text not null check (cell ~ '^r[0-9]+c[0-9]+$'),
   answer text not null check (answer in ('print', 'misprint', 'cannot tell', 'undecided')),
-  letter text not null default '' check (letter ~ '^[A-Z0-9#]?$'),            -- print/misprint: the letter the print has (a square no two readers read: the person says)
-  correction text not null default '' check (correction ~ '^[A-Z0-9#]?$'),   -- misprint: the letter it should be
+  letter text not null default '' check (letter ~ '^[A-Z0-9]?$'),              -- print/misprint: the letter the print has (a square no two readers read: the person says)
+  correction text not null default '' check (correction ~ '^[A-Z0-9]?$'),     -- misprint: the letter it should be
   note text not null default '' check (char_length(note) <= 500),
   who text not null default '' check (char_length(who) <= 40),      -- the name they gave on the page
   shown jsonb not null default '{}',   -- what the page showed: {read, read_at, xd, letters}; take-in refuses another read's

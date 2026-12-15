@@ -14,8 +14,9 @@ each letter came from. The page (src/blitz/settle.html, /review/settle/) draws t
 A decision is a row of the site's `square_calls` table (site/schema-12-square-calls.sql); on the local server, a line
 of a local file standing in for it. `take_in` appends each row not yet taken to the publication's ledger
 (fixes/decisions.jsonl) as a `square:<pid>:<cell>` record, with who, when, the account and the read it was made on.
-Whose it is goes by ship.kind_of ("Who can give a Ready"): anyone signed in may answer, and the owner's answer is the
-one that settles (`standing`). Applying a settled square to its packet and re-shipping is the next slice
+Whose it is goes by `whose`: anyone signed in may answer, and the owner's answer, from one of the ship rule's
+`owner_ids` (his signed-in account, never a typed name), is the one that settles (`standing`). Take-in refuses an
+answer that is not one of the square's own buttons (`choices`). Applying a settled square to its packet and re-shipping is the next slice
 (design/settle-squares.md).
 """
 from __future__ import annotations
@@ -32,7 +33,8 @@ from .work import Stop
 FORMAT = "settle-squares/1"
 ANSWERS = ("print", "misprint", "cannot tell", "undecided")  # undecided: an answer taken back
 ID = "square:"  # the ledger record's id: square:<pid>:<cell>
-LETTER = re.compile(r"[A-Z0-9#]")  # what a key square holds here: one letter, a digit, or # (a black square)
+LETTER = re.compile(r"[A-Z0-9]")  # an answer's letter here: one letter or a digit; never # (that would make a letter
+# square black, a grid change no answer on this page may make)
 CELL = re.compile(r"r(\d+)c(\d+)")
 PROOF_PAGE = "https://blitz.xwordapp.com/review/?p="
 LOCAL_TEST = "local test"  # the via of a row taken in from the local server's file: nobody's decision
@@ -199,6 +201,8 @@ def choices_of(kind: str, read: str, printed: list[str], others: list[str]) -> l
     out, seen = [], set()
 
     def add(answer, letter, correction=""):
+        if not LETTER.fullmatch(letter) or (correction and not LETTER.fullmatch(correction)):
+            return  # a black square (#) or "?" is no answer here (take-in refuses it)
         if (answer, letter, correction) not in seen and letter != correction:
             seen.add((answer, letter, correction))
             out.append({"answer": answer, "letter": letter, **({"correction": correction} if correction else {})})
@@ -352,7 +356,7 @@ def build(packets: Path, pub: str, repo: Path, batch: str = "", pids: list[str] 
     for s in squares:
         s["decisions"] = decisions_of(ledger, s, rule)
     res = {"format": FORMAT, "pub": pub, "batch": batch, "made": _now(), "packets": str(packets),
-           "repo_commit": _commit(repo), "owners": list(rule.owner), "squares": squares,
+           "repo_commit": _commit(repo), "owner_ids": list(rule.owner_ids), "squares": squares,
            "counts": {"squares": len(squares), "puzzles": len({s["pid"] for s in squares}),
                       "published": sum(s["published"] for s in squares)},
            "left_out": notes}
@@ -388,16 +392,27 @@ def current(rec: dict, sq: dict) -> bool:
     return s.get("read") == sq["read"]["letter"] and s.get("read_at") == sq["read"]["at"]
 
 
+def whose(rec: dict, rule) -> str:
+    """Whose answer a square: record is. From the review site, the owner's only from one of the ship rule's
+    `owner_ids` (the site's signed-in account, as the edition button counts: edition.counts_as_owners), never by the
+    name typed on the page, which anyone signed in can type; any other account's is a helper's. Otherwise as
+    ship.kind_of (a blitz cli run, an agent on the owner's quoted word; a local test is nobody's)."""
+    from .ship import SITE, kind_of
+    if rec.get("via") == SITE:
+        acct = rec.get("account") or ""
+        return "owner" if acct and acct in rule.owner_ids else "helper"
+    return kind_of(rec, rule)
+
+
 def decisions_of(ledger: list[dict], sq: dict, rule) -> list[dict]:
-    """The ledger's answers on a square, each person's latest, with whose it is (ship.kind_of) and whether it was made
+    """The ledger's answers on a square, each person's latest, with whose it is (`whose`) and whether it was made
     on the current read."""
-    from .ship import kind_of
     latest = {}
     for r in ledger:
         if r.get("id") == f"{ID}{sq['pid']}:{sq['cell']}":
             latest[r.get("account") or r.get("by", "")] = r
     return [{"answer": r.get("answer"), "correction": r.get("correction", ""), "note": r.get("note", ""),
-             "by": r.get("by", ""), "at": r.get("at", ""), "kind": kind_of(r, rule), "current": current(r, sq),
+             "by": r.get("by", ""), "at": r.get("at", ""), "kind": whose(r, rule), "current": current(r, sq),
              "site_row": (r.get("site") or {}).get("row")}
             for r in latest.values()]
 
@@ -433,11 +448,22 @@ def to_record(row: dict, sq: dict, source: str) -> tuple[dict | None, str]:
         letter = sq["read"]["letter"]
     if ans == "misprint" and (not LETTER.fullmatch(corr) or corr == letter):
         return None, "a misprint needs the letter it should be, other than the printed one"
+    # only what the page offers (the site lets any signed-in account insert any row): one of the square's buttons
+    # (the list's `choices`), or the page's one typed field, kept as `typed`: on a two-reader square, the read letter a
+    # misprint for another; on the others, the print read from the crop as a letter no source gives
+    typed = False
+    if ans in ("print", "misprint"):
+        want = {"answer": ans, "letter": letter, **({"correction": corr} if ans == "misprint" else {})}
+        if want not in (sq.get("choices") or []):
+            typed = (ans == "misprint") if two else (ans == "print")
+            if not typed:
+                say = f"{letter}" + (f" → {corr}" if ans == "misprint" else "")
+                return None, f"{ans} {say} is not one of this square's answers"
     who, local = str(row.get("who") or "").strip(), source.startswith("local:")
     if not who:
         return None, "no name given on the page"
     rec = {"id": f"{ID}{sq['pid']}:{sq['cell']}", "answer": ans, "letter": letter, "kind": sq.get("kind", "two readers"),
-           **({"correction": corr} if ans == "misprint" else {}), "note": str(row.get("note") or "")[:500],
+           **({"correction": corr} if ans == "misprint" else {}), **({"typed": True} if typed else {}), "note": str(row.get("note") or "")[:500],
            # a local file's rows are tests (the local server): kept, and counted as nobody's (ship.kind_of)
            "by": f"{who} ({LOCAL_TEST if local else SITE})", "via": LOCAL_TEST if local else SITE, "at": row.get("at") or _now(), "account": row.get("user_id", ""),
            "site": {"source": source, "table": "square_calls", "row": row.get("id")},
