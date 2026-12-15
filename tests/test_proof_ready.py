@@ -195,6 +195,29 @@ def test_the_older_forms_count_only_before_the_day_they_were_closed(r):
         assert standing({}, [late], current=("fp",), rule=rule)["reason"] == "no-ready"
 
 
+def test_the_question_the_owner_answered_is_kept_beside_his_words_and_never_counted(tmp_path, monkeypatch, capsys):
+    repo, proofs = setup(tmp_path)
+    agent_shell(monkeypatch)
+    ASKED = "Ship collegian1979-12-04 on your Ready?"
+    run(repo, proofs, "--owner-said", WORDS, "--said-on", ON, "--asked", f"  {ASKED} ", "--write")
+    assert f'answering "{ASKED}"' in capsys.readouterr().out
+    rec = ship.ledger(repo)[-1]
+    assert rec["owner_said"] == {"quote": WORDS, "on": ON, "asked": ASKED}
+    r, p = row(repo, proofs)
+    assert (r["status"], r["rule"]) == ("shippable", "owner")
+    pub = next(x for x in ship.record(p)["puzzles"] if x["pid"] == PID)
+    assert pub["said"][-1]["said"] == {"quote": WORDS, "on": ON, "asked": ASKED}
+    # never counted: the same record with no question, or a blank one, stands the same; an old record is read unchanged
+    for said in ({"quote": WORDS, "on": ON}, {"quote": WORDS, "on": ON, "asked": "  "}):
+        old = {**rec, "owner_said": said}
+        assert kind_of(old, Rule()) == "owner" and edition.owner_said(old) == {"quote": WORDS, "on": ON}
+    # an asked with no quote is still nobody's
+    assert kind_of({**rec, "owner_said": {"on": ON, "asked": ASKED}}, Rule()) == "none"
+    owner_shell(monkeypatch)                                                        # the owner's own run quotes nobody
+    with pytest.raises(SystemExit, match="--asked"):
+        run(repo, proofs, "--asked", ASKED, "--write")
+
+
 def _ready(by, via, at, xd="fp", answer="ready", **kw):
     return {"id": f"proof:{PID}", "answer": answer, "by": by, "via": via, "at": at, "note": "",
             "proof": {"review": {"xd": xd}}, **kw}

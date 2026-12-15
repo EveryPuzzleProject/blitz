@@ -494,10 +494,12 @@ DAY = re.compile(r"\d{4}-\d{2}-\d{2}$")
 
 def owner_said(r: dict) -> dict | None:
     """The owner's words a record made on his word carries: {quote, on} when both are there (the quote not blank, `on`
-    a day YYYY-MM-DD), else None."""
+    a day YYYY-MM-DD), else None. With `asked` too when the record keeps the question he was answering (--asked; a
+    short "Yes, publish" makes sense only beside it): shown after the quote, never required and never counted."""
     s = r.get("owner_said") if isinstance(r.get("owner_said"), dict) else {}
     quote, on = str(s.get("quote") or "").strip(), str(s.get("on") or "").strip()
-    return {"quote": quote, "on": on} if quote and is_day(on) else None
+    asked = str(s.get("asked") or "").strip()
+    return {"quote": quote, "on": on, **({"asked": asked} if asked else {})} if quote and is_day(on) else None
 
 
 def is_day(on: str) -> bool:

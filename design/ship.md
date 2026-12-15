@@ -688,7 +688,9 @@ records are of two kinds, told apart by the shell the command runs in, never by 
 - **an agent's run on the owner's word**: a shell with an agent in it, only with `--owner-said "<the owner's words,
   verbatim>"` and `--said-on YYYY-MM-DD` (a real day, no later than today); without both it is refused.
   `{by: "Claude for the owner", via: "agent for the owner", owner_said: {quote, on}}`, as the `reread` reason credits
-  Claude for the owner with the owner's words quoted (blitz #212).
+  Claude for the owner with the owner's words quoted (blitz #212). `--asked "<the question he was answering>"`, never
+  required, keeps the question beside the quote (`owner_said.asked`): a short "Yes, publish" makes sense only next to
+  it. The pages show it after the quote ("answering ..."); it is never counted, and a record without it is unchanged.
 
 **The shell is a guard against mistakes, not a security boundary.** An agent that unsets the two variables (`env -u
 CLAUDECODE -u CLAUDE_CODE_ENTRYPOINT blitz edition-publish ...`) is recorded as the owner, and its record can't be told
