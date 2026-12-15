@@ -848,6 +848,8 @@ records it in the packet: `corrections['line:B6']` the text, `supplied['line:B6'
   rule's (`ship.inferred_added`). Without the flag the puzzle stays shipped, `reform: {pending, why}` on its row;
   with it, it ships again and the provenance row carries `inferred_added: {why, keys, was}` and the reform's why.
   If it ships again for another reason, the note goes with it and the reason says so.
+  Any change to the note waits the same way: a square added to a note the shipped xd has (only the new
+  squares are named), a line reworded or gone. ship compares the two files with the shipped note in place of the new one.
 - A reading may carry its reader's doubts (xword-ocr #111). Where the readers doubted only a letter's case (the
   Collegian's i of "in" prints like an I), the line keeps its shipped case (`kept_case`, the PM's rule of
   2026-12-14): nothing ships for it, and its crop and readings are still recorded as the source. A read record's

@@ -2700,7 +2700,7 @@ def plan(repo: Path, proof_root: Path, rule: Rule, batch: str = "", site: dict |
         # key letters illegible in the print whose note (INFERRED_HEAD) the shipped xd doesn't have yet: a change to a
         # shipped xd, made only with --reform (blitz #228 review), the reason kept in its provenance row (`inferred_added`)
         added = inferred_added(x, now) if now is not None and ours else None
-        bare = without_block(x["text"], added["block"]) if added else x["text"]
+        bare = added["bare"] if added else x["text"]
         heads, base, unread = [], bare, bare
         if now is not None and ours and now != bare:
             # printed lines read again from their crops since it shipped (a reading fix, recorded in the packet): shipped
@@ -2732,9 +2732,12 @@ def plan(repo: Path, proof_root: Path, rule: Rule, batch: str = "", site: dict |
                            f"not shipped again: {why}; ship with --reform to put them in the shipped xd")
                 row["reform"] = {"pending": True, "why": why, **({"inferred": added["keys"]} if added else {})}
                 x.pop("reread", None)  # not shipped again: the reads wait with the rest
-                if added:  # nor the note: its records and list wait with it, so the as-shipped record is the shipped xd's
-                    x["edit_records"] = [h for h in x.get("edit_records") or [] if h.get("class") != INFERRED]
-                    row.pop("inferred", None)
+                if added:  # nor the note's new squares: their records and list wait with it, so the as-shipped record is the shipped xd's
+                    new = set(added["keys"])
+                    x["edit_records"] = [h for h in x.get("edit_records") or [] if not (h.get("class") == INFERRED and h["key"] in new)]
+                    row["inferred"] = [h for h in row.get("inferred") or [] if h["key"] not in new]
+                    if not row["inferred"]:
+                        row.pop("inferred")
                 x["text"] = now  # what it ships as stays the shipped file (its as-shipped record, the edition's transcription)
                 continue
             if said:  # what the rules give: the reform's record (the note on inferred letters has its own, below)
@@ -3688,18 +3691,38 @@ def inferred_squares(review: dict, text: str, pid: str = "") -> tuple[list[str],
     return notes, recs
 
 
+def inferred_block(text: str) -> str:
+    """The INFERRED_HEAD block of an xd's notes (its head line and its lines, up to the next blank line), or ""."""
+    t = text.replace("\r\n", "\n")
+    i = 0 if t.startswith(INFERRED_HEAD + "\n") else t.find("\n" + INFERRED_HEAD + "\n") + 1
+    if i == 0 and not t.startswith(INFERRED_HEAD + "\n"):
+        return ""
+    j = t.find("\n\n", i)
+    return t[i:j if j >= 0 else len(t)].rstrip("\n")
+
+
 def inferred_added(x: dict, now: str) -> dict | None:
-    """For a shipped puzzle (now: its shipped xd), the INFERRED_HEAD block the xd as it would ship has and the shipped
-    one doesn't: {block, keys, why}; None when there's none, or the shipped xd has it already."""
+    """For a shipped puzzle (now: its shipped xd), what the xd as it would ship changes in its INFERRED_HEAD note: a
+    new note, a square added to the note it has, a line reworded or gone. {bare: the text with the shipped xd's note
+    in place of its own (so what else changed is judged without the note), keys: the squares new to the note, why};
+    None when the note is the shipped one (blitz #228 review: any change to the note waits for --reform)."""
     inf = x["row"].get("inferred") or []
-    if not inf:
+    new, old = (INFERRED_HEAD + "\n" + "\n".join(h["note"] for h in inf)) if inf else "", inferred_block(now)
+    if new == old or (new and new not in x["text"]):
         return None
-    block = INFERRED_HEAD + "\n" + "\n".join(h["note"] for h in inf)
-    if block not in x["text"] or block in now.replace("\r\n", "\n"):
-        return None
-    keys = [h["key"] for h in inf]
-    return {"block": block, "keys": keys, "why": f"the answer key's square(s) {', '.join(k[5:].upper() for k in keys)}, illegible "
-            f"in the print, ship inferred from the crossing words, said in a new \u201c{INFERRED_HEAD}\u201d note (xword-ocr record-reads)"}
+    had = set(old.split("\n")[1:]) if old else set()
+    keys = [h["key"] for h in inf if h["note"] not in had]
+    gone = had - {h["note"] for h in inf}
+    if new and old:
+        bare = x["text"].replace(new, old, 1)
+    elif new:
+        bare = without_block(x["text"], new)
+    else:
+        bare = with_notes(x["text"], old.split("\n")[1:], INFERRED_HEAD)
+    why = ([f"the answer key's square(s) {', '.join(k[5:].upper() for k in keys)}, illegible in the print, ship inferred from "
+            f"the crossing words, said in {'its' if old else 'a new'} \u201c{INFERRED_HEAD}\u201d note (xword-ocr record-reads)"] if keys else []) + (
+           [f"{len(gone)} line(s) of its \u201c{INFERRED_HEAD}\u201d note change or go"] if gone else [])
+    return {"bare": bare, "keys": keys, "why": "; ".join(why)}
 
 
 def without_block(text: str, block: str) -> str:

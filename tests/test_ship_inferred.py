@@ -127,3 +127,29 @@ def test_a_rules_note_already_shipped_isnt_named_again_and_its_record_is_carried
     last = provenance(repo)[-1]
     assert last["inferred_added"]["reform"] and last["reform"]["carried"]["from"] == "2026-12-13"
     assert RULE_NOTE["text"] in xd_of(repo) and INFERRED_HEAD in xd_of(repo)
+
+
+def test_a_second_square_on_a_shipped_note_waits_for_reform_and_names_only_itself(tmp_path):
+    """blitz #228 review: a puzzle shipped with the note for R2C2 that gains R1C1 changes the note: that too waits for
+    --reform, and the reason names only the new square."""
+    repo, proofs, p = shipped(tmp_path, said(PERSON, SITE, {}))
+    write(repo, p, "2026-12-13")
+    _illegible(repo, proofs)
+    write(repo, plan(repo, proofs, BOTH, "b", reform=True), "2026-12-14")
+    first, rows = xd_of(repo), len(provenance(repo))
+    rv = proofs / P / "review.json"
+    cur = json.loads(rv.read_text(encoding="utf-8"))
+    cur["illegible"]["cell:r1c1"] = {**cur["illegible"]["cell:r2c2"], "letter": "A", "was": "A", "words": {"A1": "AB", "D1": "AC"},
+                                     "fits": ["A"], "note": "The answer key's square R1C1 is illegible in the print; its letter A is "
+                                     "inferred from the crossing words A1 and D1, not read."}
+    rv.write_text(json.dumps(cur), encoding="utf-8")
+    p = plan(repo, proofs, BOTH, "b")
+    [row] = [r for r in p["rows"] if r["pid"] == P]
+    assert row["status"] == "shipped" and row["reform"]["inferred"] == ["cell:r1c1"]
+    assert "R1C1" in row["reform"]["why"] and "R2C2" not in row["reform"]["why"] and "said in its" in row["reform"]["why"]
+    assert [h["key"] for h in row["inferred"]] == ["cell:r2c2"]                 # the shipped note's square, as shipped
+    write(repo, p, "2026-12-15")
+    assert xd_of(repo) == first and len(provenance(repo)) == rows              # nothing re-shipped without --reform
+    write(repo, plan(repo, proofs, BOTH, "b", reform=True), "2026-12-16")
+    last = provenance(repo)[-1]
+    assert last["inferred_added"]["keys"] == ["cell:r1c1"] and "R1C1" in xd_of(repo) and "R2C2" in xd_of(repo)
