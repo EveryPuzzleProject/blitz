@@ -626,10 +626,16 @@ What it does, in this order:
    a feature's name (`FOLD THIS PAGE The World's ...`) are not covered: that is a reading fix, made on the proof
    page. The record says so (`headers: [{header, text, printed, why}]`, and `headers` among `kinds`), and the batch
    page and the proof page's "as it ships" view show each with what was read.
-3. The notes are added at the end of the xd's notes, after the transcription's own blocks (which all stay for
-   now; what a published edition holds is open, `design/publishing-editions.md`): a `Puzzle notes:` block, the
-   printed lines the Notes rule takes, one entry each, and a `Misprints corrected:` block, one line per
-   correction. Key-letter notes stay where ship wrote them (`Answer key corrected:`).
+3. **The notes.** The edition's notes are the puzzle's own and EPP's editorial ones, close to gxd's editorial
+   standard (the owner, 2026-12-14; `design/publishing-editions.md`, "The edition's notes"). Of the transcription's
+   notes blocks, the edition leaves out the pipeline's working notes (`edition.PIPELINE_NOTES`: `Assembly flags:`,
+   `OCR review flags:`, every `Text step, ...:` block, `Warnings:`) and the raw `Printed with puzzle:` block
+   (`editorial_notes()`); it keeps `Answer key corrected:` and `Answer key illegible:` (ship's key-letter notes)
+   and `Clue sets:` (the two-clue-set decision). A block it knows neither way stays, and is listed in the record
+   (`notes_other`) and the run's summary, to be decided. Then it adds a `Puzzle notes:` block, the printed lines
+   the Notes rule takes, one entry each, and a `Misprints corrected:` block, one line per correction. Nothing else
+   in the file changes: headers, grid and clues are the same bytes, and a transcription with nothing to leave out
+   is not rewritten. The record pages (`records.py`) leave out the same working notes, from the same list.
 4. **A hold** writes no edition file (an old one is removed) and says why, with a code:
 
 | code | when |
@@ -644,7 +650,9 @@ Same inputs, same bytes: nothing in the text depends on the time or the order of
 the text with LF line ends. **What it was made from** is in `pipeline/edition.json`, one entry per xdid: `{status
 (made | held), inputs_sha256, inputs: {version, transcription_sha256, marks, evidence, unrecorded, declines,
 notes_rule, printed, key_corrections}, marks_from, notes_from, made_at, held, corrections: [{key, printed, meant, by,
-done, note, kind}], declined, notes, kinds, title (when the Title is the feature heading), edition_sha256}`. Who marked a correction is kept in `corrections` but
+done, note, kind}], declined, notes, kinds, title (when the Title is the feature heading), notes_dropped and
+notes_other (the heads of the transcription's notes blocks left out, and of those kept without being known; each only when
+there are any), edition_sha256}`. `kinds` has `working-notes` when blocks were left out. Who marked a correction is kept in `corrections` but
 not hashed (the public as-shipped copy names people differently). An edition whose inputs hash and file are as
 recorded is left alone (`made_at` too); any change to the transcription, a mark, a decline, the Notes rule or the
 printed lines makes that one again. `version` is `edition.code_version()`, a fingerprint of the code that makes the
@@ -680,7 +688,9 @@ records are of two kinds, told apart by the shell the command runs in, never by 
 - **an agent's run on the owner's word**: a shell with an agent in it, only with `--owner-said "<the owner's words,
   verbatim>"` and `--said-on YYYY-MM-DD` (a real day, no later than today); without both it is refused.
   `{by: "Claude for the owner", via: "agent for the owner", owner_said: {quote, on}}`, as the `reread` reason credits
-  Claude for the owner with the owner's words quoted (blitz #212).
+  Claude for the owner with the owner's words quoted (blitz #212). `--asked "<the question he was answering>"`, never
+  required, keeps the question beside the quote (`owner_said.asked`): a short "Yes, publish" makes sense only next to
+  it. The pages show it after the quote ("answering ..."); it is never counted, and a record without it is unchanged.
 
 **The shell is a guard against mistakes, not a security boundary.** An agent that unsets the two variables (`env -u
 CLAUDECODE -u CLAUDE_CODE_ENTRYPOINT blitz edition-publish ...`) is recorded as the owner, and its record can't be told
@@ -724,6 +734,15 @@ The ship record carries `edition_published: {published, at, by[, said]}` ("the o
 queues, with the editions made and held (each held one linked to its xd as it will ship), and a mark given on the
 site since the record as "since the record", not yet counted. Each shipped card says "Edition made" (with the
 corrections) or "Edition held: <code>".
+
+What the owner's publish covered: the publish-edition record lists the xdids it published (`editions`, from
+`blitz edition-publish`'s plan), and the ship record's `edition_published.covers` says, of the puzzles whose editions are
+published now, how many that record covered (`count`) and which were shipped into the published edition since
+(`since`), with `how` it knows. A publish record from before the list goes by the as-shipped files' times: a puzzle
+shipped, or shipped again changed, after the record's `at` is `since`; one with no as-shipped file is `unknown`. The
+batch page puts only `count` under the owner's words, and names the `since` puzzles apart, on no recorded word (the
+Collegian, 2026-12-14: "Yes, publish" covered 117 puzzles; 11 more were shipped into the published edition later, on
+words recorded only in a PR).
 
 **The manifest**, `shipped.tsv` at the publication repo's root: the publication's list of its editions, the contract
 with any downstream reader (design/publishing-editions.md). It names no reader. Its exact format:

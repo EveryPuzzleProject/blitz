@@ -24,6 +24,8 @@ The public review site (helpers check agents' reviews in the browser; see site/R
                                          sync; stops on surprises (dry run without --go)
     blitz checkup [folder] [--all]       grade each reviewed puzzle: check closely / worth a look / looks clean
     blitz site-status                    how many helpers checked each puzzle, and where they disagree
+    blitz site-sync <repo> [--dry-run]   what a publication repo's main says, as committed, to the review site: its
+                                         results page and each batch's ship record (the workflow on a push to main)
     blitz site-close <puzzle...>         take puzzles off the site
     blitz check-format <folder...> [--lines] [--notes] [--artifacts <store>]
                                          check proof packets and xd files against formats/ (reads files only)
@@ -419,6 +421,42 @@ def cmd_checkup(a) -> None:
         print(f"\n({count['look']} more are worth a look: --all lists them)")
 
 
+def cmd_site_sync(a) -> int:
+    """A publication repo's committed results page and ship records to the review site's bucket (sitesync.py): what
+    a workflow runs on a push to main. Without the R2 secrets in the environment it says so and does nothing (exit 0
+    with --skip-without-secrets, else 1); the secrets' values are never printed."""
+    import os
+
+    from . import r2, sitesync
+    from .site import _env
+
+    repo = Path(a.repo).resolve()
+    if a.skip_without_secrets:
+        missing = [n for n in sitesync.SECRETS if not os.environ.get(n)]
+        if missing:
+            print(f"site-sync: skipped: {', '.join(missing)} not set (repository secrets); nothing read or sent")
+            return 0
+    try:
+        account, key_id, secret, bucket = _env(*sitesync.SECRETS)
+    except work.Stop as e:
+        raise SystemExit(f"blitz site-sync: {e}")
+    s3 = r2.client(account, key_id, secret)
+    try:
+        res = sitesync.run(repo, s3, bucket, dry_run=a.dry_run, check=not a.no_check)
+    except ValueError as e:   # a key outside results/ and batch/<batch>/: nothing sent
+        raise SystemExit(f"blitz site-sync: {e}")
+    for line in res["says"]:
+        print(line)
+    keys = [p.key for p in res["puts"]]
+    for k in keys:
+        print(f"  {'would send' if a.dry_run else 'sent'}: {k}")
+    print(f"{repo.name}: {len(keys)} file(s) {'would be sent' if a.dry_run else 'sent'}, {len(res['same'])} already on the "
+          "site byte for byte" + (" (dry run: nothing sent)" if a.dry_run else ""))
+    if res["stale"]:
+        raise SystemExit(f"blitz site-sync: {', '.join(res['stale'])} out of date: the results page was not sent")
+    return 0
+
+
 def cmd_site_status(a) -> None:
     from .site import fetch_decisions, _rest_all
 
@@ -624,6 +662,8 @@ def _edition_line(r: dict | None, repo: Path) -> None:
         print(f"  {c['xdid']}: made again from {c['now']} (was {c['was'] or 'nothing'})")
     if r.get("removed"):
         print(f"  withdrawn, edition file removed: {', '.join(r['removed'])}")
+    for h, xs in sorted((r.get("notes_other") or {}).items()):  # a notes block the edition keeps without knowing it: to be decided
+        print(f"  notes block kept, of no known kind: {h!r} in {len(xs)}: {', '.join(xs[:5])}" + (" ..." if len(xs) > 5 else ""))
 
 
 def cmd_scan_audit(a) -> None:
@@ -771,7 +811,8 @@ def _whose_word(a, cmd: str, verb: str, repo: Path) -> tuple[str, str, dict | No
     apart by the shell, not by a typed name (a guard against mistakes, not a security boundary):
     - the owner's own run (no agent in the shell): by "<owner> (blitz cli)", via "blitz cli", said None;
     - an agent's run (CLAUDECODE in the shell): only with the owner's words quoted verbatim (--owner-said) and the day
-      he said them (--said-on, a real day no later than today): by "Claude for the owner", via "agent for the owner"."""
+      he said them (--said-on, a real day no later than today): by "Claude for the owner", via "agent for the owner".
+      --asked, optional, keeps the question he was answering beside the quote (`owner_said.asked`): never counted."""
     import subprocess
     from datetime import date
 
@@ -786,9 +827,10 @@ def _whose_word(a, cmd: str, verb: str, repo: Path) -> tuple[str, str, dict | No
                              "(YYYY-MM-DD). Recorded as \"Claude for the owner\" with the quote.")
         if not edition.is_day(on) or on > date.today().isoformat():
             raise SystemExit(f"blitz {cmd}: --said-on is a day no later than today, YYYY-MM-DD, not {on!r}")
-        return edition.FOR_OWNER_BY, edition.FOR_OWNER, {"quote": quote, "on": on}
-    if a.owner_said or a.said_on:
-        raise SystemExit(f"blitz {cmd}: --owner-said and --said-on are for an agent's run on the owner's word; "
+        asked = (getattr(a, "asked", None) or "").strip()
+        return edition.FOR_OWNER_BY, edition.FOR_OWNER, {"quote": quote, "on": on, **({"asked": asked} if asked else {})}
+    if a.owner_said or a.said_on or getattr(a, "asked", None):
+        raise SystemExit(f"blitz {cmd}: --owner-said, --said-on and --asked are for an agent's run on the owner's word; "
                          "this shell has no agent in it, so the record is the owner's own: leave them out")
     rule = ship.rule_of(repo)
     name = (rule.owner[0] if rule.owner else
@@ -796,6 +838,13 @@ def _whose_word(a, cmd: str, verb: str, repo: Path) -> tuple[str, str, dict | No
     if not name:
         raise SystemExit(f"blitz {cmd}: no owner's name (the ship rule's `owner`, or git's user.name) to record")
     return f"{name} ({edition.CLI})", edition.CLI, None
+
+
+def _said_line(said: dict | None) -> str:
+    """The owner's words as the dry run and the write say them: the quote, and the question it answered (--asked)."""
+    if not said:
+        return ""
+    return f", the owner's words of {said['on']}: \"{said['quote']}\"" + (f", answering \"{said['asked']}\"" if said.get("asked") else "")
 
 
 def cmd_edition_publish(a) -> None:
@@ -820,7 +869,8 @@ def cmd_edition_publish(a) -> None:
     except ValueError as e:
         raise SystemExit(f"blitz edition-publish: {e}")
     at = datetime.now(timezone.utc).isoformat(timespec="seconds")
-    recs = [edition.publish_record(p["batch"], a.take_back, by, via, at, said) for p in plan if p["change"]]
+    recs = [edition.publish_record(p["batch"], a.take_back, by, via, at, said, editions=p["becomes"])
+            for p in plan if p["change"]]
     word = "taken back" if a.take_back else "published"
     if a.json:
         print(json.dumps({"plan": plan, "records": recs, "written": bool(a.write and recs)}, ensure_ascii=False, indent=1))
@@ -844,7 +894,7 @@ def cmd_edition_publish(a) -> None:
     if not recs:
         return
     if not a.json:
-        print(f"recorded as: by {by!r}, via {via!r}" + (f", the owner's words of {said['on']}: \"{said['quote']}\"" if said else ""))
+        print(f"recorded as: by {by!r}, via {via!r}" + _said_line(said))
     if not a.write:
         print(f"dry run: --write appends {len(recs)} publish-edition record(s) to {repo / 'fixes' / 'decisions.jsonl'}")
         return
@@ -888,7 +938,7 @@ def cmd_proof_ready(a) -> None:
     if not recs:
         return
     if not a.json:
-        print(f"recorded as: by {by!r}, via {via!r}" + (f", the owner's words of {said['on']}: \"{said['quote']}\"" if said else "")
+        print(f"recorded as: by {by!r}, via {via!r}" + _said_line(said)
               + ". No edit rides on it: the packet's xd is what ships.")
     if not a.write:
         print(f"dry run: --write appends {len(recs)} proof record(s) to {repo / 'fixes' / 'decisions.jsonl'}")
@@ -1095,6 +1145,15 @@ def main(argv=None) -> None:
     q.add_argument("folder", nargs="?")
     q.add_argument("--all", action="store_true", help="also list the puzzles that are only worth a look")
     q.set_defaults(fn=cmd_checkup)
+    q = sub.add_parser("site-sync", help="a publication repo's results page and batch ship records, as committed on its "
+                                         "main, to the review site (only results/ and batch/<batch>/; deletes nothing)")
+    q.add_argument("repo", help="the publication repo's checkout")
+    q.add_argument("--dry-run", action="store_true", help="read the bucket and say what would be sent; send nothing")
+    q.add_argument("--skip-without-secrets", action="store_true",
+                   help="with no R2 secrets in the environment, say so and exit 0 (a workflow in a repo without them)")
+    q.add_argument("--no-check", action="store_true", help="send results/<pub>.json even when `blitz puzzle results` "
+                                                          "would now write it differently")
+    q.set_defaults(fn=cmd_site_sync)
     sub.add_parser("site-status", help="how many puzzles on the site have been checked, by how many helpers, and where they disagree").set_defaults(fn=cmd_site_status)
     q = sub.add_parser("site-import", help="what helpers decided on the site, for xword-ocr 0.x import-reviews --decisions")
     q.add_argument("-o", "--out")
@@ -1210,6 +1269,8 @@ def main(argv=None) -> None:
     q.add_argument("--take-back", action="store_true", help="take the editions back: their rows go back to held")
     q.add_argument("--owner-said", help="an agent's run only: the owner's words that tell it to, quoted verbatim")
     q.add_argument("--said-on", help="an agent's run only: the day the owner said them, YYYY-MM-DD")
+    q.add_argument("--asked", help="an agent's run only, optional: the question the owner was answering, kept beside his "
+                                   "words and shown after them (never counted)")
     q.add_argument("--write", action="store_true", help="append the records to the ledger (default: say what would change)")
     q.add_argument("--json", action="store_true")
     q.set_defaults(fn=cmd_edition_publish)
@@ -1225,6 +1286,8 @@ def main(argv=None) -> None:
     q.add_argument("--note", help="what the owner said about it, kept as the record's note")
     q.add_argument("--owner-said", help="an agent's run only: the owner's words that tell it to, quoted verbatim")
     q.add_argument("--said-on", help="an agent's run only: the day the owner said them, YYYY-MM-DD")
+    q.add_argument("--asked", help="an agent's run only, optional: the question the owner was answering, kept beside his "
+                                   "words and shown after them (never counted)")
     q.add_argument("--write", action="store_true", help="append the records to the ledger (default: say what would change)")
     q.add_argument("--json", action="store_true")
     q.set_defaults(fn=cmd_proof_ready)

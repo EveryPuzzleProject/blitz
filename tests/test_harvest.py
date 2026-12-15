@@ -1621,7 +1621,7 @@ def test_pinned_from_twice_is_pinned_from_once():
 
 def test_xword_ocr_trace_words_and_division_are_the_ones_pinned_from_expects():
     """pinned_from recognises xword-ocr trace's words for an area divided evenly and divides a pinned box as it does:
-    the pinned toolset's (xword-ocr 1.1.0) wording and numbers, read from its source."""
+    the pinned toolset's (xword-ocr 1.1.1) wording and numbers, read from its source."""
     from blitz import toolset
     from blitz.run import trace as T
     try:
@@ -1648,3 +1648,147 @@ def test_a_form_only_reship_from_a_pin_says_which_pin():
     assert fc["was"] == "abc" and fc["verdict"].startswith("carried")
     p["pages"][0]["area_from"] = "the key finder"
     assert S.form_change(p, drift, {})["why"].startswith("the form alone changed")
+
+
+def _kept_waiting(tmp_path: Path, monkeypatch) -> tuple[dict, Path, Path]:
+    """An issue counted and paired (no key fits), its puzzle read on the pages it had then and left waiting, then
+    counted again (count.json made afresh), so count marks its folder kept: the Herald Tribune's 1925-12-05 and 12-12,
+    re-counted for a confirmed link."""
+    from blitz.harvest import count as C
+    from blitz.run import read as RD
+    (tmp_path / "rules").mkdir()
+    (tmp_path / "rules" / "issues.tsv").write_text("date\n1980-03-01\n", encoding="utf-8")
+    rules = dict(RULES, _repo=str(tmp_path), issue_list="rules/issues.tsv")
+    (tmp_path / "rules" / "harvest.json").write_text(json.dumps(rules), encoding="utf-8")
+    idir = tmp_path / "issues" / "1980-03-01"
+    idir.mkdir(parents=True)
+    pages = [{"id": "s0-L010", "s": 0, "scan": "x", "leaf": 10, "folio": 10, "records": {}, "blocks": [], "pointers": [],
+              "grids": [{"id": "s0-L010-g1", "box": [0, 0, 50, 50], "rows": 5, "cols": 5,
+                         "cells": ["..#..", ".....", "#...#", ".....", "..#.."], "filled": False, "from": "finder"}]}]
+    (idir / "pages.json").write_text(json.dumps({"version": "pages/1", "made": "x", "scans": [{"n": 0, "scan": "x"}],
+                                                 "pages": pages}), encoding="utf-8")
+    (idir / "map.json").write_text(json.dumps({"grids": [{"grid": "s0-L010-g1", "page": "s0-L010", "kind": "crossword",
+                                                          "checks": []}], "doubts": []}), encoding="utf-8")
+    monkeypatch.setattr(PR, "run_fits", lambda jobs, *a: {})
+    C.write(rules, "1980-03-01", tmp_path)
+    PR.pair(rules, tmp_path, ["1980-03-01"], Path("."), Path("."))
+    d = tmp_path / "puzzles" / "games1980-03-01-L010"
+    p = json.loads((d / "puzzle.json").read_text(encoding="utf-8"))
+    p["state"] = "waiting"
+    (d / "puzzle.json").write_text(json.dumps(p), encoding="utf-8")
+    (d / "readings").mkdir()
+    for n in (1, 2):   # read on the pages it had: no key
+        (d / "readings" / f"{n}.xd").write_text("", encoding="utf-8")
+        (d / "readings" / f"{n}.json").write_text(json.dumps({"reading": n, "role": "reader",
+                                                               "pages": {k: "sha" for k in RD.given(p)}}), encoding="utf-8")
+    (idir / "count.json").unlink()
+    assert C.write(rules, "1980-03-01", tmp_path)["puzzles"][0]["kept"].startswith("a folder already worked on")
+    (tmp_path / "rules" / "pins.tsv").write_text(
+        "issue\tleaf\tkey_issue\tkey_scan\tkey_leaf\tkey_box\tby\tnote\n"
+        "1980-03-01\t10\t1980-03-08\tx\t12\t[1,2,3,4]\tClaude for the owner\tthe next issue's key\n", encoding="utf-8")
+    return rules, idir, d
+
+
+def _pinned_and_read_again(idir: Path, d: Path) -> None:
+    rec = json.loads((idir / "pairing.json").read_text(encoding="utf-8"))["puzzles"][0]
+    assert rec["decision"] == "pinned" and "carried" not in rec and rec["paired"]["leaf"] == 12
+    assert rec["pinned_over"].startswith("a folder already worked on: its pairing of ")
+    q = json.loads((d / "puzzle.json").read_text(encoding="utf-8"))
+    sol = [g for g in q["pages"] if g["role"] == "solution"]
+    assert len(sol) == 1 and sol[0]["leaf"] == 12 and sol[0]["area_from"] == "pinned in rules/pins.tsv"
+    # read on other pages than the pinned key: back to located, so the drive reads it again; the readings stay
+    assert q["state"] == "located" and "read again" in q["log"][-1]["says"] and q["log"][-1]["state"] == "located"
+    assert (d / "readings" / "1.json").exists()
+
+
+def test_a_pin_reaches_a_folder_count_kept(tmp_path: Path, monkeypatch):
+    """A pin written after a re-count marked a waiting folder kept: pair pins it (it used to carry the old pairing
+    forward and never apply the pin), and its readings, made without that key, are read again."""
+    rules, idir, d = _kept_waiting(tmp_path, monkeypatch)
+    PR.pair(rules, tmp_path, ["1980-03-01"], Path("."), Path("."))
+    _pinned_and_read_again(idir, d)
+
+
+def test_a_pin_over_a_carried_record_in_an_unchanged_pairing(tmp_path: Path, monkeypatch):
+    """The Tribune's case as it stands: pair ran after the pin, but skipped the kept folder and carried its record. The
+    pairing's inputs are unchanged since, so it is not paired again: that record alone becomes the pin's, with no key
+    fitted again, and the pin reaches the folder."""
+    rules, idir, d = _kept_waiting(tmp_path, monkeypatch)
+    monkeypatch.setattr(PR, "keyed_pin", lambda pin: False)   # pair as it was: a kept folder never pinned
+    PR.pair(rules, tmp_path, ["1980-03-01"], Path("."), Path("."))
+    assert "carried" in json.loads((idir / "pairing.json").read_text(encoding="utf-8"))["puzzles"][0]
+    monkeypatch.undo()
+    fits = []
+    monkeypatch.setattr(PR, "run_fits", lambda jobs, *a: fits.append(jobs) or {})
+    PR.pair(rules, tmp_path, ["1980-03-01"], Path("."), Path("."))
+    assert fits == []
+    _pinned_and_read_again(idir, d)
+    q = (d / "puzzle.json").read_text(encoding="utf-8")
+    PR.pair(rules, tmp_path, ["1980-03-01"], Path("."), Path("."))   # again: nothing changes
+    assert (d / "puzzle.json").read_text(encoding="utf-8") == q
+
+
+def test_a_pin_on_a_folder_read_on_that_key_leaves_its_readings(tmp_path: Path):
+    """A pin naming the key the readers already had (the pin only records it) sends nothing back to be read."""
+    from blitz.run import read as RD
+    d, p = _shipped_folder(tmp_path)
+    p["state"] = "waiting"
+    p["pages"].append({"role": "solution", "scan": "x", "leaf": 39, "area": [1, 1, 9, 9], "area_from": "finder"})
+    (d / "puzzle.json").write_text(json.dumps(p), encoding="utf-8")
+    (d / "readings").mkdir()
+    for n in (1, 2):
+        (d / "readings" / f"{n}.xd").write_text("", encoding="utf-8")
+        (d / "readings" / f"{n}.json").write_text(json.dumps({"role": "reader", "pages": {k: "s" for k in RD.given(p)}}),
+                                                  encoding="utf-8")
+    PR.apply(tmp_path, {"issue": "1992-02-01", "puzzles": [PIN]})
+    q = json.loads((d / "puzzle.json").read_text(encoding="utf-8"))
+    assert q["state"] == "waiting" and [g["area"] for g in q["pages"] if g["role"] == "solution"] == [PIN["paired"]["box"]]
+
+
+def test_a_recount_brings_a_kept_folders_link_confirmer_to_the_latest_decision():
+    """The Tribune's six waiting folders named the agent who confirmed their clue link after the owner's word on it
+    was recorded: count left them as they were. Now the label (and its doubt line) follows the latest decision;
+    nothing else in the folder changes, and a link taken back is not a label."""
+    from blitz.harvest import count as C
+    agent = {"by": "Claude (Tribune Dec 1925 run, an agent)", "at": "2026-12-14T10:00:00Z"}
+    owner = {"by": "Claude for the owner", "at": "2026-12-14T15:00:00Z"}
+    def line(w):
+        return f"link confirmed by {w['by']} {w['at'][:10]} over the failed checks below (issues/i/decisions.jsonl)"
+    old = {"state": "waiting", "pages": [1], "located_by": {"link_confirmed": agent, "doubts": [line(agent), "clues: 40%"]},
+           "log": []}
+    new = {"located_by": {"link_confirmed": owner, "doubts": [line(owner), "clues: 41%"]}}
+    assert C.relink(old, new)
+    assert old["located_by"] == {"link_confirmed": owner, "doubts": [line(owner), "clues: 40%"]}
+    assert old["state"] == "waiting" and old["pages"] == [1] and "Claude for the owner" in old["log"][-1]["says"]
+    assert not C.relink(old, new)   # already so
+    assert not C.relink(old, {"located_by": {"doubts": []}})   # taken back: not a label
+
+
+def test_a_pin_already_in_place_sends_readings_made_on_another_key_back(tmp_path: Path):
+    """The Tribune's 1925-12-04: its pin took (the 12-05 key) after it was read on 12-08's key, and both keys are leaf 0
+    of a second scan (s2-leaf0000), so the page names agree. With the page cache the images are compared: the readings
+    were made on another key, and the folder goes back to `located`."""
+    from blitz.run import folder as F
+    from blitz.run import read as RD
+    from PIL import Image
+    d, p = _shipped_folder(tmp_path)
+    p["state"] = "waiting"
+    p["pages"].append({"role": "solution", "scan": "k8", "leaf": 0, "area": [1, 1, 9, 9]})
+    cache = tmp_path / "cache"
+    for scan, colour in (("x", "white"), ("k8", "black"), ("k5", "gray")):
+        (cache / scan).mkdir(parents=True)
+        Image.new("RGB", (8, 8), colour).save(cache / scan / f"leaf{28 if scan == 'x' else 0:04d}.jpg")
+    names = {RD.page_name(g, p["pages"]): F.sha(RD.image_of(cache, g)) for g in p["pages"]}
+    p["pages"][-1] = {"role": "solution", "scan": "k5", "leaf": 0, "area": [1, 2, 3, 4], "area_from": "pinned in rules/pins.tsv",
+                      "how": "pinned"}   # the pin, already in place
+    (d / "puzzle.json").write_text(json.dumps(p), encoding="utf-8")
+    (d / "readings").mkdir()
+    for n in (1, 2):
+        (d / "readings" / f"{n}.xd").write_text("", encoding="utf-8")
+        (d / "readings" / f"{n}.json").write_text(json.dumps({"role": "reader", "pages": names}), encoding="utf-8")
+    pin = {**PIN, "paired": {**PIN["paired"], "scan": "k5", "leaf": 0, "box": [1, 2, 3, 4], "how": "pinned"}}
+    PR.apply(tmp_path, {"issue": "1992-02-01", "puzzles": [pin]})   # no cache: the names agree, it stands
+    assert json.loads((d / "puzzle.json").read_text(encoding="utf-8"))["state"] == "waiting"
+    PR.apply(tmp_path, {"issue": "1992-02-01", "puzzles": [pin]}, cache)
+    q = json.loads((d / "puzzle.json").read_text(encoding="utf-8"))
+    assert q["state"] == "located" and q["log"][-1]["says"].startswith("reading(s) 1, 2 made on other pages")

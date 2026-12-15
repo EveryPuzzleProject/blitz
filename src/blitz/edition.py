@@ -37,6 +37,16 @@ CODES = {  # triage codes the edition step publishes with a word in `why` (the e
 }
 NOTES_HEAD = "Puzzle notes:"  # the printed lines the Notes rule takes: the puzzle's notes
 FIXED_HEAD = "Misprints corrected:"  # one line per clue or header misprint the edition corrected, saying what was printed
+# The edition's notes are the puzzle's own and EPP's editorial ones, close to gxd's editorial standard (the owner,
+# 2026-12-14: "let's just assume something close to gxd's editorial standard. i'm assuming we could amend that decision
+# and re-export, down the road"). A notes block is known by the start of its first line. The transcription in xd/
+# keeps every block, so a later decision is a re-run of the edition step, nothing more.
+EDITION_NOTES = (NOTES_HEAD, FIXED_HEAD, "Answer key corrected:", "Answer key illegible:",
+                 "Clue sets:")  # kept: the printed notes the Notes rule takes, the corrections of the print, the two-clue-set decision
+PIPELINE_NOTES = ("Assembly flags:", "OCR review flags", "Text step,", "Warnings")  # the pipeline's working notes: dropped
+#   from the edition, and not shown on the record pages (records.py), which tell the process in their history instead
+PRINTED_RAW = "Printed with puzzle:"  # every printed line the packet kept (ship.PRINTED_HEAD): dropped from the edition,
+#   which has the Notes rule's choice of them as its Puzzle notes
 COLS = ("xdid", "date", "number", "status", "why", "transcription", "transcription_sha256", "edition", "edition_sha256",
         "shipped_at", "batch", "published", "record_url", "proof_url", "updated_at", "form", "page_url")
 # the columns a downstream reader (gxd-downloader) takes as a feed (the owner, 2026-11-25), at the end so a reader of the
@@ -103,11 +113,44 @@ def notes_labels(repo: Path, pub: str, records: list[dict] | None = None) -> tup
     from .ship import ledger
     rec = next((r for r in reversed(ledger(repo) if records is None else records) if r.get("id") == f"notes-rule:{pub}"), None)
     if rec and rec.get("answer") is not None:
-        return tuple((rec.get("notes_rule") or {}).get("labels") or []), f"the Notes rule of {rec.get('at', '')[:10]} by {rec.get('by', '')}"
+        # the day: the owner's, where the record quotes him (owner_said.on), else the record's own (UTC: a rule given on
+        # the owner's word in his evening of 2026-12-14 was recorded at 2026-12-15T00:58Z)
+        on = (owner_said(rec) or {}).get("on") or rec.get("at", "")[:10]
+        return tuple((rec.get("notes_rule") or {}).get("labels") or []), f"the Notes rule of {on} by {rec.get('by', '')}"
     return NOTE_LABELS, "no Notes rule recorded: the default (intro, instructions)"
 
 
 # ---- one puzzle's edition: a pure function of its inputs ----------------------------------------------------------
+
+def is_pipeline_note(block: str) -> bool:
+    """A notes block (a paragraph of the xd's notes) that is the pipeline's working notes (PIPELINE_NOTES)."""
+    return block.strip("\n").startswith(PIPELINE_NOTES)
+
+
+def editorial_notes(text: str) -> tuple[str, list[str], list[str]]:
+    """An unsectioned xd with only the notes blocks an edition keeps: the pipeline's working notes and the raw printed
+    lines are taken out; a block that is neither those nor an EDITION_NOTES block stays and is listed, so a new kind is
+    seen and decided, not lost. Returns (the text, the heads taken out, the heads of the blocks kept that are not known).
+    The text is byte for byte the same when nothing is taken out."""
+    body = text.replace("\r\n", "\n").rstrip("\n")
+    secs = body.split("\n\n\n")
+    if len(secs) <= 3:
+        return text, [], []
+    kept, dropped, other = [], [], []
+    for block in re.split(r"\n\s*\n", "\n\n\n".join(secs[3:])):
+        if not block.strip():
+            continue
+        first = block.strip("\n").split("\n", 1)[0]
+        if is_pipeline_note(block) or first.startswith(PRINTED_RAW):
+            dropped.append(first if first.endswith(":") else first.split(":", 1)[0] + ":")
+            continue
+        if not first.startswith(EDITION_NOTES):
+            other.append(first if first.endswith(":") else first[:60])
+        kept.append(block.strip("\n"))
+    if not dropped:
+        return text, [], other
+    return "\n\n\n".join(secs[:3]) + ("\n\n\n" + "\n\n".join(kept) if kept else "") + "\n", dropped, other
+
 
 def _mark(c: dict) -> tuple[str, str, str]:
     return (str(c.get("key", "")), str(c.get("printed", "")).strip(), str(c.get("meant", "")).strip())
@@ -332,6 +375,8 @@ def make(text: str, marks: list[dict] = (), declines=(), labels=NOTE_LABELS, pri
 
     Returns {text (None when held), held: [{code, why}], corrections: [{key, printed, meant, by, done, note}],
     declined: [{key, printed, meant, by}], notes: [the Puzzle notes lines], title: feature_title()'s, or None,
+    notes_dropped and notes_other: editorial_notes()'s heads (the transcription's notes blocks the edition leaves out, and
+    the ones it keeps without knowing them),
     difficulty: {marks, from: "title" or "feature", printed: that header as the transcription has it, before any
     correction}, or None; for a puzzle with two clue sets and no marks after its name, set_difficulty()'s;
     headers: tidy_headers()'s, [{header, text, printed, why}]}.
@@ -352,7 +397,8 @@ def make(text: str, marks: list[dict] = (), declines=(), labels=NOTE_LABELS, pri
                  **({"kind": c["kind"]} if c.get("kind") else {})}
                 for c in sorted(marks or [], key=_mark) for k, pr, m in [_mark(c)] if (k, pr, m) not in no]
         declined = [{k: c.get(k, "") for k in ("key", "printed", "meant", "by")} for c in marks or [] if _mark(c) in no]
-        return {"text": text, "held": [], "corrections": rows, "declined": declined, "notes": [], "title": None, "difficulty": None, "headers": []}
+        return {"text": text, "held": [], "corrections": rows, "declined": declined, "notes": [], "title": None, "difficulty": None, "headers": [],
+                "notes_dropped": [], "notes_other": []}
     no = {(k, p, m) for k, p, m in declines}
     live = sorted((c for c in marks or [] if _mark(c) not in no), key=_mark)
     declined = [{k: c.get(k, "") for k in ("key", "printed", "meant", "by")} for c in marks or [] if _mark(c) in no]
@@ -404,8 +450,12 @@ def make(text: str, marks: list[dict] = (), declines=(), labels=NOTE_LABELS, pri
         tidied = tidy_headers(out)
         for h in tidied:
             out = _with_header(out, h["header"], h["text"])
+        out, dropped, other = editorial_notes(out)
         out = with_notes(with_notes(out, lines, NOTES_HEAD), fixed, FIXED_HEAD)
-    return {"text": None if held else out, "held": held, "corrections": rows, "declined": declined, "notes": lines, "title": title, "difficulty": diff, "headers": tidied}
+    else:
+        dropped, other = [], []
+    return {"text": None if held else out, "held": held, "corrections": rows, "declined": declined, "notes": lines, "title": title,
+            "difficulty": diff, "headers": tidied, "notes_dropped": dropped, "notes_other": other}
 
 
 def sha256(data: str | bytes) -> str:
@@ -420,19 +470,19 @@ def code_version() -> str:
     import inspect
 
     from . import ship
-    parts = [inspect.getsource(f) for f in (make, feature_title, difficulty, set_difficulty, tidy_headers, _by, _with_header, _with_title, _with_difficulty, corrected, evidenced, _norm, _one_block_line, ship.with_notes, ship._swap, ship._word,
+    parts = [inspect.getsource(f) for f in (make, editorial_notes, is_pipeline_note, feature_title, difficulty, set_difficulty, tidy_headers, _by, _with_header, _with_title, _with_difficulty, corrected, evidenced, _norm, _one_block_line, ship.with_notes, ship._swap, ship._word,
                                             ship._count, ship.apply_edits, ship.apply_linked, ship._header, ship.sectioned)]
-    return sha256("\n".join(parts + [NOTES_HEAD, FIXED_HEAD, repr(NOTED_NEEDS_EVIDENCE), _TAIL, _STARS.pattern, _SETS.pattern, _ROLE.pattern]))[:16]
+    return sha256("\n".join(parts + [repr(EDITION_NOTES), repr(PIPELINE_NOTES), PRINTED_RAW, NOTES_HEAD, FIXED_HEAD, repr(NOTED_NEEDS_EVIDENCE), _TAIL, _STARS.pattern, _SETS.pattern, _ROLE.pattern]))[:16]
 
 
 def kinds(transcription: str, ed: dict) -> list[str]:
     """How an edition differs from its transcription, for reports: title (its Title is the feature heading, the
     transcription having none), difficulty (the difficulty marks moved from the Title to their own header), headers (a
-    Feature, Byline or Author that ran on, cut), misprint (a clue or header corrected), notes (the Notes rule's block); [] when they
-    are the same."""
+    Feature, Byline or Author that ran on, cut), misprint (a clue or header corrected), notes (the Notes rule's block),
+    working-notes (the pipeline's notes blocks and the raw printed lines left out); [] when they are the same."""
     if not ed.get("text") or ed["text"] == transcription:
         return []
-    return [k for k, on in (("title", bool(ed.get("title"))), ("difficulty", bool(ed.get("difficulty"))), ("headers", bool(ed.get("headers"))), ("misprint", any(r["done"] in ("applied", "noted") for r in ed["corrections"])), ("notes", bool(ed["notes"]))) if on]
+    return [k for k, on in (("title", bool(ed.get("title"))), ("difficulty", bool(ed.get("difficulty"))), ("headers", bool(ed.get("headers"))), ("misprint", any(r["done"] in ("applied", "noted") for r in ed["corrections"])), ("notes", bool(ed["notes"])), ("working-notes", bool(ed.get("notes_dropped")))) if on]
 
 
 # ---- the mark that publishes the edition ---------------------------------------------------------------------------------------------
@@ -447,10 +497,12 @@ DAY = re.compile(r"\d{4}-\d{2}-\d{2}$")
 
 def owner_said(r: dict) -> dict | None:
     """The owner's words a record made on his word carries: {quote, on} when both are there (the quote not blank, `on`
-    a day YYYY-MM-DD), else None."""
+    a day YYYY-MM-DD), else None. With `asked` too when the record keeps the question he was answering (--asked; a
+    short "Yes, publish" makes sense only beside it): shown after the quote, never required and never counted."""
     s = r.get("owner_said") if isinstance(r.get("owner_said"), dict) else {}
     quote, on = str(s.get("quote") or "").strip(), str(s.get("on") or "").strip()
-    return {"quote": quote, "on": on} if quote and is_day(on) else None
+    asked = str(s.get("asked") or "").strip()
+    return {"quote": quote, "on": on, **({"asked": asked} if asked else {})} if quote and is_day(on) else None
 
 
 def is_day(on: str) -> bool:
@@ -499,7 +551,8 @@ def publications(records: list[dict], rule) -> dict[str, dict]:
         if rid.startswith(PUBLISH) and counts_as_owners(r, rule):
             if r.get("at", "") >= latest.get(rid[len(PUBLISH):], {}).get("at", ""):
                 latest[rid[len(PUBLISH):]] = r
-    return {b: {"at": r.get("at", ""), "by": r.get("by", ""), **({"said": owner_said(r)} if owner_said(r) else {})}
+    return {b: {"at": r.get("at", ""), "by": r.get("by", ""), **({"said": owner_said(r)} if owner_said(r) else {}),
+                **({"editions": list(r["editions"])} if isinstance(r.get("editions"), list) else {})}
             for b, r in sorted(latest.items()) if r.get("answer") == "publish"}
 
 
@@ -547,11 +600,40 @@ def publish_plan(repo: Path, batches: list[str], take_back: bool = False) -> lis
     return out
 
 
-def publish_record(batch: str, take_back: bool, by: str, via: str, at: str, said: dict | None = None, note: str = "") -> dict:
-    """The ledger's publish-edition:<batch> record `blitz edition-publish` writes."""
+def publish_record(batch: str, take_back: bool, by: str, via: str, at: str, said: dict | None = None, note: str = "",
+                   editions: list[str] | None = None) -> dict:
+    """The ledger's publish-edition:<batch> record `blitz edition-publish` writes. editions: the xdids whose editions
+    this publishes (publish_plan's `becomes`), so the record says what the word covered: a puzzle shipped into the
+    published edition later is not one of them (the ship record's edition_published.covers)."""
     return {"id": f"{PUBLISH}{batch}", "answer": "unpublish" if take_back else "publish", "by": by, "at": at, "via": via,
             "note": note or ("taken back" if take_back else "edition published") + " by blitz edition-publish",
-            **({"owner_said": said} if said else {})}
+            **({"owner_said": said} if said else {}),
+            **({"editions": sorted(editions)} if editions is not None and not take_back else {})}
+
+
+def covers(published: dict, rows: list[dict], editions: dict, shipped_at: dict[str, str]) -> dict | None:
+    """What the batch's publish record covered, of the puzzles whose editions are published now (shipped, the edition
+    made): {count, since: [xdid], how[, unknown: [xdid]]}. `since`: published now and not covered, shipped into the
+    published edition later. From the record's own list (publish_record's editions) where it has one; else from the
+    as-shipped files' times (shipped_at, pid: at): a puzzle shipped, or shipped again changed, after the record's `at`;
+    `unknown`: a shipped puzzle with no as-shipped file to tell (shipped before they were kept), counted in neither.
+    None when the edition is not published."""
+    if not (published or {}).get("published"):
+        return None
+    now = {r["xdid"]: r["pid"] for r in rows if r.get("status") == "shipped" and r.get("xdid")
+           and (editions.get(r["pid"]) or {}).get("status") == "made"}
+    if isinstance(published.get("editions"), list):
+        listed = set(published["editions"])
+        since, how = sorted(x for x in now if x not in listed), "the publish record's list of the puzzles it published"
+    else:
+        at = published.get("at", "")
+        unknown = sorted(x for x, pid in now.items() if not shipped_at.get(pid))
+        since = sorted(x for x, pid in now.items() if shipped_at.get(pid) and shipped_at[pid] > at)
+        how = ("not listed by the publish record (made before it listed them): from the as-shipped files' times, "
+               "the puzzles shipped, or shipped again changed, after it")
+        return {"count": len(now) - len(since) - len(unknown), "since": since, "how": how,
+                **({"unknown": unknown} if unknown else {})}
+    return {"count": len(now) - len(since), "since": since, "how": how}
 
 
 def append_ledger(repo: Path, recs: list[dict]) -> None:
@@ -746,6 +828,8 @@ def run(repo: Path, pub: str, plan: dict | None = None, today: str = "", only: s
                         **({"title": ed["title"]} if ed.get("title") else {}),
                         **({"difficulty": ed["difficulty"]} if ed.get("difficulty") else {}),
                         **({"headers": ed["headers"]} if ed.get("headers") else {}),
+                        **({"notes_dropped": ed["notes_dropped"]} if ed.get("notes_dropped") else {}),
+                        **({"notes_other": ed["notes_other"]} if ed.get("notes_other") else {}),
                         "edition_sha256": sha256(ed["text"]) if ed["text"] is not None else ""}
             if ed["text"] is None:
                 if target.exists():
@@ -755,6 +839,8 @@ def run(repo: Path, pub: str, plan: dict | None = None, today: str = "", only: s
                 target.write_text(ed["text"], encoding="utf-8", newline="\n")
             summary["remade" if prior else "made"] += 1
         made[xdid] = ed_entry
+        for h in ed_entry.get("notes_other") or []:
+            summary.setdefault("notes_other", {}).setdefault(h, []).append(xdid)
         for k in ed_entry.get("kinds") or []:
             summary["kinds"][k] = summary["kinds"].get(k, 0) + 1
         summary["differ"] += bool(ed_entry.get("kinds"))

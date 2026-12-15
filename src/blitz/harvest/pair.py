@@ -9,7 +9,8 @@ issue distance, then by the issue's own pointer (the page the puzzle says its an
 with the puzzle's page), then by printed title, then by fewest squares that disagree. One candidate ahead of
 the rest is paired; several level ones are listed for the readers to choose (and their choice recorded); none
 holds the puzzle on `pages (solution)`. A pairing a person pinned (rules/pins.tsv) is kept as it is, and it reaches a
-folder already read or shipped too (its solution page only: pin_past_located; trace then runs again); a pin whose
+folder already read or shipped too, one count left as it was (`kept`) included (its solution page: pin_past_located;
+trace then runs again, and readings made on another key are read again unless it shipped); a pin whose
 key_issue is `unsolved` sends the puzzle to the readers with no key (a person's call: read it unsolved now, the key
 is added when found, as a decision).
 
@@ -237,6 +238,45 @@ def pin_said(what: str, pin: dict) -> str:
     return f"said {what} by {(pin.get('by') or '').strip() or 'someone not named'}" + (f": {note}" if note else "")
 
 
+def keyed_pin(pin: dict | None) -> bool:
+    """Whether a pin names a printed key (not `unsolved`, not `no key printed`): the only pin that reaches a folder
+    already worked on (pin_past_located)."""
+    return bool(pin) and pin.get("key_issue") != "unsolved" and pin.get("key_leaf", -1) >= 0
+
+
+def pinned_rec(base: dict, pin: dict, over: dict | None = None, made: str | None = None) -> dict:
+    """A pairing record for a pinned key. `over`: the standing record of a folder already worked on (count's `kept`)
+    that the pin replaces, named in `pinned_over`."""
+    rec = {k: base[k] for k in ("pid", "title", "size", "rule", "window") if k in base}
+    rec["paired"] = {"issue": pin["key_issue"], "source": pin.get("key_source", "ia"), "scan": pin["key_scan"],
+                     "leaf": pin["key_leaf"], "box": pin["key_box"], "how": pin_said("which key this is (a pin)", pin),
+                     "pinned": True}
+    rec["decision"] = "pinned"
+    if over is not None:
+        rec["pinned_over"] = (f"a folder already worked on: its pairing of {made or '?'} ({over.get('decision', '?')}) "
+                              "gives way to the pin")
+    return rec
+
+
+def pin_carried(repo: Path, pairing: dict, count: dict, pages: dict, pinned: dict) -> list[str]:
+    """A pin over a carried record (a folder count left as it was: `kept`), in a pairing whose inputs are otherwise
+    unchanged: that record alone becomes the pin's, with no key fitted again, and pairing.json is written. The
+    Herald Tribune's 1925-12-05 and 12-12, re-counted for a confirmed link and then pinned. Returns the pids."""
+    leaf = {z["pid"]: next((p["leaf"] for p in pages["pages"] if p["id"] == z["page"]), None)
+            for z in count.get("puzzles", []) if z.get("grid")}
+    done = []
+    for n, r in enumerate(pairing.get("puzzles", [])):
+        pin = pinned.get((pairing["issue"], leaf.get(r["pid"])))
+        if r.get("carried") and keyed_pin(pin):
+            pairing["puzzles"][n] = pinned_rec(r, pin, over=r, made=pairing.get("made"))
+            done.append(r["pid"])
+    if done:
+        pairing["counts"] = {d: sum(1 for r in pairing["puzzles"] if r.get("decision") == d)
+                             for d in ("paired", "pinned", "unsolved", "choose", "none")}
+        F.save(Path(repo) / "issues" / pairing["issue"], "pairing.json", pairing)
+    return done
+
+
 def pins(rules: dict) -> dict[tuple[str, int], dict]:
     """{(puzzle issue, grid leaf): pin} from rules/pins.tsv (issue, leaf, key_issue, key_scan, key_leaf, key_box,
     by, note). key_issue `unsolved`: read the puzzle with no key for now (key_scan, key_leaf, key_box empty)."""
@@ -328,17 +368,22 @@ def pair(rules: dict, repo: Path, issues: list[str], xword_ocr: Path, cache: Pat
         if not near:
             break
         todo |= near
+    if use_pins and not dry:
+        pinned = pins(rules)
+        relabel(repo, issues, pinned)
+        for i in issues:   # a pin over a folder already worked on, in a pairing otherwise unchanged: that record only
+            if i not in todo and i not in keep and pin_carried(repo, olds[i], load(i), pagess[i], pinned):
+                print(f"{i}: a pin over a folder already worked on: its record pinned, no key fitted again", file=sys.stderr)
     kept = {i: {**olds[i], "kept": "made before from the same inputs: not fitted or written again"}
             for i in issues if i not in todo}
     if use_pins and not dry:
-        relabel(repo, issues, pins(rules))
         for i in kept:   # a pin standing in a pairing made before, not yet in a folder read or shipped before it
             if i not in keep:
                 for r in kept[i].get("puzzles", []):
                     if r.get("decision") == "pinned" and not r.get("carried"):
                         p = F.load(Path(repo) / "puzzles" / r["pid"], "puzzle.json")
                         if p is not None and p.get("state") not in ("located", "counted", "held"):
-                            pin_past_located(Path(repo) / "puzzles" / r["pid"], p, r, i)
+                            pin_past_located(Path(repo) / "puzzles" / r["pid"], p, r, i, cache)
     issues = [i for i in issues if i in todo]
     if not issues:
         return kept
@@ -356,10 +401,13 @@ def pair(rules: dict, repo: Path, issues: list[str], xword_ocr: Path, cache: Pat
         for z in counts[i]["puzzles"]:
             # (a diagramless printed with no grid at all is not paired: no size to go by; a puzzle count held for its
             # shape, an arrow-word, is not paired: no key fit reaches it yet)
-            if z.get("state") == "held" or not z["in_scope"] or not z["grid"] or z.get("kept", "").startswith("a folder already"):
+            if z.get("state") == "held" or not z["in_scope"] or not z["grid"]:
                 continue
             pg = pagess[i]
             pz_page = next(p for p in pg["pages"] if p["id"] == z["page"])
+            # a folder already worked on is not paired again (carry), unless a pin names its key
+            if z.get("kept", "").startswith("a folder already") and not keyed_pin(pinned.get((i, pz_page["leaf"]))):
+                continue
             g = next(x for x in pz_page["grids"] if x["id"] == z["grid"])
             work.append({"issue": i, "z": z, "grid": g, "page": pz_page, "rule": rule, "win": win})
     jobs, fit_of = [], {}
@@ -423,9 +471,11 @@ def pair(rules: dict, repo: Path, issues: list[str], xword_ocr: Path, cache: Pat
             rec["pinned_none"] = pin_said("that no key was printed", pin)
             continue
         if pin:
-            rec["paired"] = {"issue": pin["key_issue"], "source": pin.get("key_source", "ia"), "scan": pin["key_scan"], "leaf": pin["key_leaf"], "box": pin["key_box"],
-                             "how": pin_said("which key this is (a pin)", pin), "pinned": True}
-            rec["decision"] = "pinned"
+            over = next((r for r in (olds[i] or {}).get("puzzles", []) if r["pid"] == z["pid"]), {"decision": "none recorded"}) \
+                if z.get("kept", "").startswith("a folder already") else None
+            rec.clear()
+            rec.update(pinned_rec({"pid": z["pid"], "title": z["title"], "size": z["size"], "rule": rule.get("where"),
+                                   "window": w["win"]}, pin, over=over, made=(olds[i] or {}).get("made")))
             continue
         pb = blacks(g["cells"])
         lim = near_limit(g["rows"], g["cols"])
@@ -557,7 +607,7 @@ def pair(rules: dict, repo: Path, issues: list[str], xword_ocr: Path, cache: Pat
         if old is not None and old.get("version") == VERSION and old.get("inputs") == inputs[i]:
             out[i]["kept"] = "paired again beside a changed issue, from the same inputs: not written again"
             if not dry and i not in keep:
-                apply(repo, old)  # a folder count wrote again has lost its solution page; apply writes nothing otherwise
+                apply(repo, old, cache)  # a folder count wrote again has lost its solution page; apply writes nothing otherwise
             continue
         if i in keep:
             out[i]["kept"] = "NOT written: the issue has shipped puzzles and was not named (--issues, or --force)"
@@ -566,17 +616,22 @@ def pair(rules: dict, repo: Path, issues: list[str], xword_ocr: Path, cache: Pat
             continue
         if not dry:
             F.save(repo / "issues" / i, "pairing.json", out[i])
-            apply(repo, out[i])
+            apply(repo, out[i], cache)
     return {**kept, **out}
 
 
 
-def pin_past_located(d: Path, p: dict, r: dict, issue: str) -> bool:
-    """A pin for a folder already read, settled, waiting or shipped: its solution page becomes the pinned key, and
-    nothing else changes. The readings, the decision, the state and the holds stand, and so do the xd and the edition.
-    The pages are one of trace's inputs, so the folder's trace is stale until trace runs again; decide refuses until
-    then, and ship ships again only if the decided transcription changed (ship's run once). A pairing that is not a
-    pin never reaches such a folder: the readers' work stands on the key they were given. Returns whether it wrote."""
+def pin_past_located(d: Path, p: dict, r: dict, issue: str, cache: Path | None = None) -> bool:
+    """A pin for a folder already read, settled, waiting or shipped: its solution page becomes the pinned key. The
+    pages are one of trace's inputs, so the folder's trace is stale until trace runs again; decide refuses until then.
+    A folder not shipped whose voting readings were made on other pages than it has now (the wrong key, or a choice of
+    keys) goes back to `located`, held (`read on another key`, in located_by.held, which decide reads) until it is
+    read again (the drive reads each stale reading again, in its place: read.stale;
+    two keys on leaf 0 of two scans share one name, s2-leaf0000, so their images are compared, from the page cache);
+    the readings stay in readings/, their cost counted. The Herald Tribune's 1925-12-04, read on another day's key with
+    its grid left empty, stood `waiting` unsolved on those readings. A shipped folder keeps its state, decision, xd and
+    edition: ship ships again only if the decided transcription changed (ship's run once). A pairing that is not a pin
+    never reaches such a folder. Returns whether it wrote."""
     s = r["paired"]
     page = {"source": f"{s.get('source', 'ia')}:{s['scan']}", "scan": s["scan"], "leaf": s["leaf"], "role": "solution",
             "area": s.get("box"), "area_from": "pinned in rules/pins.tsv", "how": s.get("how") or "pinned"}
@@ -585,17 +640,37 @@ def pin_past_located(d: Path, p: dict, r: dict, issue: str) -> bool:
     lb = p.setdefault("located_by", {})
     had = lb.pop("solution_candidates", None)
     lb["pairing"] = {"version": VERSION, "decision": "pinned", "pairing_json": f"issues/{issue}/pairing.json"}
-    if old is not None and {k: old.get(k) for k in ("scan", "leaf", "area", "how")} == {k: page.get(k) for k in ("scan", "leaf", "area", "how")} \
-            and had is None:
-        return False   # the pin is already the folder's solution page: no write, no log line
-    p["pages"] = pages
-    was = (f"was {old['scan']} leaf {old['leaf']} {old.get('area')}" if old else
-           f"was none: {len(had)} candidate(s) left for the readers to choose" if had else "was none")
-    p.setdefault("log", []).append({"at": F.now(), "step": "pair", "tool": F.TOOL,
-                                    "says": f"solution pinned after the {p.get('state')} step: {s['scan']} leaf {s['leaf']} "
-                                            f"{s.get('box')} ({was}); the readings, decision and xd stand, and trace runs again"})
-    F.save(d, "puzzle.json", p)
-    return True
+    wrote = moved = False
+    if not (old is not None and {k: old.get(k) for k in ("scan", "leaf", "area", "how")} == {k: page.get(k) for k in ("scan", "leaf", "area", "how")}
+            and had is None):   # (the pin already the folder's solution page: no write, no log line)
+        p["pages"] = pages
+        was = (f"was {old['scan']} leaf {old['leaf']} {old.get('area')}" if old else
+               f"was none: {len(had)} candidate(s) left for the readers to choose" if had else "was none")
+        p.setdefault("log", []).append({"at": F.now(), "step": "pair", "tool": F.TOOL,
+                                        "says": f"solution pinned after the {p.get('state')} step: {s['scan']} leaf {s['leaf']} "
+                                                f"{s.get('box')} ({was}); " + ("the readings, decision and xd stand, and trace runs again"
+                                                                              if p.get("state") == "shipped" else "trace runs again")})
+        F.save(d, "puzzle.json", p)
+        wrote = True
+        moved = old is not None and (old.get("scan"), old.get("leaf")) != (page["scan"], page["leaf"])
+    if p.get("state") in ("read", "settled", "waiting"):
+        from ..run import read as RD
+        # a key moved to another page: every voting reading had the other one; else the pages each had, image by image
+        # (a choice of keys the readers had, the pinned one among them: their readings stand)
+        redo = F.voting(d) if moved else RD.stale(d, Path(cache) if cache else None)
+        if redo:
+            # held until read again on the pinned key: decide reads located_by.held, so the readings made on the other
+            # key can never settle it (by a settle run by hand, say); a re-read in their place lifts it (read.collect)
+            q = F.load(d, "puzzle.json")
+            qb = q.setdefault("located_by", {})
+            qb["read_again"] = sorted(set(qb.get("read_again") or []) | set(redo))
+            hold = RD.reread_hold(qb["read_again"], s)
+            qb["held"] = [h for h in qb.get("held") or [] if not h.startswith(RD.REREAD)] + [hold]
+            F.save(d, "puzzle.json", q)
+            F.log(d, "pair", f"reading(s) {', '.join(map(str, redo))} made on other pages than the pinned key: held "
+                             f"and read again (they stay in readings/): {hold}", state="located")
+            wrote = True
+    return wrote
 
 DRAWN_KEY = "pages (solution): the key is a drawn grid ("   # a hold reason that quotes a drawn key's `from`
 FINDER = "the grid finder ("                                   # a grid page's area_from, quoting its grid's `from`
@@ -711,7 +786,7 @@ def _grid_from_key(pg: dict, s: dict | None) -> dict:
     return {**pg, "how": how}
 
 
-def apply(repo: Path, pairing: dict) -> None:
+def apply(repo: Path, pairing: dict, cache: Path | None = None) -> None:
     """The pairing into each puzzle's folder: its solution page, or `held: pages (solution)`, or the candidates
     for the readers. A folder past `located` is not touched, nor one whose record was carried forward (`carried`: a
     folder already worked on, its pairing standing as it was; a held one keeps its pages and its holds), except by a
@@ -722,7 +797,7 @@ def apply(repo: Path, pairing: dict) -> None:
         d = Path(repo) / "puzzles" / r["pid"]
         p = F.load(d, "puzzle.json")
         if p is not None and p.get("state") not in ("located", "counted", "held") and r.get("decision") == "pinned":
-            pin_past_located(d, p, r, pairing["issue"])
+            pin_past_located(d, p, r, pairing["issue"], cache)
             continue
         if p is None or p.get("state") not in ("located", "counted", "held"):
             continue

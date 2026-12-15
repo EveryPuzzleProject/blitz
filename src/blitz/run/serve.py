@@ -119,15 +119,22 @@ def run_results(repos: list[Path]) -> dict:
 
 
 def write_results(repos: list[Path], out: Path) -> dict:
-    """The results page's files for R2's `results/` prefix (copies of the records; nothing computed here)."""
+    """The results page's files for R2's `results/` prefix (copies of the records; nothing computed here). A record's
+    publication names its file, so one that is not a plain name (a path: "../../x") is refused before anything is
+    written."""
+    import re
     from ..harvest import views as V
+    runs, harvests = run_results(repos)["results"], V.results(list(repos))["results"]
+    bad = [str(r.get("publication")) for r in runs + harvests if not re.match(r"^[a-z0-9][a-z0-9_-]*$", str(r.get("publication", "x")))]
+    if bad:
+        raise ValueError(f"results: a publication id must be a plain name, not {', '.join(map(repr, bad))}")
     out.mkdir(parents=True, exist_ok=True)
     idx = {"run": [], "harvest": []}
-    for r in run_results(repos)["results"]:
+    for r in runs:
         name = f"{r['publication']}.json"
         (out / name).write_text(json.dumps(r, indent=1, ensure_ascii=False) + "\n", encoding="utf-8", newline="\n")
         idx["run"].append(name)
-    for r in V.results(list(repos))["results"]:
+    for r in harvests:
         name = f"harvest-{r.get('publication', 'x')}.json"
         (out / name).write_text(json.dumps(r, indent=1, ensure_ascii=False) + "\n", encoding="utf-8", newline="\n")
         idx["harvest"].append(name)

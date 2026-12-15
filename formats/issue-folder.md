@@ -63,6 +63,10 @@ What holds for the publication as a rule (`src/blitz/harvest/rules.py`):
   drawn grid's entry in drawn.json records it (a change reads it again).
 - `rules/pins.tsv` (optional): pairings a person settled (`issue, leaf, key_issue, key_source, key_scan, key_leaf,
   key_box, by, note`; `key_leaf` -1: no key was printed). `pair` keeps them unless `--no-pins` (a blind measure).
+  A pin naming a key reaches a folder already worked on too, one count left as it was (`kept`) included: its
+  solution page becomes the pinned key and trace runs again. A folder not shipped whose readings were made on other
+  pages goes back to `located` and is read again (its readings stay). `blitz drive` runs pair for an issue a pin
+  bears on whose pairing was made from another pins.tsv.
   design/rethink.md §2b names a pages.tsv `answers` column for these; they live here instead, because a pin is a
   person's decision (who, why) about a puzzle and its key, which may be in another issue, while pages.tsv describes
   one source's pages, and not every publication has one (archive.org scans).
@@ -147,7 +151,9 @@ rules and the pins (run once: an unchanged set is not paired again). Per puzzle:
 `key`, `mismatches`, `relation`, `pointer` (the page the issue's own pointer names, or a key headed with the
 puzzle's folio), `title_match`, `rank` = [era, issue distance, pointer, title, mismatches]), `decision`:
 `paired` (one candidate ahead on era, distance, pointer and title, or the only exact one among level ones),
-`choose` (`level` candidates the readers choose between, recorded; a level key in the issue's other scan headed with the same title as one in the main scan is the same key, and the main scan's copy is kept), `none`, `pinned`; `conflict` when one key fit
+`choose` (`level` candidates the readers choose between, recorded; a level key in the issue's other scan headed with the same title as one in the main scan is the same key, and the main scan's copy is kept), `none`, `pinned`
+(`pinned_over`: the standing pairing of a folder already worked on that the pin replaced); `carried`: a folder
+already worked on, its pairing of before standing (not paired again); `conflict` when one key fit
 two puzzles equally. Candidates within `max(8, squares/8)` disagreeing squares (a pattern fit within half that, its
 white squares lettered); the puzzle's own empty grid is never one. A diagramless with a blank grid (`diagramless`
 true) has no squares to fit: its candidates are answer grids headed with its title at its own size (`by` "the printed

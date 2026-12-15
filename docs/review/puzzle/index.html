@@ -204,7 +204,7 @@ const DB = SITE ? {
     SB = SB || window.supabase.createClient(SITE.supabaseUrl, SITE.supabaseAnonKey);
     let {data: {session}} = await SB.auth.getSession();
     if (!session) { const r = await SB.auth.signInAnonymously(); if (r.error) throw r.error; session = r.data.session; }
-    const r = await SB.from('calls').insert({...row, user_id: session.user.id}).select();
+    const r = await SB.from('calls').insert(row).select();
     if (r.error) throw r.error;
     return r.data[0];
   },

@@ -24,6 +24,11 @@ ACCT = "0000-owner-account"  # the owner's review-site account id (Supabase user
 RULE_JSON = {"ai_ready": "both", "owner": [OWNER], "owner_ids": [ACCT]}
 
 
+def bare(text):
+    """The transcription less its working notes: what the edition is when it changes nothing else."""
+    return edition.editorial_notes(text)[0]
+
+
 def ship_one(tmp_path, typos=TYPO, xd=TOW, owner=True):
     repo, proofs, p = shipped(tmp_path, said(AI_BY, AGENT, {}, typos=typos), CHECK, xd=xd)
     if owner:
@@ -54,17 +59,18 @@ def test_a_correction_is_applied_with_a_note_and_the_notes_rule_takes_its_lines(
     printed = [{"label": "instructions", "text": "Fill in the grid."}, {"label": "credit", "text": "Puzzle by A."}]
     ed = make(TOW, TYPO, set(), ("intro", "instructions"), printed)
     assert ed["held"] == [] and "A3. Two ~ CDE" in ed["text"] and "A3. Tow" not in ed["text"]
-    assert ed["text"].endswith(f"A1: missing\n\n{NOTES_HEAD}\nFill in the grid.\n\n{FIXED_HEAD}\nA3 is printed 'Tow'; corrected to 'Two'.\n")
+    assert ed["text"].endswith(f"^Easy: Uno\n\n\n{NOTES_HEAD}\nFill in the grid.\n\n{FIXED_HEAD}\nA3 is printed 'Tow'; corrected to 'Two'.\n")
     assert "Puzzle by A." not in ed["text"] and ed["notes"] == ["Fill in the grid."]
     assert make(TOW, TYPO, set(), ("intro", "instructions"), printed) == ed                 # deterministic
-    assert edition.kinds(TOW, ed) == ["misprint", "notes"]
+    assert edition.kinds(TOW, ed) == ["misprint", "notes", "working-notes"]
     plain = make(XD)
-    assert plain["text"] == XD and edition.kinds(XD, plain) == []                          # nothing to do: the same text
+    assert plain["text"] == bare(XD) and edition.kinds(XD, plain) == ["working-notes"]      # nothing else to do: the same text, less its working notes
+    assert make(bare(XD))["text"] == bare(XD) and edition.kinds(bare(XD), make(bare(XD))) == []
 
 
 def test_a_declined_mark_is_not_applied_and_is_listed_as_declined():
     ed = make(TOW, [{**TYPO[0], "by": AI_BY}], {("clue:A3", "Tow", "Two")})
-    assert ed["text"] == TOW and ed["corrections"] == [] and ed["declined"] == [{"key": "clue:A3", "printed": "Tow", "meant": "Two", "by": AI_BY}]
+    assert ed["text"] == bare(TOW) and ed["corrections"] == [] and ed["declined"] == [{"key": "clue:A3", "printed": "Tow", "meant": "Two", "by": AI_BY}]
 
 
 def test_a_mark_it_cant_place_holds_the_edition_and_it_never_guesses():
@@ -137,7 +143,7 @@ def test_a_decline_remakes_exactly_that_edition_and_its_row_and_taking_it_back_r
     ledger_add(repo, decline())
     r = run(repo, "games")
     assert (r["remade"], r["unchanged"]) == (1, 0)
-    assert (repo / "edition" / f"{X}.xd").read_text(encoding="utf-8") == xd_of(repo)    # no correction, no notes: the transcription's text
+    assert (repo / "edition" / f"{X}.xd").read_text(encoding="utf-8") == bare(xd_of(repo))    # no correction, no notes: the transcription's text, less its working notes
     assert read_manifest(repo)[X]["edition_sha256"] != edition.sha256(before[0])
     ledger_add(repo, {**decline(), "at": "2026-11-16T12:00:00Z", "proof": {"review": {"xd": "", "edits": {}}}})  # the decline taken back
     assert run(repo, "games")["remade"] == 1
@@ -230,6 +236,8 @@ def test_the_record_and_the_as_shipped_file_carry_the_edition_and_whether_it_is_
     ledger_add(repo, publish())
     p = plan(repo, proofs, Rule(ai_ready="both", owner=(OWNER,), owner_ids=(ACCT,)), "b")
     rec = record(p)
+    covers = rec["edition_published"].pop("covers")   # a publish record from before the list: by the as-shipped file
+    assert (covers["count"], covers["since"]) == (0, [X])   # its file was written after the publish record of 2026-11-16
     assert rec["edition_published"] == {"published": True, "at": "2026-11-16T10:00:00Z", "by": "the owner"} and rec["editions_published"] == 1
     assert record(p, public=False)["edition_published"]["by"] == f"{OWNER} ({SITE})"
     assert rec["puzzles"][0]["edition"] == {"status": "made", "xd_fp": p["editions"][P]["xd_fp"], "held": [], "corrections": 1}
@@ -368,7 +376,7 @@ def test_an_edition_with_no_title_takes_the_feature_heading_cut_before_its_bylin
     assert ed["title"]["text"] == "Illustrated Crossword" and ed["title"]["feature"] == FEAT
     assert ed["difficulty"] == {"marks": "\u2605", "from": "feature", "printed": FEAT} and ed["text"].startswith("Title: Illustrated Crossword\n") and "Feature: Illustrated Crossword\n" in ed["text"]   # the Feature stays, cut before its byline too
     assert ed["headers"] == [{"header": "Feature", "text": "Illustrated Crossword", "printed": FEAT, "why": "cut before its byline"}]
-    assert edition.kinds(featured(), ed) == ["title", "difficulty", "headers"]
+    assert edition.kinds(featured(), ed) == ["title", "difficulty", "headers", "working-notes"]
     assert make(featured("Cryptic Warm-Up Puzzle ★★", author=""))["title"]["text"] == "Cryptic Warm-Up Puzzle"   # stars dropped
     assert make(featured("Crossword by Someone Else"))["title"]["text"] == "Crossword by Someone Else"            # not the xd's Author: kept whole
     assert make(featured("Stand by Me", author="Me"))["title"]["text"] == "Stand by Me"                           # not plainly a byline: whole
@@ -384,14 +392,14 @@ def test_an_edition_with_no_title_takes_the_feature_heading_cut_before_its_bylin
 
 def test_a_title_of_its_own_or_no_feature_leaves_the_edition_as_it_was():
     own = "Title: Moving Day\n" + featured("Illustrated Crossword")
-    assert make(own)["title"] is None and make(own)["text"] == own
+    assert make(own)["title"] is None and make(own)["text"] == bare(own)
     ran = make("Title: Moving Day\n" + featured("Illustrated Crossword by A. Maker"))   # a Title of its own, and a Feature that runs on into the byline: the Feature alone is cut
     assert ran["title"] is None and ran["text"].startswith("Title: Moving Day\n") and [h["header"] for h in ran["headers"]] == ["Feature"]
     kept = "Title: Moving Day\n" + featured()   # its star would be lost (a Title of its own, no Difficulty header): left whole
-    assert make(kept)["headers"] == [] and make(kept)["text"] == kept
-    assert make(NOTITLE)["title"] is None and make(NOTITLE)["text"] == NOTITLE
+    assert make(kept)["headers"] == [] and make(kept)["text"] == bare(kept)
+    assert make(NOTITLE)["title"] is None and make(NOTITLE)["text"] == bare(NOTITLE)
     assert make(featured(" * ★ ", author=""))["title"] is None                              # nothing left of the heading
-    assert make(XD)["title"] is None and make(XD)["text"] == XD
+    assert make(XD)["title"] is None and make(XD)["text"] == bare(XD)
 
 
 def test_the_feature_title_is_recorded_with_the_edition_and_the_transcription_keeps_none(tmp_path):
@@ -399,7 +407,7 @@ def test_the_feature_title_is_recorded_with_the_edition_and_the_transcription_ke
     assert not xd_of(repo).startswith("Title: ")                                             # the transcription: as printed
     assert (repo / "edition" / f"{X}.xd").read_text(encoding="utf-8").startswith("Title: Illustrated Crossword\n")
     rec = json.loads((repo / "pipeline" / "edition.json").read_text(encoding="utf-8"))["puzzles"][X]
-    assert rec["title"]["from"] == "feature" and rec["kinds"] == ["title", "difficulty", "headers"] and rec["difficulty"]["from"] == "feature"
+    assert rec["title"]["from"] == "feature" and rec["kinds"] == ["title", "difficulty", "headers", "working-notes"] and rec["difficulty"]["from"] == "feature"
 
 
 # ---- a shipped puzzle a person then sets aside is taken out (ship.take_out) -------------------------------------------
@@ -737,3 +745,108 @@ def test_the_dry_run_names_a_row_the_batchs_ship_record_does_not_count_as_shippe
     assert f"{X}  held: proof-stale (Ready on an earlier version)" in out
     assert edition.publish_plan(repo, ["b"])[0]["unshipped"] == [(X, "held: proof-stale (Ready on an earlier version)")]
     assert edition.publish_plan(repo, ["b"], take_back=True)[0]["unshipped"] == []
+
+
+def test_an_agent_for_the_owner_keeps_the_question_he_answered(tmp_path, monkeypatch, capsys):
+    repo, proofs = ship_one(tmp_path)
+    monkeypatch.setenv("CLAUDECODE", "1")
+    asked = "Publish batch b's edition now?"
+    edpub(repo, "--write", "--owner-said", "Yes, publish", "--said-on", SAID["on"], "--asked", asked)
+    assert f'answering "{asked}"' in capsys.readouterr().out
+    r = ledger(repo)[-1]
+    said = {"quote": "Yes, publish", "on": SAID["on"], "asked": asked}
+    assert r["owner_said"] == said
+    assert run(repo, "games")["published"]["b"]["said"] == said and read_manifest(repo)[X]["status"] == "published"
+    rec = record(plan(repo, proofs, Rule(ai_ready="both", owner=(OWNER,), owner_ids=(ACCT,)), "b"))
+    assert rec["edition_published"]["said"] == said
+
+
+# ---- the edition's notes: the puzzle's own and the editorial ones, not the pipeline's (the owner, 2026-12-14) ----------
+
+WORKING = XD.replace("OCR review flags:\nA1: missing",
+                     "Clue sets: two printed for this grid. The Hard set is the clues; the Easy set is the ^Easy line under each clue.\n\n"
+                     "Printed with puzzle:\nCOMPLIMENTS OF THE BOOKSTORE.\nFill in the grid.\n\n"
+                     "Answer key corrected:\nr1c1: the key prints X; corrected to A\n\n"
+                     "Assembly flags:\nkey paired by the folder's answers column\n\n"
+                     "OCR review flags:\nA1: missing\n\n"
+                     "Text step, unsure:\nD2: not on the sheet\n\n"
+                     "Text step, a reading not this clue's (written missing):\nA3: the end of A1's clue")
+
+
+def test_the_edition_keeps_the_puzzles_notes_and_the_corrections_and_drops_the_pipelines():
+    printed = [{"label": "instructions", "text": "Fill in the grid."}, {"label": "ad", "text": "COMPLIMENTS OF THE BOOKSTORE."}]
+    ed = make(WORKING, [], set(), ("intro", "instructions"), printed)
+    head3 = WORKING.split("\n\n\n")[:3]
+    assert ed["text"].split("\n\n\n")[:3] == head3                                        # headers, grid and clues: the same bytes
+    notes = ed["text"].split("\n\n\n", 3)[3]
+    assert notes == ("Clue sets: two printed for this grid. The Hard set is the clues; the Easy set is the ^Easy line under each clue.\n\n"
+                     "Answer key corrected:\nr1c1: the key prints X; corrected to A\n\n"
+                     f"{NOTES_HEAD}\nFill in the grid.\n")
+    assert "COMPLIMENTS" not in ed["text"]                                                # the ad: printed, but not the Notes rule's
+    assert ed["notes_dropped"] == ["Printed with puzzle:", "Assembly flags:", "OCR review flags:", "Text step, unsure:",
+                                   "Text step, a reading not this clue's (written missing):"]
+    assert ed["notes_other"] == [] and edition.kinds(WORKING, ed) == ["notes", "working-notes"]
+
+
+def test_a_block_the_edition_does_not_know_is_kept_and_listed_and_nothing_dropped_means_the_same_bytes():
+    other = XD.replace("OCR review flags:\nA1: missing", "Typed by hand:\nA1: typed by a reviewer\n\nOCR review flags:\nA1: missing")
+    ed = make(other)
+    assert "Typed by hand:\nA1: typed by a reviewer\n" in ed["text"] and "OCR review flags" not in ed["text"]
+    assert ed["notes_other"] == ["Typed by hand:"]                                        # seen and decided, not lost
+    clean = bare(XD)
+    assert edition.editorial_notes(clean) == (clean, [], []) and make(clean)["text"] == clean
+    assert edition.editorial_notes(clean.replace("\n", "\r\n"))[0] == clean.replace("\n", "\r\n")   # untouched when nothing goes
+
+
+def test_remaking_drops_the_working_notes_from_the_edition_and_leaves_the_transcription_alone(tmp_path):
+    repo, _ = ship_one(tmp_path)
+    xd_before = (repo / "xd" / f"{X}.xd").read_bytes()
+    assert b"OCR review flags" in xd_before
+    ed = (repo / "edition" / f"{X}.xd").read_text(encoding="utf-8")
+    assert "OCR review flags" not in ed and (repo / "xd" / f"{X}.xd").read_bytes() == xd_before
+    rec = json.loads((repo / "pipeline" / "edition.json").read_text(encoding="utf-8"))["puzzles"][X]
+    assert rec["notes_dropped"] == ["OCR review flags:"] and "working-notes" in rec["kinds"]
+
+
+def test_the_record_page_and_the_edition_share_one_list_of_working_notes():
+    assert all(edition.is_pipeline_note(h + "\nx") for h in ("Assembly flags:", "OCR review flags:", "Text step, unsure:", "Warnings:"))
+    assert not any(edition.is_pipeline_note(h + "\nx") for h in (*edition.EDITION_NOTES, edition.PRINTED_RAW))
+    from blitz import ship
+    assert edition.PRINTED_RAW == ship.PRINTED_HEAD and "Answer key corrected:" == ship.NOTES_HEAD
+
+
+# ---- what a publish covered: the owner's words over the puzzles they published, not those shipped in later -----------
+
+def test_the_publish_record_lists_what_it_published_and_the_ship_record_says_what_it_covered(tmp_path, monkeypatch):
+    repo, proofs = ship_one(tmp_path)
+    monkeypatch.setenv("CLAUDECODE", "1")
+    edpub(repo, "--write", "--owner-said", "Yes, publish", "--said-on", SAID["on"])
+    assert ledger(repo)[-1]["editions"] == [X]
+    rec = record(plan(repo, proofs, Rule(ai_ready="both", owner=(OWNER,), owner_ids=(ACCT,)), "b"))
+    c = rec["edition_published"]["covers"]
+    assert c["count"] == 1 and c["since"] == [] and "list" in c["how"]
+
+
+def test_a_puzzle_shipped_into_a_published_edition_later_is_named_apart_from_the_word():
+    rows = [{"pid": f"p{i}", "xdid": f"x{i}", "status": "shipped"} for i in range(3)]
+    eds = {f"p{i}": {"status": "made"} for i in range(3)}
+    listed = {"published": True, "at": "2026-12-14T19:43:37+00:00", "editions": ["x0", "x1"]}
+    assert edition.covers(listed, rows, eds, {}) == {"count": 2, "since": ["x2"],
+                                                     "how": "the publish record's list of the puzzles it published"}
+    # a record from before the list: the as-shipped files' times (collegian: 117 before "Yes, publish", 11 after)
+    old = {k: v for k, v in listed.items() if k != "editions"}
+    ats = {"p0": "2026-12-13T20:29:43+00:00", "p1": "2026-12-14T19:00:00+00:00", "p2": "2026-12-14T22:55:48+00:00"}
+    c = edition.covers(old, rows, eds, ats)
+    assert c["count"] == 2 and c["since"] == ["x2"] and "as-shipped" in c["how"]
+    c = edition.covers(old, rows, eds, {"p0": ats["p0"]})   # no as-shipped file: its time is not known, counted in neither
+    assert (c["count"], c["since"], c["unknown"]) == (1, [], ["x1", "x2"])
+    assert edition.covers({"published": False}, rows, eds, ats) is None
+    assert edition.publish_record("b", True, "o", "v", "t", editions=["x0"]).get("editions") is None   # a take-back lists none
+
+
+def test_the_notes_rule_is_dated_by_the_owners_day_not_the_records_utc_time(tmp_path):
+    rec = {"id": "notes-rule:games", "answer": "intro", "notes_rule": {"labels": ["intro"]}, "by": "Claude for the owner",
+           "at": "2026-12-15T00:58:45+00:00", "owner_said": {"quote": "yes", "on": "2026-12-14"}}
+    assert edition.notes_labels(tmp_path, "games", [rec])[1] == "the Notes rule of 2026-12-14 by Claude for the owner"
+    rec.pop("owner_said")
+    assert edition.notes_labels(tmp_path, "games", [rec])[1] == "the Notes rule of 2026-12-15 by Claude for the owner"
