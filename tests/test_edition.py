@@ -236,6 +236,8 @@ def test_the_record_and_the_as_shipped_file_carry_the_edition_and_whether_it_is_
     ledger_add(repo, publish())
     p = plan(repo, proofs, Rule(ai_ready="both", owner=(OWNER,), owner_ids=(ACCT,)), "b")
     rec = record(p)
+    covers = rec["edition_published"].pop("covers")   # a publish record from before the list: by the as-shipped file
+    assert (covers["count"], covers["since"]) == (0, [X])   # its file was written after the publish record of 2026-11-16
     assert rec["edition_published"] == {"published": True, "at": "2026-11-16T10:00:00Z", "by": "the owner"} and rec["editions_published"] == 1
     assert record(p, public=False)["edition_published"]["by"] == f"{OWNER} ({SITE})"
     assert rec["puzzles"][0]["edition"] == {"status": "made", "xd_fp": p["editions"][P]["xd_fp"], "held": [], "corrections": 1}
@@ -811,3 +813,40 @@ def test_the_record_page_and_the_edition_share_one_list_of_working_notes():
     assert not any(edition.is_pipeline_note(h + "\nx") for h in (*edition.EDITION_NOTES, edition.PRINTED_RAW))
     from blitz import ship
     assert edition.PRINTED_RAW == ship.PRINTED_HEAD and "Answer key corrected:" == ship.NOTES_HEAD
+
+
+# ---- what a publish covered: the owner's words over the puzzles they published, not those shipped in later -----------
+
+def test_the_publish_record_lists_what_it_published_and_the_ship_record_says_what_it_covered(tmp_path, monkeypatch):
+    repo, proofs = ship_one(tmp_path)
+    monkeypatch.setenv("CLAUDECODE", "1")
+    edpub(repo, "--write", "--owner-said", "Yes, publish", "--said-on", SAID["on"])
+    assert ledger(repo)[-1]["editions"] == [X]
+    rec = record(plan(repo, proofs, Rule(ai_ready="both", owner=(OWNER,), owner_ids=(ACCT,)), "b"))
+    c = rec["edition_published"]["covers"]
+    assert c["count"] == 1 and c["since"] == [] and "list" in c["how"]
+
+
+def test_a_puzzle_shipped_into_a_published_edition_later_is_named_apart_from_the_word():
+    rows = [{"pid": f"p{i}", "xdid": f"x{i}", "status": "shipped"} for i in range(3)]
+    eds = {f"p{i}": {"status": "made"} for i in range(3)}
+    listed = {"published": True, "at": "2026-12-14T19:43:37+00:00", "editions": ["x0", "x1"]}
+    assert edition.covers(listed, rows, eds, {}) == {"count": 2, "since": ["x2"],
+                                                     "how": "the publish record's list of the puzzles it published"}
+    # a record from before the list: the as-shipped files' times (collegian: 117 before "Yes, publish", 11 after)
+    old = {k: v for k, v in listed.items() if k != "editions"}
+    ats = {"p0": "2026-12-13T20:29:43+00:00", "p1": "2026-12-14T19:00:00+00:00", "p2": "2026-12-14T22:55:48+00:00"}
+    c = edition.covers(old, rows, eds, ats)
+    assert c["count"] == 2 and c["since"] == ["x2"] and "as-shipped" in c["how"]
+    c = edition.covers(old, rows, eds, {"p0": ats["p0"]})   # no as-shipped file: its time is not known, counted in neither
+    assert (c["count"], c["since"], c["unknown"]) == (1, [], ["x1", "x2"])
+    assert edition.covers({"published": False}, rows, eds, ats) is None
+    assert edition.publish_record("b", True, "o", "v", "t", editions=["x0"]).get("editions") is None   # a take-back lists none
+
+
+def test_the_notes_rule_is_dated_by_the_owners_day_not_the_records_utc_time(tmp_path):
+    rec = {"id": "notes-rule:games", "answer": "intro", "notes_rule": {"labels": ["intro"]}, "by": "Claude for the owner",
+           "at": "2026-12-15T00:58:45+00:00", "owner_said": {"quote": "yes", "on": "2026-12-14"}}
+    assert edition.notes_labels(tmp_path, "games", [rec])[1] == "the Notes rule of 2026-12-14 by Claude for the owner"
+    rec.pop("owner_said")
+    assert edition.notes_labels(tmp_path, "games", [rec])[1] == "the Notes rule of 2026-12-15 by Claude for the owner"

@@ -2777,6 +2777,15 @@ def plan(repo: Path, proof_root: Path, rule: Rule, batch: str = "", site: dict |
     from . import edition  # the edition of each passing puzzle, and whether the batch's edition is published (design/ship.md, "The edition")
     out["editions"] = edition.preview(repo, out["pub"], out, recs, rule)
     out["edition_published"] = edition.published_of(recs, rule, out["batch"])
+    # what the owner's publish covered, and the puzzles shipped into the published edition since (edition.covers)
+    ats = {}
+    for f in (repo / "pipeline" / "ship" / out["batch"] / AS_SHIPPED).glob("*.json"):
+        try:
+            ats[f.stem] = json.loads(f.read_text(encoding="utf-8")).get("at", "")
+        except ValueError:
+            pass
+    if (c := edition.covers(out["edition_published"], rows, out["editions"] or {}, ats)) is not None:
+        out["edition_published"]["covers"] = c
     return out
 
 

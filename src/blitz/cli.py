@@ -869,7 +869,8 @@ def cmd_edition_publish(a) -> None:
     except ValueError as e:
         raise SystemExit(f"blitz edition-publish: {e}")
     at = datetime.now(timezone.utc).isoformat(timespec="seconds")
-    recs = [edition.publish_record(p["batch"], a.take_back, by, via, at, said) for p in plan if p["change"]]
+    recs = [edition.publish_record(p["batch"], a.take_back, by, via, at, said, editions=p["becomes"])
+            for p in plan if p["change"]]
     word = "taken back" if a.take_back else "published"
     if a.json:
         print(json.dumps({"plan": plan, "records": recs, "written": bool(a.write and recs)}, ensure_ascii=False, indent=1))

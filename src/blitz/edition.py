@@ -113,7 +113,10 @@ def notes_labels(repo: Path, pub: str, records: list[dict] | None = None) -> tup
     from .ship import ledger
     rec = next((r for r in reversed(ledger(repo) if records is None else records) if r.get("id") == f"notes-rule:{pub}"), None)
     if rec and rec.get("answer") is not None:
-        return tuple((rec.get("notes_rule") or {}).get("labels") or []), f"the Notes rule of {rec.get('at', '')[:10]} by {rec.get('by', '')}"
+        # the day: the owner's, where the record quotes him (owner_said.on), else the record's own (UTC: a rule given on
+        # the owner's word in his evening of 2026-12-14 was recorded at 2026-12-15T00:58Z)
+        on = (owner_said(rec) or {}).get("on") or rec.get("at", "")[:10]
+        return tuple((rec.get("notes_rule") or {}).get("labels") or []), f"the Notes rule of {on} by {rec.get('by', '')}"
     return NOTE_LABELS, "no Notes rule recorded: the default (intro, instructions)"
 
 
@@ -548,7 +551,8 @@ def publications(records: list[dict], rule) -> dict[str, dict]:
         if rid.startswith(PUBLISH) and counts_as_owners(r, rule):
             if r.get("at", "") >= latest.get(rid[len(PUBLISH):], {}).get("at", ""):
                 latest[rid[len(PUBLISH):]] = r
-    return {b: {"at": r.get("at", ""), "by": r.get("by", ""), **({"said": owner_said(r)} if owner_said(r) else {})}
+    return {b: {"at": r.get("at", ""), "by": r.get("by", ""), **({"said": owner_said(r)} if owner_said(r) else {}),
+                **({"editions": list(r["editions"])} if isinstance(r.get("editions"), list) else {})}
             for b, r in sorted(latest.items()) if r.get("answer") == "publish"}
 
 
@@ -596,11 +600,40 @@ def publish_plan(repo: Path, batches: list[str], take_back: bool = False) -> lis
     return out
 
 
-def publish_record(batch: str, take_back: bool, by: str, via: str, at: str, said: dict | None = None, note: str = "") -> dict:
-    """The ledger's publish-edition:<batch> record `blitz edition-publish` writes."""
+def publish_record(batch: str, take_back: bool, by: str, via: str, at: str, said: dict | None = None, note: str = "",
+                   editions: list[str] | None = None) -> dict:
+    """The ledger's publish-edition:<batch> record `blitz edition-publish` writes. editions: the xdids whose editions
+    this publishes (publish_plan's `becomes`), so the record says what the word covered: a puzzle shipped into the
+    published edition later is not one of them (the ship record's edition_published.covers)."""
     return {"id": f"{PUBLISH}{batch}", "answer": "unpublish" if take_back else "publish", "by": by, "at": at, "via": via,
             "note": note or ("taken back" if take_back else "edition published") + " by blitz edition-publish",
-            **({"owner_said": said} if said else {})}
+            **({"owner_said": said} if said else {}),
+            **({"editions": sorted(editions)} if editions is not None and not take_back else {})}
+
+
+def covers(published: dict, rows: list[dict], editions: dict, shipped_at: dict[str, str]) -> dict | None:
+    """What the batch's publish record covered, of the puzzles whose editions are published now (shipped, the edition
+    made): {count, since: [xdid], how[, unknown: [xdid]]}. `since`: published now and not covered, shipped into the
+    published edition later. From the record's own list (publish_record's editions) where it has one; else from the
+    as-shipped files' times (shipped_at, pid: at): a puzzle shipped, or shipped again changed, after the record's `at`;
+    `unknown`: a shipped puzzle with no as-shipped file to tell (shipped before they were kept), counted in neither.
+    None when the edition is not published."""
+    if not (published or {}).get("published"):
+        return None
+    now = {r["xdid"]: r["pid"] for r in rows if r.get("status") == "shipped" and r.get("xdid")
+           and (editions.get(r["pid"]) or {}).get("status") == "made"}
+    if isinstance(published.get("editions"), list):
+        listed = set(published["editions"])
+        since, how = sorted(x for x in now if x not in listed), "the publish record's list of the puzzles it published"
+    else:
+        at = published.get("at", "")
+        unknown = sorted(x for x, pid in now.items() if not shipped_at.get(pid))
+        since = sorted(x for x, pid in now.items() if shipped_at.get(pid) and shipped_at[pid] > at)
+        how = ("not listed by the publish record (made before it listed them): from the as-shipped files' times, "
+               "the puzzles shipped, or shipped again changed, after it")
+        return {"count": len(now) - len(since) - len(unknown), "since": since, "how": how,
+                **({"unknown": unknown} if unknown else {})}
+    return {"count": len(now) - len(since), "since": since, "how": how}
 
 
 def append_ledger(repo: Path, recs: list[dict]) -> None:
