@@ -1292,6 +1292,19 @@ async function liveEditionPublish() {
 // "Claude for the owner": the ledger's owner_said, carried in the ship record as edition_published.said), drawn as recorded
 // the question he was answering (said.asked, blitz --asked), where the record keeps it, after his words
 const saidHtml = s => s && s.quote ? `, on the owner's word of ${esc(s.on || 'a day not recorded')}: <q>${esc(s.quote)}</q>${s.asked ? `, answering <q>${esc(s.asked)}</q>` : ''}` : '';
+// what the publish covered, as the ship record says (edition_published.covers, blitz edition.covers): the count under
+// the owner's words is only the puzzles his publish published; puzzles shipped into the published edition later are
+// named apart, with no words put under them (collegian, 2026-12-14: "Yes, publish" covered 117, not the 128 published now)
+const coversHtml = (r, n, ps) => {
+  const c = r.covers, pl = k => `${k} puzzle${k === 1 ? '' : 's'}`;
+  if (!c) return `. <b>${pl(n)}</b>' editions are published now <span class="meta">(this record does not say how many the publish covered)</span>`;
+  const pid = Object.fromEntries(ps.map(x => [x.xdid, x.pid])), since = c.since || [];
+  return `: the editions of <b>${pl(c.count)}</b>`
+    + (since.length ? `. <b>${pl(since.length)}</b> shipped into the published edition since, on no recorded word of the owner's: `
+       + since.map(x => pid[x] ? `<a href="${shipViewUrl(pid[x])}">${esc(x)}</a>` : esc(x)).join(', ') : '')
+    + ((c.unknown || []).length ? `. ${pl(c.unknown.length)} with no as-shipped file to tell when it was shipped` : '')
+    + ` <span class="meta">(${n} published now; ${esc(c.how)})</span>`;
+};
 function drawEditionPublish() {
   const el = $('#edpub');
   if (!el) return;
@@ -1309,7 +1322,7 @@ function drawEditionPublish() {
   const now = live ? !!live.published : !!r.published, mine = SITE && AM_PUBLISHER;
   el.className = 'edpub' + (r.published ? ' on' : '');
   el.innerHTML = (r.published
-      ? `<b>Edition published</b> on ${esc(at)} by ${esc(r.by || 'the owner')}${saidHtml(r.said)}: the editions of <b>${n} puzzle${n === 1 ? '' : 's'}</b>`
+      ? `<b>Edition published</b> on ${esc(at)} by ${esc(r.by || 'the owner')}${saidHtml(r.said)}${coversHtml(r, n, ps)}`
       : `<b>Edition not published</b>: none of this batch's editions is published until the owner publishes it`)
     + ` <span class="meta">· ${shipped.length} shipped, ${made.length} edition${made.length === 1 ? '' : 's'} made`
     + (held.length ? `, <span class="edline-held">${held.length} held: ${held.map(x => `<a href="${shipViewUrl(x.pid)}">${esc(x.xdid || x.pid)}</a> (${x.edition.held.map(esc).join(', ')})`).join('; ')}</span>` : '')

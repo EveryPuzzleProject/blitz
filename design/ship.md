@@ -735,6 +735,15 @@ queues, with the editions made and held (each held one linked to its xd as it wi
 site since the record as "since the record", not yet counted. Each shipped card says "Edition made" (with the
 corrections) or "Edition held: <code>".
 
+What the owner's publish covered: the publish-edition record lists the xdids it published (`editions`, from
+`blitz edition-publish`'s plan), and the ship record's `edition_published.covers` says, of the puzzles whose editions are
+published now, how many that record covered (`count`) and which were shipped into the published edition since
+(`since`), with `how` it knows. A publish record from before the list goes by the as-shipped files' times: a puzzle
+shipped, or shipped again changed, after the record's `at` is `since`; one with no as-shipped file is `unknown`. The
+batch page puts only `count` under the owner's words, and names the `since` puzzles apart, on no recorded word (the
+Collegian, 2026-12-14: "Yes, publish" covered 117 puzzles; 11 more were shipped into the published edition later, on
+words recorded only in a PR).
+
 **The manifest**, `shipped.tsv` at the publication repo's root: the publication's list of its editions, the contract
 with any downstream reader (design/publishing-editions.md). It names no reader. Its exact format:
 
