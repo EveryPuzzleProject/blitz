@@ -34,6 +34,33 @@ open (below). The record-keeping: the transcription stays as printed, every corr
 wording that a clue misprint is corrected "as far downstream as possible": it is corrected at the end of EPP, in the
 edition.)
 
+## The edition's notes: close to gxd's editorial standard
+
+Decided by the owner, 2026-12-14. Until then the editions carried the transcription's notes whole: the pipeline's
+working notes (`Assembly flags:`, `OCR review flags:`, `Text step, unsure:`) and every printed line the packet kept
+(`Printed with puzzle:`, comic-strip and ad scraps included). Asked whether to cut the edition's notes down to
+printed puzzle notes and misprint notes, he said:
+
+> yes i think that's right, at least for now. we haven't really defined what fields EPP would want to add to xd for
+> its editions, so for the moment let's just assume something close to gxd's editorial standard. i'm assuming we
+> could amend that decision and re-export, down the road.
+
+So an edition's notes are:
+
+- **kept**: `Puzzle notes:` (the printed lines the publication's Notes rule takes), `Misprints corrected:`,
+  `Answer key corrected:`, `Answer key illegible:`, and `Clue sets:` (which printed set is the clues and which is
+  `^Easy`, a decision the file needs to be read);
+- **left out**: `Assembly flags:`, `OCR review flags:`, every `Text step, ...:` block, `Warnings:`, and the raw
+  `Printed with puzzle:` block (the Notes rule's choice of its lines is the `Puzzle notes:` block);
+- **a block of any other kind** stays and is listed (`notes_other` in `pipeline/edition.json`, and the run's
+  summary), so a new kind is seen and decided, not lost.
+
+The transcription in `xd/` is not changed: it keeps every block, with the proof page, provenance and the record
+pages. That is what makes "amend that decision and re-export" a re-run of `blitz edition` and nothing more: the
+list is `edition.EDITION_NOTES` and `edition.PIPELINE_NOTES`, part of `code_version()`, so changing it makes every
+edition again. The record pages leave out the same working notes, from the same list. The rule is in
+`design/ship.md`, "The edition", step 3.
+
 ## What a publication publishes
 
 In each publication repo:
