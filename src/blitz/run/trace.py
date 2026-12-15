@@ -256,7 +256,7 @@ def recheck(puzzle: Path, was: dict, out: dict) -> None:
               {"toolset": out["toolset"], "version": out["version"], "request": out["request"], "at": out["made"],
                "seconds": out["seconds"], "tool": F.TOOL}]}
     F.save(puzzle, RECHECK, rc)
-    F.log(puzzle, "trace", f"traced again by {out['toolset']} ({out['version']}): the same boxes as "
+    F.log(puzzle, "trace", f"traced again by {out['toolset']}: the same boxes as "
           f"{was.get('toolset')} found (values, squares, pages), so trace.json stands as it was ({RECHECK})")
 
 
