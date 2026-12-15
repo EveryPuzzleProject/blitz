@@ -19,8 +19,8 @@ def test_the_pin_takes_the_pinned_release_only(tmp_path, monkeypatch):
         toolset.pinned(checkout(tmp_path / "b", "0.1.0"))
     with pytest.raises(Stop, match="No xword-ocr checkout"):
         toolset.pinned(tmp_path / "none")
-    with pytest.raises(Stop, match="pinned to 1.1.0"):
-        toolset.pinned(checkout(tmp_path / "d", "1.0.1"))   # the release before the pin is refused
+    with pytest.raises(Stop, match="pinned to 1.1.1"):
+        toolset.pinned(checkout(tmp_path / "d", "1.1.0"))   # the release before the pin is refused
     monkeypatch.setenv("BLITZ_XWORD_OCR_UNPINNED", "1")
     assert toolset.pinned(checkout(tmp_path / "c", "1.2.0")) == tmp_path / "c"
 
@@ -39,8 +39,8 @@ def test_the_right_version_that_is_not_the_release_warns(tmp_path, monkeypatch, 
     assert "+gabc1234" in capsys.readouterr().err
 
 
-def test_the_pin_is_1_1_0():
-    assert toolset.XWORD_OCR == "1.1.0"   # tag v1.1.0: blocks printed as tone read black (xword-ocr #106)
+def test_the_pin_is_1_1_1():
+    assert toolset.XWORD_OCR == "1.1.1"   # tag v1.1.1: a loose clue match outside its tight neighbours' span gives way to the span (xword-ocr #118)
 
 
 def test_grid_env_sets_the_publications_shaded_blocks_and_clears_a_stray_one(tmp_path, monkeypatch):

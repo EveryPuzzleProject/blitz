@@ -3,13 +3,13 @@ section 5; design/rethink-slice4.md).
 
 - **The pin.** The new run and harvest (`blitz puzzle trace`, `blitz harvest scan|pair`) run xword-ocr's tools
   from a checkout (`uv run --project <checkout> xword-ocr ...`) whose version must be XWORD_OCR, the release
-  blitz is pinned to: a checkout of its tag (v1.1.0), or main while it is still that version. Another version is refused
+  blitz is pinned to: a checkout of its tag (v1.1.1), or main while it is still that version. Another version is refused
   (set BLITZ_XWORD_OCR_UNPINNED=1 to run one anyway, e.g. while building the next release: the files it
   writes name its own version, never the pin's). Repinning is a one-line change here, after the release's
   regression numbers are in its notes. The version string is not enough: the checkout must be the release
   itself (its HEAD the tag, nothing changed: `xword-ocr version --json`, one call per process). A checkout
   of the right version that is not the release (main after it, a changed worktree) runs with a warning, and
-  every file it writes says which code it was (`xword-ocr==1.1.0+g<sha>`).
+  every file it writes says which code it was (`xword-ocr==1.1.1+g<sha>`).
 - **A publication's grid settings.** xword-ocr reads a few per-publication switches from the environment; blitz
   sets them from the publication's rules on every call that reads grids (grid_env), and clears them otherwise, so
   a setting is the publication's recorded rule and never what the operator's shell happened to have. Today:
@@ -34,7 +34,7 @@ import tomllib
 
 from .work import Stop
 
-XWORD_OCR = "1.1.0"   # the pinned release: tag v1.1.0 of EveryPuzzleProject/xword-ocr
+XWORD_OCR = "1.1.1"   # the pinned release: tag v1.1.1 of EveryPuzzleProject/xword-ocr
 PROJECTS = Path.home() / "Projects"
 DATA = PROJECTS / "xword-ocr"   # the folder that holds harvests/ and .cache/ (images, artifacts)
 
