@@ -1,0 +1,350 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Squares to settle: Every Puzzle Project</title>
+<meta name="description" content="The answer-key squares of old crosswords where the print and the crossing words disagree: the crop of the printed key and each letter's source, one square at a time. Part of the Every Puzzle Project.">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Every Puzzle Project">
+<meta property="og:title" content="Squares to settle">
+<meta property="og:description" content="The answer-key squares of old crosswords where the print and the crossing words disagree: the crop of the printed key and each letter's source, one square at a time. Part of the Every Puzzle Project.">
+<meta property="og:url" content="https://blitz.xwordapp.com/review/settle/">
+<meta property="og:image" content="https://blitz.xwordapp.com/img/social-card.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Judge magazine's November 15, 1924 cover, a full-page crossword, beside the words: Check old crosswords against their scans">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="theme-color" content="#f7f5f0">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 3 3%27%3E%3Crect width=%273%27 height=%273%27 fill=%27%23fff%27/%3E%3Crect width=%271%27 height=%271%27 fill=%27%231d1b17%27/%3E%3Crect x=%272%27 y=%272%27 width=%271%27 height=%271%27 fill=%27%231d1b17%27/%3E%3C/svg%3E">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Source+Sans+3:wght@400;600;700&family=Source+Serif+4:opsz,wght@8..60,600&family=IBM+Plex+Mono:wght@500;600&display=swap">
+<style>
+/* Squares to settle (src/blitz/settle.py, formats/settle-squares.md): the answer-key squares where two blind readers
+   agree on the printed letter and something else says another. One square at a time: the crop of the printed key
+   with the square outlined, each candidate letter as a button saying where it came from, the answers and clues
+   through the square. One click or key per square, then the next. The page draws settle-squares.json and the
+   square_calls rows, nothing else. */
+:root {
+  --paper: #f3f4f1; --sheet: #ffffff; --ink: #1d2124; --muted: #5d6468; --rule: #d9dcd6;
+  --pencil: #c0362c; --pencil-soft: #f6dcd8; --keep: #2f6b4f; --keep-soft: #dcebe2; --hl: #fff1c2;
+  --wait: #8a5a00; --wait-soft: #f7ead0; --sel: #2f5aa8;
+  --f-display: "Source Serif 4", Georgia, serif; --f-body: "Source Sans 3", "Segoe UI", system-ui, sans-serif;
+  --f-mono: "IBM Plex Mono", ui-monospace, Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) { :root {
+  --paper: #16191b; --sheet: #1f2326; --ink: #e6e8e4; --muted: #9aa2a6; --rule: #343a3e;
+  --pencil: #ef7a6e; --pencil-soft: #3b2220; --keep: #7cc3a0; --keep-soft: #1d3329; --hl: #3d3519;
+  --wait: #e0b25a; --wait-soft: #3a2f1a; --sel: #8fb0f0; color-scheme: dark } }
+* { box-sizing: border-box }
+body { background: var(--paper); color: var(--ink); font: 16px/1.5 var(--f-body); margin: 0 }
+header { padding: 18px 20px 10px; border-bottom: 1px solid var(--rule); display: grid; gap: 6px }
+h1 { font: 600 1.6rem/1.15 var(--f-display); margin: 0 }
+.lede { color: var(--muted); margin: 0; max-width: 90ch; font-size: .95rem }
+.bar { display: flex; flex-wrap: wrap; gap: 8px 18px; align-items: center; font-size: .92rem; color: var(--muted) }
+.bar input[type=text] { font: inherit; padding: 3px 6px; border: 1px solid var(--rule); border-radius: 4px; background: var(--sheet); color: var(--ink); width: 12em }
+.bar select { font: inherit }
+.msg.err { color: var(--pencil) } .msg.ok { color: var(--keep) }
+main { display: grid; grid-template-columns: 300px minmax(0, 1fr); min-height: calc(100vh - 120px) }
+nav { border-right: 1px solid var(--rule); overflow-y: auto; max-height: calc(100vh - 120px); position: sticky; top: 0 }
+nav button { all: unset; box-sizing: border-box; display: grid; grid-template-columns: 56px 1fr auto; gap: 10px; align-items: center;
+  width: 100%; padding: 6px 12px; border-bottom: 1px solid var(--rule); cursor: pointer; font-size: .85rem }
+nav button:hover { background: var(--hl) }
+nav button[aria-current=true] { background: var(--sheet); box-shadow: inset 3px 0 0 var(--sel) }
+nav canvas { width: 56px; height: 56px; border-radius: 3px; background: #fff }
+nav .nm { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+nav .nm small { display: block; color: var(--muted); font-family: var(--f-mono); font-size: .75rem }
+.tag { font: 600 .72rem var(--f-mono); padding: 1px 5px; border-radius: 3px; white-space: nowrap }
+.tag.print { background: var(--keep-soft); color: var(--keep) } .tag.misprint { background: var(--pencil-soft); color: var(--pencil) }
+.tag.cannot { background: var(--wait-soft); color: var(--wait) } .tag.pub { background: var(--hl); color: var(--ink) }
+section.card { padding: 20px 24px 60px; display: grid; gap: 16px; align-content: start; max-width: 1100px; min-width: 0 }
+.head { display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: baseline }
+.head h2 { font: 600 1.3rem var(--f-display); margin: 0 }
+.head a { color: var(--muted); font-size: .9rem }
+.row { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 24px; align-items: start }
+.crop { display: grid; gap: 4px; justify-items: start }
+.crop canvas { border-radius: 4px; background: #fff; border: 1px solid var(--rule); image-rendering: auto }
+.crop .hint, .hint { color: var(--muted); font-size: .82rem; max-width: 46ch }
+.cands { display: grid; gap: 8px; min-width: 0 }
+.cand > span { min-width: 0; overflow-wrap: anywhere }
+.cand { all: unset; box-sizing: border-box; cursor: pointer; display: grid; grid-template-columns: 2.4em 1fr; gap: 12px; align-items: start;
+  border: 1px solid var(--rule); border-radius: 6px; padding: 8px 12px; background: var(--sheet) }
+.cand:hover, .cand:focus-visible { border-color: var(--sel); outline: none }
+.cand .L { font: 600 2rem/1 var(--f-mono); text-align: center }
+.cand .act { font-weight: 600 }
+.cand .act kbd, .acts kbd { font: 600 .75rem var(--f-mono); border: 1px solid var(--rule); border-radius: 3px; padding: 0 4px; margin-right: 6px; color: var(--muted) }
+.cand .ws { display: flex; flex-wrap: wrap; gap: 4px 16px; font: 600 .95rem var(--f-mono); letter-spacing: .08em; margin-top: 2px }
+.cand .ws small { font: 400 .75rem var(--f-mono); color: var(--muted); letter-spacing: 0 }
+.cand .ws i { font-style: normal; background: var(--hl); outline: 1px solid var(--wait); border-radius: 2px; padding: 0 1px }
+.cand ul { margin: 2px 0 0; padding-left: 1.1em; color: var(--muted); font-size: .85rem }
+.cand ul b { color: var(--ink); font-weight: 600 }
+.cand.chosen.print { border-color: var(--keep); background: var(--keep-soft) }
+.cand.chosen.misprint { border-color: var(--pencil); background: var(--pencil-soft) }
+.acts { display: flex; flex-wrap: wrap; gap: 8px; align-items: center }
+.acts button { font: inherit; padding: 5px 12px; border-radius: 5px; border: 1px solid var(--rule); background: var(--sheet); color: var(--ink); cursor: pointer }
+.acts button.chosen { border-color: var(--wait); background: var(--wait-soft) }
+.acts input { font: 600 1rem var(--f-mono); width: 2.4em; text-align: center; text-transform: uppercase; padding: 4px; border: 1px solid var(--rule); border-radius: 4px }
+.words { display: grid; gap: 6px }
+.w { display: grid; grid-template-columns: 4em minmax(10ch, max-content) 1fr; gap: 12px; align-items: baseline }
+.w .ans { font: 600 1.05rem var(--f-mono); letter-spacing: .12em }
+.w .ans i { font-style: normal; background: var(--hl); outline: 1px solid var(--wait); border-radius: 2px; padding: 0 1px }
+.w .lab { font-family: var(--f-mono); color: var(--muted) }
+.w .clue { color: var(--muted) }
+.said { margin: 0; padding-left: 1.1em; font-size: .9rem; color: var(--muted) }
+.said b { color: var(--ink) }
+.said .old { text-decoration: line-through }
+h3 { font: 600 .8rem var(--f-mono); text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin: 0 }
+details { font-size: .85rem; color: var(--muted) }
+@media (max-width: 760px) { main { grid-template-columns: 1fr } nav { max-height: 30vh; position: static } .row { grid-template-columns: 1fr } }
+</style>
+<script src="../config.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+</head>
+<body>
+<header>
+  <h1>Squares to settle <span id="batch" class="hint"></span></h1>
+  <p class="lede">Answer-key squares where the print and something else disagree. Most were read blind by two readers
+  (or two of three) who agree on the printed letter, while the AI review, gxd, the letter the xd had or the letter
+  already published says another. Some are illegible in the print: one reader saw a letter the crossing words don't
+  give, or the words give no one letter. For each one, say whether <b>the print is right</b>, <b>the print is a
+  misprint</b> (corrected to the letter you pick and noted), or <b>can't tell</b> (the puzzle stays held). Anyone signed
+  in may answer; the owner's answer is the one that settles a square. Keys: <kbd>1</kbd>–<kbd>9</kbd> pick an answer,
+  <kbd>T</kbd> type a letter, <kbd>C</kbd> can't tell, <kbd>U</kbd> take back, <kbd>J</kbd>/<kbd>K</kbd> next/previous.</p>
+  <div class="bar">
+    <label>Your name <input type="text" id="who" autocomplete="nickname" placeholder="as on the proof page"></label>
+    <label>Show <select id="show"><option value="open">not answered by you</option><option value="all">all</option><option value="published">published puzzles</option><option value="mine">answered by you</option></select></label>
+    <span id="counts"></span>
+    <span class="msg" id="msg" role="status"></span>
+  </div>
+</header>
+<main>
+  <nav id="list" aria-label="Squares"></nav>
+  <section class="card" id="card"></section>
+</main>
+<script>
+const SITE = window.BLITZ_SITE, LOCAL = !!window.LOCAL;
+const params = new URLSearchParams(location.search);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
+const sb = !LOCAL && SITE && window.supabase ? window.supabase.createClient(SITE.supabaseUrl, SITE.supabaseAnonKey) : null;
+const $ = id => document.getElementById(id);
+const msg = (t, cls = '') => { $('msg').textContent = t; $('msg').className = 'msg ' + cls; };
+const key = s => s.pid + ':' + s.cell;
+let L = null, S = [], rows = [], me = '', at = 0;
+try { $('who').value = localStorage.getItem('blitz-who') || '' } catch (e) {}
+$('who').addEventListener('change', () => { try { localStorage.setItem('blitz-who', $('who').value.trim()) } catch (e) {} ; render() });
+
+// ---- where things are: locally the server's own paths; on the site the list and the packets' files on R2 ----
+const listUrl = () => LOCAL ? '/settle-squares.json' : params.get('pub') && params.get('batch') ? `${SITE.filesBase}/${params.get('pub')}/settle/${params.get('batch')}.json` : null;
+const imgUrl = s => LOCAL ? `/p/${s.pid}/${s.image}` : `${SITE.filesBase}/${L.pub}/${s.pid}/${s.image}`;
+
+async function loadRows() {
+  if (LOCAL) { rows = await (await fetch('/api/square_calls')).json(); me = 'local:' + $('who').value.trim(); return; }
+  if (!sb) { rows = []; return; }
+  const {data: {session}} = await sb.auth.getSession();
+  me = session?.user?.id || '';
+  const out = [];
+  for (let a = 0; ; a += 1000) {
+    const {data, error} = await sb.from('square_calls').select('*').eq('pub', L.pub).order('id').range(a, a + 999);
+    if (error) throw error;
+    out.push(...data);
+    if (data.length < 1000) break;
+  }
+  rows = out;
+}
+async function load() {
+  try {
+    if (!listUrl()) { msg('This page needs ?pub=<publication>&batch=<batch> in its address: open it from its link.', 'err'); return; }
+    const r = await fetch(listUrl(), {cache: 'no-store'});
+    if (!r.ok) throw new Error(`no list of squares for this batch (${r.status})`);
+    L = await r.json();
+    S = L.squares;
+    $('batch').textContent = `${L.batch || L.pub}: ${L.counts.squares} squares in ${L.counts.puzzles} puzzles, ${L.counts.published} in published puzzles (list made ${L.made.slice(0, 16).replace('T', ' ')} from ${L.pub} ${L.repo_commit})`;
+    await loadRows();
+  } catch (e) { msg('Could not load: ' + (e.message || e), 'err'); return; }
+  const want = params.get('sq');
+  render();
+  const vis = visible();
+  at = Math.max(0, want ? vis.findIndex(s => key(s) === want) : 0);
+  show();
+}
+
+// ---- answers: this person's row per square; everyone's shown ----
+const current = (r, s) => (r.shown || {}).read === s.read.letter && (r.shown || {}).read_at === s.read.at;
+const mine = s => { me = LOCAL ? 'local:' + $('who').value.trim() : me; const m = rows.filter(r => r.pid === s.pid && r.cell === s.cell && r.user_id === me); return m[m.length - 1]; };
+const answered = s => { const m = mine(s); return m && m.answer !== 'undecided' && current(m, s) ? m : null; };
+function visible() {
+  const f = $('show').value;
+  return S.filter(s => f === 'all' || (f === 'published' ? s.published : f === 'mine' ? answered(s) : !answered(s)));
+}
+$('show').addEventListener('change', () => { at = 0; render(); show(); });
+
+function tag(r) {
+  if (!r) return '';
+  return r.answer === 'print' ? `<span class="tag print">print${r.letter ? ' ' + esc(r.letter) : ''}</span>` : r.answer === 'misprint' ? `<span class="tag misprint">→${esc(r.correction)}</span>`
+    : r.answer === 'cannot tell' ? '<span class="tag cannot">held</span>' : '';
+}
+function render() {
+  const vis = visible();
+  const n = S.filter(answered).length;
+  $('counts').textContent = `${n} of ${S.length} answered by you`;
+  $('list').innerHTML = vis.map((s, i) => `<button data-i="${i}" ${i === at ? 'aria-current="true"' : ''}><canvas width="112" height="112" data-k="${esc(key(s))}"></canvas>
+    <span class="nm">${esc(s.date || s.pid)} ${esc(s.cell)}<small>${esc(s.pid)}</small></span>
+    <span>${s.published ? '<span class="tag pub">published</span> ' : ''}${tag(answered(s))}</span></button>`).join('') || '<p class="hint" style="padding:12px">Nothing here.</p>';
+  $('list').querySelectorAll('button').forEach(b => b.onclick = () => { at = +b.dataset.i; show(); });
+  $('list').querySelectorAll('canvas').forEach(c => { const s = S.find(x => key(x) === c.dataset.k); drawCrop(c, s, 112); });
+}
+
+// ---- the crop: the box the readers saw, drawn larger, the square outlined (both as the read recorded them) ----
+const imgs = {};
+function img(s) {
+  const u = imgUrl(s);
+  return imgs[u] ||= new Promise((ok, no) => { const i = new Image(); i.crossOrigin = 'anonymous'; i.onload = () => ok(i); i.onerror = no; i.src = u; });
+}
+async function drawCrop(c, s, size) {
+  const ctx = c.getContext('2d');
+  if (!s.box) { ctx.fillStyle = '#888'; ctx.fillText('crop not recorded', 8, 20); return; }
+  try {
+    const i = await img(s), [x0, y0, x1, y1] = s.box, w = x1 - x0, h = y1 - y0, k = size / Math.max(w, h);
+    c.width = Math.round(w * k); c.height = Math.round(h * k);
+    ctx.drawImage(i, x0, y0, w, h, 0, 0, c.width, c.height);
+    if (s.square) {
+      const [a, b, a1, b1] = s.square;
+      ctx.strokeStyle = '#dc2828'; ctx.lineWidth = Math.max(2, size / 90);
+      ctx.strokeRect((a - x0) * k, (b - y0) * k, (a1 - a) * k, (b1 - b) * k);
+    }
+  } catch (e) { ctx.fillStyle = '#888'; ctx.fillText('image not found', 8, 20); }
+}
+
+// a candidate's answer with the square's letter marked (the list records the answer and where the square is in it)
+function hl(w, s, label) {
+  const side = [s.across, s.down].find(x => x && x.label === label);
+  return [...w].map((ch, j) => side && j === side.i ? `<i>${esc(ch)}</i>` : esc(ch)).join('');
+}
+function word(w, s) {
+  if (!w) return '';
+  const a = [...w.answer].map((ch, j) => j === w.i ? `<i>${esc(ch)}</i>` : esc(ch)).join('');
+  return `<div class="w"><span class="lab">${esc(w.label)}</span><span class="ans">${a}</span><span class="clue">${esc(w.clue) || '<i>no clue recorded</i>'}</span></div>`;
+}
+function saidList(s) {
+  const site = rows.filter(r => r.pid === s.pid && r.cell === s.cell);
+  const latest = {};
+  const taken = new Set((s.decisions || []).map(d => d.site_row));
+  site.forEach(r => latest[r.user_id] = r);
+  Object.keys(latest).forEach(u => { if (taken.has(latest[u].id)) delete latest[u]; });   // shown below, from the ledger
+  // the owner by his signed-in account (the list's owner_ids, the ship rule's), never by the name typed
+  const own = r => (L.owner_ids || []).includes(r.user_id) ? ' (the owner)' : '';
+  const say = r => r.answer === 'print' ? `the print is right${r.letter ? ': it reads ' + esc(r.letter) : ''}` : r.answer === 'misprint' ? `a misprint${r.letter ? ' of ' + esc(r.letter) : ''}: correct to ${esc(r.correction)}` : r.answer === 'cannot tell' ? "can't tell: leave held" : 'took the answer back';
+  const items = Object.values(latest).map(r => `<li class="${current(r, s) ? '' : 'old'}"><b>${esc(r.who)}${own(r)}</b>: ${say(r)}${r.note ? ` (“${esc(r.note)}”)` : ''}, ${esc((r.at || '').slice(0, 16).replace('T', ' '))}${current(r, s) ? '' : ' (on an older read of the square)'} <span class="hint">on the site, not taken in yet</span></li>`);
+  items.push(...(s.decisions || []).map(d => `<li class="${d.current ? '' : 'old'}"><b>${esc(d.by)}</b> (${esc(d.kind)}): ${say(d)}${d.note ? ` (“${esc(d.note)}”)` : ''}, ${esc(d.at.slice(0, 16).replace('T', ' '))} <span class="hint">in the ledger</span></li>`));
+  return items.length ? `<ul class="said">${items.join('')}</ul>` : '<p class="hint">No one has answered yet.</p>';
+}
+
+function show() {
+  const vis = visible();
+  render();
+  const s = vis[at];
+  if (!s) { $('card').innerHTML = '<p class="hint">No squares to show. Pick “all” above to see the ones answered.</p>'; return; }
+  const m = answered(s);
+  // the buttons are the list's own choices for the square (settle.choices_of); each shows the letter it leaves in the
+  // xd, that letter in the answers through the square, and what says it
+  const by = Object.fromEntries(s.candidates.map(c => [c.letter, c]));
+  const two = (s.kind || 'two readers') === 'two readers';
+  const result = c => c.correction || c.letter;
+  const sameAs = (c, r) => r && r.answer === c.answer && (r.letter || s.read.letter) === c.letter && (c.answer !== 'misprint' || r.correction === c.correction);
+  const act = c => c.answer === 'print'
+    ? (two ? 'The print is right: keep ' + esc(c.letter) : 'The print reads ' + esc(c.letter) + ': keep it')
+    : (two ? 'The print is a misprint: correct to ' + esc(c.correction) + ' and note it'
+           : 'The print reads ' + esc(c.letter) + ', a misprint: correct to ' + esc(c.correction) + ' and note it');
+  const src = L => (by[L]?.from || []).map(f => `<li title="${esc(f.detail)} [${esc(f.cites)}]"><b>${esc(f.source)}</b>: ${esc(f.short || f.detail)}</li>`).join('');
+  const cands = (s.choices || []).map((c, j) => {
+    const R = result(c), cand = by[R] || {words: {}};
+    return `<button class="cand ${sameAs(c, m) ? 'chosen ' + c.answer : ''}" data-j="${j}">
+      <span class="L">${esc(R === '#' ? '■' : R)}</span>
+      <span><span class="act"><kbd>${j + 1}</kbd>${act(c)}</span>
+      <span class="ws">${Object.entries(cand.words || {}).map(([l, w]) => `<span><small>${esc(l)}</small> ${hl(w, s, l)}</span>`).join('')}</span>
+      <ul>${src(R)}${c.answer === 'misprint' && !two ? `<li class="hint">the print's ${esc(c.letter)}:</li>${src(c.letter)}` : ''}</ul></span></button>`;
+  }).join('');
+  const kindNote = two ? '' : s.kind === 'one reader'
+    ? `<p class="m-flag">Illegible in the print: of three blind readers, one read a letter in the square itself that the crossing words do not give. Say what the print has.</p>`
+    : `<p class="m-flag">Illegible in the print, and the crossing words give no one letter${by && Object.keys(by).length ? '' : ' (none fits)'}. "Can't tell" keeps the puzzle held.</p>`;
+  const typed = m && m.answer === 'misprint' && !(s.choices || []).some(c => sameAs(c, m)) ? m.correction : '';
+  $('card').innerHTML = `
+    <div class="head"><h2>${esc(s.date || s.pid)}${s.title ? ': ' + esc(s.title) : ''}, square ${esc(s.cell)}</h2>
+      ${s.published ? '<span class="tag pub">published</span>' : ''}
+      <a href="${esc(s.proof)}" target="_blank" rel="noopener">open it on the proof page</a>
+      <span class="hint">${at + 1} of ${vis.length}</span></div>
+    <div class="row">
+      <div class="crop"><canvas id="big"></canvas>
+        <span class="hint">The crop the blind readers saw (${esc(s.image)}, box ${esc(JSON.stringify(s.box))}), the square outlined. ${esc(s.read.context)}</span></div>
+      <div class="cands">${kindNote}${cands}
+        <div class="acts">
+          <label><kbd>T</kbd>${two ? 'misprint, another letter' : 'the print reads another letter'} <input id="other" maxlength="1" value="${esc(typed)}"></label>
+          <button id="cant" class="${m && m.answer === 'cannot tell' ? 'chosen' : ''}"><kbd>C</kbd>Can't tell: leave held</button>
+          <button id="back"><kbd>U</kbd>Take my answer back</button>
+          <label>Note <input id="note" style="width:18em;text-transform:none;font:inherit" value="${esc(m?.note || '')}"></label>
+        </div></div>
+    </div>
+    <div class="words"><h3>The answers through it (in our xd now, the square holds ${esc(s.now)})</h3>${word(s.across, s)}${word(s.down, s)}</div>
+    <div><h3>Answers</h3>${saidList(s)}</div>
+    <details><summary>The read's record</summary><p>Read ${esc(s.read.at)}, recorded by ${esc(s.read.by)}; ${s.read.readings.map(r => `${esc(r.by)}: ${esc(r.text)} (${esc(r.how)})`).join('; ')}. Packet version ${esc(s.xd)}.</p></details>`;
+  drawCrop($('big'), s, 360);
+  $('card').querySelectorAll('.cand').forEach(b => b.onclick = () => choose(s, s.choices[+b.dataset.j]));
+  $('cant').onclick = () => decide(s, 'cannot tell');
+  $('back').onclick = () => decide(s, 'undecided');
+  $('other').addEventListener('keydown', e => { if (e.key === 'Enter') { const v = e.target.value.trim().toUpperCase(); if (v && two && v !== s.read.letter) decide(s, 'misprint', v, s.read.letter); else if (v && !two) decide(s, 'print', '', v); } e.stopPropagation(); });
+  $('note').addEventListener('keydown', e => e.stopPropagation());
+}
+
+// An answer moves on at once and is saved behind it, in order, so a key pressed while one is saving goes to the square
+// on screen. Until saved, an answer shows as this person's (`pending`); one that fails is dropped and said.
+let queue = Promise.resolve();
+const choose = (s, c) => decide(s, c.answer, c.correction || '', c.letter);
+function decide(s, answer, correction = '', letter = '') {
+  const who = $('who').value.trim();
+  if (!who) { msg('Give your name first (top of the page).', 'err'); $('who').focus(); return; }
+  const row = {pub: L.pub, batch: L.batch || '', pid: s.pid, cell: s.cell, answer, correction: answer === 'misprint' ? correction : '',
+               letter: answer === 'print' || answer === 'misprint' ? (letter || s.read.letter) : '',
+               note: ($('note')?.value || '').trim(), who,
+               shown: {read: s.read.letter, read_at: s.read.at, xd: s.xd, letters: s.candidates.map(c => c.letter)}};
+  const before = visible();
+  const pending = {...row, user_id: LOCAL ? 'local:' + who : me, at: new Date().toISOString(), pending: true};
+  rows.push(pending);
+  if (answer !== 'undecided') {
+    const next = before.slice(before.findIndex(x => key(x) === key(s)) + 1).find(x => !answered(x)) || null;
+    const vis = visible();
+    at = next ? Math.max(0, vis.findIndex(x => key(x) === key(next))) : Math.min(at, Math.max(vis.length - 1, 0));
+  }
+  show();
+  queue = queue.then(() => save(row)).then(() => { pending.pending = false; if (!LOCAL) pending.user_id = me; msg(`Saved: ${s.pid} ${s.cell}`, 'ok'); render(); },
+    e => { rows.splice(rows.indexOf(pending), 1); msg(`Not saved (${s.pid} ${s.cell}): ` + (e.message || e), 'err'); render(); });
+}
+async function save(row) {
+  if (LOCAL) {
+    const r = await fetch('/api/square_calls', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(row)});
+    if (!r.ok) throw new Error((await r.json()).error);
+    return;
+  }
+  if (!sb) throw new Error('the site is not configured');
+  let {data: {session}} = await sb.auth.getSession();
+  if (!session) { const x = await sb.auth.signInAnonymously(); if (x.error) throw x.error; session = x.data.session; }
+  me = session.user.id;
+  const {error} = await sb.from('square_calls').insert(row);
+  if (error) throw error;
+}
+
+document.addEventListener('keydown', e => {
+  if (e.target.tagName === 'INPUT' || e.ctrlKey || e.metaKey || e.altKey) return;
+  const vis = visible(), s = vis[at];
+  if (e.key === 'j' || e.key === 'ArrowDown') { at = Math.min(at + 1, vis.length - 1); show(); }
+  else if (e.key === 'k' || e.key === 'ArrowUp') { at = Math.max(at - 1, 0); show(); }
+  else if (!s) return;
+  else if (/^[1-9]$/.test(e.key) && (s.choices || [])[+e.key - 1]) choose(s, s.choices[+e.key - 1]);
+  else if (e.key === 'c') decide(s, 'cannot tell');
+  else if (e.key === 'u') decide(s, 'undecided');
+  else if (e.key === 't') { e.preventDefault(); $('other').focus(); }
+  else return;
+  e.preventDefault();
+});
+load();
+</script>
+</body>
+</html>

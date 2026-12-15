@@ -58,6 +58,13 @@ Shipping a batch (design/ship.md):
     blitz proof-ready <pub> --packets <run's proof packets> --pid P [--pid ...] [--not-ready] [--note ...] [--write]
                                          the owner's Ready (or Not ready) on puzzles' proofs: a proof:<pid> record on the
                                          packet's version, his own or "Claude for the owner" as edition-publish; dry run without --write
+    blitz settle-squares build <pub> --packets <run's proof packets> [--out FILE]
+                                         the key squares where two blind readers agree on the print and something else says
+                                         another letter: settle-squares.json for /review/settle/ (formats/settle-squares.md)
+    blitz settle-squares serve --list FILE --packets DIR   the page on a local, auto-reloading server
+    blitz settle-squares publish --list FILE --packets DIR [--write]   the list and its key images onto R2
+    blitz settle-squares take-in <pub> --list FILE [--rows FILE] [--write]
+                                         the page's answers into the ledger as square:<pid>:<cell> records (dry run without --write)
 
 The run for one puzzle (design/rethink.md; formats/puzzle-folder.md), each step on one puzzle folder:
     blitz puzzle locate <folder> --packet DIR   puzzle.json from the old run's records (slice 1)
@@ -948,6 +955,63 @@ def cmd_proof_ready(a) -> None:
           f"{packets} --write` ships by it; commit and push the publication repo")
 
 
+def cmd_settle_squares(a) -> None:
+    """Squares to settle (src/blitz/settle.py, formats/settle-squares.md): build the list, serve the page locally,
+    or take the page's answers into the publication's ledger."""
+    from . import settle
+    from .work import Stop
+
+    try:
+        if a.step == "build":
+            if not a.pub or not a.packets:
+                raise Stop("build needs <pub> and --packets")
+            repo = Path(a.repo or f"../{a.pub}").resolve()
+            res = settle.build(Path(a.packets), a.pub, repo, a.batch or "", a.pid, Path(a.out) if a.out else None)
+            c = res["counts"]
+            print(f"{c['squares']} squares to settle in {c['puzzles']} puzzles ({c['published']} in published puzzles); "
+                  f"{len(res['left_out'])} reads left out (not agreed, or read from the word)")
+            print(f"wrote {Path(a.out) if a.out else Path(a.packets) / 'settle-squares.json'}")
+        elif a.step == "publish":
+            if not a.list or not a.packets:
+                raise Stop("publish needs --list and --packets")
+            keys = settle.publish(Path(a.list), Path(a.packets), dry_run=not a.write)
+            print(f"{'would put' if not a.write else 'put'} {len(keys)} files on R2: {keys[0]} and {len(keys) - 1} key images"
+                  + ("" if a.write else " (dry run: --write puts them)"))
+        elif a.step == "serve":
+            if not a.list or not a.packets:
+                raise Stop("serve needs --list and --packets")
+            settle.serve(Path(a.list), Path(a.packets), Path(a.rows or settle.LOCAL_ROWS), a.port)
+        else:
+            if not a.pub or not a.list:
+                raise Stop("take-in needs <pub> and --list")
+            repo = Path(a.repo or f"../{a.pub}").resolve()
+            if not (repo / "fixes").is_dir():
+                raise Stop(f"{repo} has no fixes/ folder (give --repo <the {a.pub} repo>)")
+            lst = json.loads(Path(a.list).read_text(encoding="utf-8"))
+            if lst.get("format") != settle.FORMAT or lst.get("pub") != a.pub:
+                raise Stop(f"{a.list} is not a {settle.FORMAT} list for {a.pub}")
+            if a.rows:
+                rows, source = settle.LocalRows(Path(a.rows)).rows(), f"local:{Path(a.rows).name}"
+                if not a.local_ok:
+                    raise Stop("rows from a local file are tests, not a person's word: give --local-ok to take them in anyway")
+            else:
+                rows, source = settle.site_rows(a.pub)
+            res = settle.take_in(repo, lst, [r for r in rows if r.get("pub") == a.pub], source, write=a.write)
+            from .ship import kind_of, rule_of
+            rule = rule_of(repo, lst.get("batch") or "")
+            for r in res["taken"]:
+                print(f"{r['square']['pid']} {r['square']['cell']}: {r['answer']}{' -> ' + r['correction'] if r.get('correction') else ''}"
+                      f" by {r['by']} ({kind_of(r, rule)})")
+            for k, why in res["refused"]:
+                print(f"refused {k}: {why}")
+            print(f"{len(res['taken'])} to take in, {res['already']} already in the ledger, {len(res['refused'])} refused")
+            if res["taken"]:
+                print(f"wrote them to {repo / 'fixes' / 'decisions.jsonl'}: commit and push the publication repo" if a.write
+                      else "dry run: --write appends them to the ledger")
+    except Stop as e:
+        raise SystemExit(f"blitz settle-squares: {e}")
+
+
 def cmd_ship_export(a) -> None:
     from . import ship
 
@@ -1270,6 +1334,22 @@ def main(argv=None) -> None:
     q.add_argument("--write", action="store_true", help="append the records to the ledger (default: say what would change)")
     q.add_argument("--json", action="store_true")
     q.set_defaults(fn=cmd_proof_ready)
+    q = sub.add_parser("settle-squares", help="the key squares where two blind readers agree on the print and something else "
+                                              "says another letter: build the list, serve the page locally, take its answers in")
+    q.add_argument("step", choices=("build", "serve", "publish", "take-in"))
+    q.add_argument("pub", nargs="?")
+    q.add_argument("--packets", "--proof", dest="packets", help="the run's proof packets")
+    q.add_argument("--repo", help="the publication's checkout (default ../<pub>)")
+    q.add_argument("--batch", help="the batch's name, for its ship rule")
+    q.add_argument("--pid", action="append", help="build: only these puzzles (repeatable)")
+    q.add_argument("--out", help="build: where to write the list (default <packets>/settle-squares.json)")
+    q.add_argument("--list", help="serve, take-in: the list (settle-squares.json)")
+    q.add_argument("--rows", help="serve: the local file standing in for the site's square_calls table (default "
+                                  "~/.blitz-local/square_calls.jsonl); take-in: take that file's rows instead of the site's")
+    q.add_argument("--local-ok", action="store_true", help="take-in: take a local file's rows (tests) anyway")
+    q.add_argument("--port", type=int, default=8766)
+    q.add_argument("--write", action="store_true", help="take-in: append the records to the ledger; publish: put the files on R2")
+    q.set_defaults(fn=cmd_settle_squares)
     q = sub.add_parser("edition-check", help="mechanical checks over every published edition as one pass: unknown squares, numbering, "
                                              "clues with no text, answers gxd has never seen, garbled notes, header outliers "
                                              "(formats/edition-check.md); the batch page lists what it finds")

@@ -39,6 +39,12 @@ Run `site/schema-6-key-squares.sql` once to switch it on.
 
 Where the cards come from: `blitz key-squares <packets> --pub <pub>` (see `src/blitz/squares.py`):
 
+**Squares to settle** (`/review/settle/?pub=<pub>&batch=<batch>`, since 2026-12-14): the key squares where two
+blind readers agree on the printed letter and something else says another; one at a time, the crop, each letter's
+source, and the print is right / a misprint / can't tell. Answers go to `square_calls`, one row per answer, never
+changed or deleted (run `site/schema-12-square-calls.sql` once). The list comes from `blitz settle-squares build`
+and `publish`; `take-in` brings the answers into the ledger (design/settle-squares.md, formats/settle-squares.md).
+
 - letters the OCR was unsure of, where the xd still has the OCR's letter (A left out: hand-lettered
   A's are flagged too often and almost always right);
 - the word check: an answer of 4+ letters that isn't a known crossword answer in gxd (the

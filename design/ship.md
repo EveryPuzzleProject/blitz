@@ -95,6 +95,12 @@ the quote; the public copy names `<owner> (blitz cli)` "the owner", as it names 
 account. This loosens the owner's Ready as it loosened Publish the edition: he can give it from a
 device where he isn't signed in, and the quote in the ledger is what an auditor checks it against.
 
+**Squares to settle** (since 2026-12-14, design/settle-squares.md): an answer on /review/settle/ (the print is
+right, a misprint corrected to another letter, can't tell) is a `square:<pid>:<cell>` record, and the same
+`kind_of` says whose it is: the owner's under one of the rule's `owner` names on the review site settles the
+square; anyone else's is a proposal shown beside it. A local server's test rows (`via: "local test"`) count for
+nobody.
+
 A Ready counts only for the version of the puzzle it was given on (the packet's `xd_fp`, or one
 of `xd_fp_same`). An AI reviewer's Not ready goes stale the same way (since 2026-11-11): once a
 run has changed the puzzle's xd, what the AI asked about the earlier version no longer holds it,

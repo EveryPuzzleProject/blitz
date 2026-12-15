@@ -120,6 +120,12 @@ PUZZLE_HEAD = (REVIEW_HEAD.replace("<title>Check old crosswords: Every Puzzle Pr
                                    "<title>A puzzle: Every Puzzle Project</title>")
                .replace(REVIEW_DESC, PUZZLE_DESC).replace("Help check old crosswords", "One old crossword, value by value")
                .replace(f"{SITE}/review/", f"{SITE}/review/puzzle/"))
+SETTLE_DESC = ("The answer-key squares of old crosswords where the print and the crossing words disagree: the crop of the "
+               "printed key and each letter's source, one square at a time. Part of the Every Puzzle Project.")
+SETTLE_HEAD = (REVIEW_HEAD.replace("<title>Check old crosswords: Every Puzzle Project</title>",
+                                   "<title>Squares to settle: Every Puzzle Project</title>")
+               .replace(REVIEW_DESC, SETTLE_DESC).replace("Help check old crosswords", "Squares to settle")
+               .replace(f"{SITE}/review/", f"{SITE}/review/settle/"))
 RESULTS_DESC = "What a publication's run shipped, held and waits on, what it cost, and how accurate it was, batch by batch."
 RESULTS_HEAD = (REVIEW_HEAD.replace("<title>Check old crosswords: Every Puzzle Project</title>",
                                     "<title>Results: Every Puzzle Project</title>")
@@ -131,6 +137,8 @@ def build(root: Path) -> Path:
     """The review pages and (once) a config to fill in:
     - docs/review/: the proof page (src/blitz/proof.html): check the finished puzzle against the scan;
     - docs/review/squares/: the key-squares page (squares.html): one doubtful answer-key square at a time;
+    - docs/review/settle/: squares to settle (settle.html): the key squares where the print and something else
+      disagree, one at a time, over a list on R2 (blitz settle-squares) and the square_calls table;
     - docs/review/batch/: the batch page (batch.html): a batch's puzzles sorted by what the pipeline found;
     - docs/review/puzzle/: the puzzle page and the call (puzzle.html, design/rethink.md section 4), over the puzzle
       folders' files on R2 (`blitz puzzle site-files`, under puzzles/) and the calls table;
@@ -180,6 +188,16 @@ def build(root: Path) -> Path:
     page = page.replace("<title>A puzzle</title>", PUZZLE_HEAD)
     (pz / "index.html").write_text(page, encoding="utf-8", newline="\n")
     (pz / "xd.js").write_bytes((Path(__file__).parent / "xd.js").read_bytes())   # the xd parser the page loads
+
+    st = out / "settle"
+    st.mkdir(parents=True, exist_ok=True)
+    page = (Path(__file__).parent / "settle.html").read_text(encoding="utf-8")
+    old = "<!--LOCAL-->"
+    assert old in page
+    # supabase-js: an answer is a row of the site's square_calls table (site/schema-12-square-calls.sql)
+    page = page.replace(old, '<script src="../config.js"></script>\n' f'<script src="{SUPABASE_JS}"></script>')
+    page = page.replace("<title>Squares to settle</title>", SETTLE_HEAD)
+    (st / "index.html").write_text(page, encoding="utf-8", newline="\n")
 
     rs = out / "results"
     rs.mkdir(parents=True, exist_ok=True)
