@@ -50,11 +50,21 @@ def given(p: dict) -> set[str]:
     return {page_name(pg, every) for pg in every}
 
 
+REREAD = "read on another key"   # a hold pair writes when a pin moves a read puzzle's key (located_by.held)
+
+
+def reread_hold(readings: list[int], key: dict) -> str:
+    """The hold on a puzzle whose voting readings were made on another key than the one pinned: decide holds it
+    until each is read again in its place (collect lifts it)."""
+    return (f"{REREAD}: reading(s) {', '.join(map(str, readings))} made before the pin to {key['scan']} leaf {key['leaf']} "
+            "(rules/pins.tsv): read again")
+
+
 def stale(puzzle: Path, cache: Path | None = None) -> list[int]:
     """The voting readings made from other pages than a reader is given now: the count located the puzzle again
     (a map shown more pages, say), so they are read again, each in its place (collect --supersedes). With the page
     cache, a page of the same name whose image is another (a key linked anew: still s2-leaf0000) counts too: a
-    reading records each page's image hash."""
+    reading records each page's image hash. So does a reading a pin's hold names (located_by.read_again, pair)."""
     p = F.load(puzzle, "puzzle.json") or {}
     now = given(p)
     every = p.get("pages", []) + candidates(p) if p else []
@@ -64,10 +74,11 @@ def stale(puzzle: Path, cache: Path | None = None) -> list[int]:
             img = image_of(Path(cache), pg)
             if img.exists():
                 shas[page_name(pg, every)] = F.sha(img)
+    again = set((p.get("located_by") or {}).get("read_again") or [])   # named by a pin's hold (pair)
     out = []
     for n in F.voting(puzzle):
         rec = (F.load(puzzle, f"readings/{n}.json") or {}).get("pages") or {}
-        if set(rec) != now or any(rec.get(k) and rec[k] != v for k, v in shas.items()):
+        if n in again or set(rec) != now or any(rec.get(k) and rec[k] != v for k, v in shas.items()):
             out.append(n)
     return out
 
@@ -201,6 +212,18 @@ def collect(puzzle: Path, task: Path, n: int, model: str, tokens: int | None, se
         if supersedes not in old:
             raise ValueError(f"reading {supersedes} does not vote (the voting pair is {old})")
         p["voting"] = [n if k == supersedes else k for k in old]
+        F.save(puzzle, "puzzle.json", p)
+    lb = p.get("located_by") or {}
+    if lb.get("read_again") and not set(lb["read_again"]) & set(F.voting(puzzle)):
+        # every reading made on another key than the pinned one has been read again in its place: the hold is lifted
+        lb["held"] = [h for h in lb.get("held") or [] if not h.startswith(REREAD)]
+        if not lb["held"]:
+            lb.pop("held")
+            if p["state"] == "held":   # held by a decide run on the old readings: read now, decided again (settle)
+                p["state"] = "located"
+        p.setdefault("log", []).append({"at": F.now(), "step": "read", "tool": F.TOOL,
+                                        "says": f"read again on the pinned key in place of reading(s) "
+                                                f"{', '.join(map(str, lb.pop('read_again')))}: the hold '{REREAD}' lifted"})
         F.save(puzzle, "puzzle.json", p)
     voting = [k for k in F.readings(puzzle) if (F.load(puzzle, f"readings/{k}.json") or {}).get("role") == "reader"]
     F.log(puzzle, "read", f"reading {n} by {model} ({role})" + (f", in place of reading {supersedes}" if supersedes is not None else ""),

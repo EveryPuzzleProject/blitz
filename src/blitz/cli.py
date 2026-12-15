@@ -624,6 +624,8 @@ def _edition_line(r: dict | None, repo: Path) -> None:
         print(f"  {c['xdid']}: made again from {c['now']} (was {c['was'] or 'nothing'})")
     if r.get("removed"):
         print(f"  withdrawn, edition file removed: {', '.join(r['removed'])}")
+    for h, xs in sorted((r.get("notes_other") or {}).items()):  # a notes block the edition keeps without knowing it: to be decided
+        print(f"  notes block kept, of no known kind: {h!r} in {len(xs)}: {', '.join(xs[:5])}" + (" ..." if len(xs) > 5 else ""))
 
 
 def cmd_scan_audit(a) -> None:
