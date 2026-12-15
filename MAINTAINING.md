@@ -276,7 +276,7 @@ measures each task's usage from its subagent's transcript. (Not `claude -p`: tha
 resumes from disk, so after any stop run the same command again. Add the issues' scans to sources.tsv first.
 
 ```bash
-blitz drive ../games --issues 1986-01-01 1986-02-01 --batch games-1986 --xword-ocr ../xword-ocr-v1.1.0 --device cuda \
+blitz drive ../games --issues 1986-01-01 1986-02-01 --batch games-1986 --xword-ocr ../xword-ocr-v1.1.1 --device cuda \
   --stages harvest map pair batch read settle adjudicate ship results
 ```
 

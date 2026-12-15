@@ -1621,7 +1621,7 @@ def test_pinned_from_twice_is_pinned_from_once():
 
 def test_xword_ocr_trace_words_and_division_are_the_ones_pinned_from_expects():
     """pinned_from recognises xword-ocr trace's words for an area divided evenly and divides a pinned box as it does:
-    the pinned toolset's (xword-ocr 1.1.0) wording and numbers, read from its source."""
+    the pinned toolset's (xword-ocr 1.1.1) wording and numbers, read from its source."""
     from blitz import toolset
     from blitz.run import trace as T
     try:
