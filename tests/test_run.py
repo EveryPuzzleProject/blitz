@@ -730,3 +730,64 @@ def test_blitz_puzzle_traces_with_the_store_beside_its_cache_unless_given_one(tm
     home = Path.home() / "Projects" / "xword-ocr" / ".cache"
     assert seen == [(cache.parent / "artifacts", cache), (tmp_path / "given", cache), (home / "artifacts", home / "ia")]
     assert trace.store_for(cache) == cache.parent / "artifacts" and trace.store_for(cache, "x") == Path("x")
+
+
+def test_a_new_toolset_that_finds_the_same_boxes_keeps_trace_json_and_records_its_look(tmp_path, monkeypatch):
+    """xword-ocr 1.1.1 (trace/4 there): a new stamp traces again, but when values, squares and pages are the same,
+    trace.json stays byte for byte, so checks and decide stay standing (a settled puzzle too); trace_recheck.json and
+    a log line say which toolset looked and when, and that toolset is not run on the puzzle again."""
+    d = make(tmp_path, HEAD + GRID + CLUES, HEAD + GRID + CLUES)
+    calls, box = [], {"v": [1, 2, 3, 4]}
+
+    def fake_tool(rq, records, store, legacy, xo, grid=None):
+        calls.append(stamp["stamp"])
+        v = {i["id"]: {"tightness": "tight", "boxes": [{"page": 0, "box": box["v"]}]} for i in rq["items"]}
+        return {"tool": stamp["stamp"], "version": "trace/3" if stamp["stamp"].endswith("1.0.0") else "trace/4",
+                "pages": {}, "squares": {"grid": {"tightness": "tight"}}, "values": v}
+    monkeypatch.setattr(trace, "run_tool", fake_tool)
+    monkeypatch.setattr(trace.toolset, "pinned", lambda p=None: tmp_path)
+    stamp = {"stamp": "xword-ocr==1.0.0", "release": True}
+    monkeypatch.setattr(trace.toolset, "stamp_of", lambda c: stamp)
+    compare.run(d)
+    trace.run(d, tmp_path, tmp_path, tmp_path)
+    checks.run(d)
+    decide.run(d)
+    before = (d / "trace.json").read_bytes()
+    stamp = {"stamp": "xword-ocr==1.1.1", "release": True}
+    trace.run(d, tmp_path, tmp_path, tmp_path)
+    assert calls == ["xword-ocr==1.0.0", "xword-ocr==1.1.1"]           # the new toolset did trace again
+    assert (d / "trace.json").read_bytes() == before                     # and the file is as it was
+    rc = F.load(d, trace.RECHECK)
+    assert rc["made_by"] == "xword-ocr==1.0.0" and [r["toolset"] for r in rc["rechecks"]] == ["xword-ocr==1.1.1"]
+    assert rc["rechecks"][0]["version"] == "trace/4" and rc["rechecks"][0]["at"]
+    assert "the same boxes" in F.load(d, "puzzle.json")["log"][-1]["says"]
+    decide._fresh(d, 1, 2)                                               # nothing downstream is stale: decide runs
+    assert not F.changed_inputs(d, F.load(d, "puzzle.json")["decision"]["inputs"])
+    trace.run(d, tmp_path, tmp_path, tmp_path)
+    assert len(calls) == 2                                               # that toolset's look stands: run once
+    # a box that moves under the next toolset: trace.json is written as before, the re-check record goes with the old file
+    stamp, box["v"] = {"stamp": "xword-ocr==1.1.2", "release": True}, [1, 2, 3, 5]
+    trace.run(d, tmp_path, tmp_path, tmp_path)
+    assert len(calls) == 3 and (d / "trace.json").read_bytes() != before
+    assert F.load(d, "trace.json")["toolset"] == "xword-ocr==1.1.2" and not (d / trace.RECHECK).exists()
+    assert any("trace.json" in x for x in F.changed_inputs(d, F.load(d, "puzzle.json")["decision"]["inputs"]))
+
+
+def test_a_new_toolset_with_a_moved_box_writes_trace_json_again(tmp_path, monkeypatch):
+    d = make(tmp_path, HEAD + GRID + CLUES, HEAD + GRID + CLUES)
+    box = {"v": [1, 2, 3, 4]}
+
+    def fake_tool(rq, records, store, legacy, xo, grid=None):
+        v = {i["id"]: {"tightness": "tight", "boxes": [{"page": 0, "box": box["v"]}]} for i in rq["items"]}
+        v["clue:A1"]["tightness"] = box.get("t", "tight")
+        return {"tool": stamp["stamp"], "version": "trace/4", "pages": {}, "squares": {}, "values": v}
+    monkeypatch.setattr(trace, "run_tool", fake_tool)
+    monkeypatch.setattr(trace.toolset, "pinned", lambda p=None: tmp_path)
+    stamp = {"stamp": "xword-ocr==1.1.0", "release": True}
+    monkeypatch.setattr(trace.toolset, "stamp_of", lambda c: stamp)
+    trace.run(d, tmp_path, tmp_path, tmp_path)
+    stamp, box["t"] = {"stamp": "xword-ocr==1.1.1", "release": True}, "loose"   # A23's kind of change: tight to loose
+    out = trace.run(d, tmp_path, tmp_path, tmp_path)
+    assert out["toolset"] == "xword-ocr==1.1.1" and F.load(d, "trace.json")["values"]["clue:A1"]["tightness"] == "loose"
+    assert not (d / trace.RECHECK).exists()
+    assert "loose 1" in F.load(d, "puzzle.json")["log"][-1]["says"]
