@@ -2697,40 +2697,58 @@ def plan(repo: Path, proof_root: Path, rule: Rule, batch: str = "", site: dict |
         now = f.read_text(encoding="utf-8") if f.exists() else None
         if now is not None and ours and now != x["text"]:
             x["text"] = in_header_order(x["text"], now)  # its headers where the shipped file has them: a move is no change
-        heads, base, unread = [], x["text"], x["text"]
-        if now is not None and ours and now != x["text"]:
+        # key letters illegible in the print whose note (INFERRED_HEAD) the shipped xd doesn't have yet: a change to a
+        # shipped xd, made only with --reform (blitz #228 review), the reason kept in its provenance row (`inferred_added`)
+        added = inferred_added(x, now) if now is not None and ours else None
+        bare = added["bare"] if added else x["text"]
+        heads, base, unread = [], bare, bare
+        if now is not None and ours and now != bare:
             # printed lines read again from their crops since it shipped (a reading fix, recorded in the packet): shipped
             # again for that reason, its own, said in the provenance row (`reread`); compared without them for the rest
-            unread, undone = undo_reads(x["text"], packs[pid]["review"])
+            unread, undone = undo_reads(bare, packs[pid]["review"])
             if undone:
                 x["reread"] = {"why": "printed line(s) read again from the crop and corrected: " + "; ".join(
                     f"{r['line']} \u201c{r['was']}\u201d \u2192 \u201c{r['now']}\u201d, recorded by {r['by']}" for r in undone),
                     "lines": [{k: r[k] for k in ("key", "was", "now", "by", "at")} for r in undone], "was": fingerprint(now)}
-            heads, base = rule_headers_added(x["text"], now, rule_headers(packs[pid]["ocr"]))
+            heads, base = rule_headers_added(bare, now, rule_headers(packs[pid]["ocr"]))
             base = without_rule_notes(base, x["rule_notes"]) if x.get("rule_notes") else base
             base = undo_reads(base, packs[pid]["review"])[0]
         if unread == now:  # the reads alone: nothing a rule gives is new
-            heads, base = [], x["text"]
-        if now is not None and ours and now != x["text"] and (heads or x.get("rule_notes")) and base == now:
+            heads, base = [], bare
+        if now is not None and ours and now != x["text"] and (heads or x.get("rule_notes") or added) and base == now:
             # shipped, and the publication's rules alone would change its xd (header lines they give where it had none:
             # the standing Feature, Byline, Author; printed notes they place): a change to a shipped xd, made only when the
             # person shipping says so (--reform), the reason kept in its provenance row
+            notes = x.get("rule_notes") if unread != now else []  # placed by a rule, and not in the shipped xd yet
             gave = ", ".join(f"{h['header']}: {h['value']}" for h in heads)
-            placed = "; ".join(repr(n["text"]) for n in x.get("rule_notes") or [])
+            placed = "; ".join(repr(n["text"]) for n in notes or [])
             said = ([f"give it {gave}"] if heads else []) + (
-                [f"place {len(x['rule_notes'])} printed note(s) in its xd ({placed})"] if x.get("rule_notes") else [])
-            why = (f"the publication's rules {' and '.join(said)}: "
-                   + "; ".join(dict.fromkeys(r["rule"] for r in [*heads, *(x.get("rule_notes") or [])] if r["rule"])))
+                [f"place {len(notes)} printed note(s) in its xd ({placed})"] if notes else [])
+            rules_why = (f"the publication's rules {' and '.join(said)}: "
+                         + "; ".join(dict.fromkeys(r["rule"] for r in [*heads, *(notes or [])] if r["rule"]))) if said else ""
+            why = "; ".join(w for w in (rules_why, added["why"] if added else "") if w)
             if not reform:
                 row.update(status="shipped", reason="", why=f"in xd/ as {xdid}: {(prov[pid].get('shipped') or {}).get('why', '')}; "
                            f"not shipped again: {why}; ship with --reform to put them in the shipped xd")
-                row["reform"] = {"pending": True, "why": why}
+                row["reform"] = {"pending": True, "why": why, **({"inferred": added["keys"]} if added else {})}
                 x.pop("reread", None)  # not shipped again: the reads wait with the rest
+                if added:  # nor the note's new squares: their records and list wait with it, so the as-shipped record is the shipped xd's
+                    new = set(added["keys"])
+                    x["edit_records"] = [h for h in x.get("edit_records") or [] if not (h.get("class") == INFERRED and h["key"] in new)]
+                    row["inferred"] = [h for h in row.get("inferred") or [] if h["key"] not in new]
+                    if not row["inferred"]:
+                        row.pop("inferred")
                 x["text"] = now  # what it ships as stays the shipped file (its as-shipped record, the edition's transcription)
                 continue
-            every = rule_headers_in(x["text"], rule_headers(packs[pid]["ocr"]), {h["header"] for h in heads})
-            x["reform"] = {"why": why, **({"headers": every} if every else {}),
-                           **({"notes": x["rule_notes"]} if x.get("rule_notes") else {}), "was": fingerprint(now)}
+            if said:  # what the rules give: the reform's record (the note on inferred letters has its own, below)
+                every = rule_headers_in(x["text"], rule_headers(packs[pid]["ocr"]), {h["header"] for h in heads})
+                x["reform"] = {"why": rules_why, **({"headers": every} if every else {}),
+                               **({"notes": x["rule_notes"]} if x.get("rule_notes") else {}), "was": fingerprint(now)}
+            if added:
+                added["reform"] = True
+        if added:  # shipped again with the note: why, the squares, the old xd's fingerprint; with --reform when that alone changed it
+            x["inferred_added"] = {"why": added["why"], "keys": added["keys"], "was": fingerprint(now),
+                                   **({"reform": True} if added.get("reform") else {})}
         if now is not None and now == x["text"] and ours:
             row.update(status="shipped", reason="", why=f"in xd/ as {xdid}: {(prov[pid].get('shipped') or {}).get('why', '')}")
         elif f.exists() and not ours and xdid not in rule.replace:
@@ -2747,7 +2765,9 @@ def plan(repo: Path, proof_root: Path, rule: Rule, batch: str = "", site: dict |
             row.update(status="shippable", reason="", why=x["standing"]["why"] + (
                 f"; replaces xd/{xdid}.xd, shipped from {x['replaces']['pid'] or 'another source'}" if x.get("replaces") else "")
                 + (f"; shipped again (--reform): {x['reform']['why']}" if x.get("reform") else "")
-                + (f"; shipped again: {x['reread']['why']}" if x.get("reread") else ""))
+                + (f"; shipped again: {x['reread']['why']}" if x.get("reread") else "")
+                + (f"; shipped again{' (--reform)' if x['inferred_added'].get('reform') else ''}: {x['inferred_added']['why']}"
+                   if x.get("inferred_added") else ""))
     for row in rows:  # a puzzle shipped earlier that the rule now holds: still in xd/, and said so
         p = prov.get(row["pid"])
         if row["status"] == "held" and p and (repo / "xd" / f"{p['xdid']}.xd").exists():
@@ -2838,6 +2858,11 @@ NOTES_HEAD = "Answer key corrected:"  # the xd notes block ship writes: one line
 EDIT_STAGE = "proof review"
 READING, UNCLASSED, DECISION, KEY_FIX = "reading", "unclassed", "decision", "key correction"  # an applied edit's class
 TYPED = "typed"  # a clue a person typed where the packet had no text for it (filled_by): nothing was read, so not a reading fix
+INFERRED = "inferred from the words"  # an applied edit's class: a key letter illegible in the print, taken from its crossing words
+INFERRED_HEAD = "Answer key illegible:"  # the xd notes block ship writes: one line per key letter inferred from its words
+INFERRED_STAGE = "inferred from the words"
+INFERRED_VIA = ("recorded in the packet by xword-ocr record-reads: illegible in the key (three blind readers, no two alike "
+                "in the square), the only letter its crossing words take")
 TYPED_HEAD = "Typed by hand:"  # the xd notes block ship writes: one line per clue a person typed where none was read
 # Whose misprint marks take effect: the owner's and the AI proof reviewer's (2026-11-11), and since 2026-11-13 any
 # person's (Rule.marks "people", the default; counts_for). With Rule.marks "owner", a helper's or a guest's is a
@@ -3635,6 +3660,79 @@ def read_in_records(ocr: dict, pid: str = "") -> list[dict]:
     return out
 
 
+def inferred_squares(review: dict, text: str, pid: str = "") -> tuple[list[str], list[dict]]:
+    """The key letters that ship inferred, not read (owner, 2026-12-14, "yes go ahead with the three-part solution for
+    conflicts", part ii; his 2026-12-08 precedent: letter fixes publish unconfirmed with a note): each square the packet
+    records as illegible (review.json's illegible['cell:...'], xword-ocr record-reads) with a letter its crossing words
+    give, where the xd that ships has that letter. Returns (the notes for the xd's INFERRED_HEAD block, the edit
+    records: class INFERRED). A square whose shipped letter is another (a reviewer's edit) has neither: triage holds
+    that puzzle (key-corrected-unread)."""
+    _, grid, _ = _read(text)
+    notes, recs = [], []
+    for key, row in sorted((review.get("illegible") or {}).items(),
+                           key=lambda kv: tuple(int(n) for n in re.findall(r"\d+", kv[0]))):
+        m = re.fullmatch(r"cell:r(\d+)c(\d+)", key)
+        letter = str(row.get("letter") or "").upper() if isinstance(row, dict) else ""
+        if not (m and letter):
+            continue
+        r, c = int(m[1]) - 1, int(m[2]) - 1
+        if not (r < len(grid) and c < len(grid[r]) and grid[r][c] == letter):
+            continue
+        note = str(row.get("note") or f"The answer key's square {key[5:].upper()} is illegible in the print; its letter "
+                   f"{letter} is inferred from the crossing words, not read.").rstrip()
+        note += " No person has confirmed it."
+        notes.append(note)
+        recs.append({"key": key, "what": "key square", "class": INFERRED, "before": str(row.get("was") or ""), "after": letter,
+                     "by": str(row.get("by") or ""), "kind": "ai", "via": INFERRED_VIA, "at": str(row.get("at") or ""),
+                     "stage": INFERRED_STAGE, "note": note, "words": row.get("words") or {},
+                     "evidence": {"proof": f"{PROOF_PAGE}{pid}&k={key}", **({"image": row["image"], "box": row["box"]} if row.get("box") else {}),
+                                  "readings": row.get("readings") or [], "fits": row.get("fits") or [],
+                                  **({"key_read": row["key_read"]} if row.get("key_read") else {})}})
+    return notes, recs
+
+
+def inferred_block(text: str) -> str:
+    """The INFERRED_HEAD block of an xd's notes (its head line and its lines, up to the next blank line), or ""."""
+    t = text.replace("\r\n", "\n")
+    i = 0 if t.startswith(INFERRED_HEAD + "\n") else t.find("\n" + INFERRED_HEAD + "\n") + 1
+    if i == 0 and not t.startswith(INFERRED_HEAD + "\n"):
+        return ""
+    j = t.find("\n\n", i)
+    return t[i:j if j >= 0 else len(t)].rstrip("\n")
+
+
+def inferred_added(x: dict, now: str) -> dict | None:
+    """For a shipped puzzle (now: its shipped xd), what the xd as it would ship changes in its INFERRED_HEAD note: a
+    new note, a square added to the note it has, a line reworded or gone. {bare: the text with the shipped xd's note
+    in place of its own (so what else changed is judged without the note), keys: the squares new to the note, why};
+    None when the note is the shipped one (blitz #228 review: any change to the note waits for --reform)."""
+    inf = x["row"].get("inferred") or []
+    new, old = (INFERRED_HEAD + "\n" + "\n".join(h["note"] for h in inf)) if inf else "", inferred_block(now)
+    if new == old or (new and new not in x["text"]):
+        return None
+    had = set(old.split("\n")[1:]) if old else set()
+    keys = [h["key"] for h in inf if h["note"] not in had]
+    gone = had - {h["note"] for h in inf}
+    if new and old:
+        bare = x["text"].replace(new, old, 1)
+    elif new:
+        bare = without_block(x["text"], new)
+    else:
+        bare = with_notes(x["text"], old.split("\n")[1:], INFERRED_HEAD)
+    why = ([f"the answer key's square(s) {', '.join(k[5:].upper() for k in keys)}, illegible in the print, ship inferred from "
+            f"the crossing words, said in {'its' if old else 'a new'} \u201c{INFERRED_HEAD}\u201d note (xword-ocr record-reads)"] if keys else []) + (
+           [f"{len(gone)} line(s) of its \u201c{INFERRED_HEAD}\u201d note change or go"] if gone else [])
+    return {"bare": bare, "keys": keys, "why": "; ".join(why)}
+
+
+def without_block(text: str, block: str) -> str:
+    """An xd's text without one notes block ship added (with_notes): the block and the blank lines before it."""
+    for sep in ("\n\n\n", "\n\n"):
+        if sep + block + "\n" in text:
+            return text.replace(sep + block + "\n", "\n", 1)
+    return text
+
+
 def _record_edits(passing: dict, packs: dict, rule: Rule) -> None:
     """Every passing puzzle's xd as it ships (a clue's or header's misprint as printed, a misprinted key letter
     corrected and noted), its edit records and its corrections; a puzzle with an edit that has no whole record
@@ -3679,6 +3777,13 @@ def _record_edits(passing: dict, packs: dict, rule: Rule) -> None:
         reads = read_records(packs[pid]["review"], packs[pid]["xd"], e["text"], pid, {h["key"] for h in e["records"]})
         x.update(edit_records=read_in_records(packs[pid]["ocr"], pid) + reads + e["records"], corrections=e["corrections"], notes=e["notes"], text=e["text"],
                  proposals=e.get("proposals") or [])
+        # a key letter illegible in the print ships as its crossing words give it, said in the xd's notes and kept on
+        # the list to return to (blitz inferred-squares)
+        inf_notes, inf_recs = inferred_squares(packs[pid]["review"], x["text"], pid)
+        if inf_notes:
+            x["text"] = with_notes(x["text"], inf_notes, INFERRED_HEAD)
+            x["edit_records"] = x["edit_records"] + inf_recs
+            x["row"]["inferred"] = [{"key": h["key"], "letter": h["after"], "words": h["words"], "note": h["note"]} for h in inf_recs]
         if x["proposals"]:
             x["row"]["proposals"] = [{k: p[k] for k in ("key", "printed", "meant", "what", "says", "status", "kind")} for p in x["proposals"]]
         # what the packet's puzzle.xd doesn't show: the ship record carries it, the proof page draws it
@@ -3719,6 +3824,21 @@ def backfill(repo: Path, p: dict, today: str = "") -> list[dict]:
 
 
 # ---- writing -------------------------------------------------------------------------------
+
+def inferred_list(repo: Path) -> list[dict]:
+    """The list to return to (owner, 2026-12-14): every key letter that shipped inferred from its crossing words, not
+    read (an edit record of class INFERRED in a standing provenance row): {xdid, pid, key, letter, words, readings,
+    proof (the row on the proof page), note, at}."""
+    out = []
+    for r in provenance(repo):
+        for h in (r.get("edits") or {}).get("records") or []:
+            if h.get("class") == INFERRED:
+                ev = h.get("evidence") or {}
+                out.append({"xdid": r["xdid"], "pid": r.get("pid", ""), "key": h["key"], "letter": h.get("after", ""),
+                            "words": h.get("words") or {}, "readings": ev.get("readings") or [], "proof": ev.get("proof", ""),
+                            "note": h.get("note", ""), "at": h.get("at", "")})
+    return sorted(out, key=lambda x: (x["pid"], x["key"]))
+
 
 def provenance(repo: Path) -> list[dict]:
     """provenance.jsonl's standing rows: the last one written for each xdid."""
@@ -3793,6 +3913,7 @@ def write(repo: Path, p: dict, today: str = "") -> dict:
                **({"replaces": x["replaces"]} if x.get("replaces") else {}),  # the earlier ship of this xdid it took the place of
                **({"reform": x.get("reform") or x["rules_kept"]} if x.get("reform") or x.get("rules_kept") else {}),  # shipped again with --reform: why, the rule-given headers (every one in the xd, `added` those it put there) and notes, the old xd's fingerprint; or that record carried from the earlier row (`carried`) when it ships again for another reason
                **({"reread": x["reread"]} if x.get("reread") else {}),  # shipped again for printed lines read again from their crops: why, the lines, the old xd's fingerprint
+               **({"inferred_added": x["inferred_added"]} if x.get("inferred_added") else {}),  # shipped again with the note on key letters illegible in the print (INFERRED_HEAD): why, the squares, the old xd's fingerprint
                "check": x["row"]["check"], "codes": x["row"]["codes"],
                "sources": {k: _header(x["text"], h) for k, h in (("grid", "Source"), ("clues", "Clue-Source"), ("key", "Solution-Source"))
                            if _header(x["text"], h)},
@@ -4152,6 +4273,8 @@ def as_shipped(p: dict, rec: dict, public: bool = True) -> dict[str, dict]:
             "proposals": [pub(q) for q in x.get("proposals", [])],
             # clues a person typed where no text was read: in the xd's notes too (TYPED_HEAD)
             "typed": [pub(t) for t in x.get("typed") or []],
+            # key letters illegible in the print, shipped as their crossing words give them: in the xd's notes too (INFERRED_HEAD)
+            "inferred": (x.get("row") or {}).get("inferred") or [],
             # its grade, as the record's row has it: how far to trust this text, the doubts left open, the gaps named
             "grade": grade_record(row),
             "printed": _printed(pk["ocr"], pk["review"], {k: v for k, v in (x.get("edit_values") or {}).items() if k in x["edits"]}),

@@ -201,6 +201,39 @@ Claude") and outlines the square; a changed square's history credits its reader.
 `key-read-by-agent` (it holds nothing), and the reads settle the key's doubts they cover (xword-ocr triage.py,
 `settle_key_reads`).
 
+**Squares two readers don't settle** (the owner, 2026-12-14, "yes go ahead with the three-part solution for
+conflicts"). The rules:
+- **The third reader.** xword-ocr `key-reads third` cuts the same crop again for a third blind reader. If two of the
+  three read one letter in the square itself, that settles it: the `supplied` row has three `readings`,
+  `decided: "2 of 3"` and `text` (the letter); `agree` is true only when all three are alike.
+- **Clearly read.** The print clearly reads a letter when two readers read it in the square itself. That is a reading,
+  whatever the crossing words need; if it conflicts with them, the puzzle is held for a person.
+- **Illegible.** A square is illegible when it has three readings and no two of them alike in the square ("?" is never
+  alike). It is recorded in `illegible['cell:r1c14']`, never in `supplied`. The row's fields:
+  - `image: "answers.png"`, `box` (the crop the readers saw), `square`;
+  - `readings`: three `{text, by, how}`;
+  - `letter`: the only letter A–Z that makes every crossing word an answer gxd has, or null;
+  - `words` (`{label: word}`) and `fits` (the letters that fit);
+  - `note`, `by`, `at`, `key_read`, `was`;
+  - `word_letter` and `against`, when there is a conflict (below).
+- **An inferred letter.** When `letter` is set, it is in the xd (`corrections`, `cell_changes`), marked as inferred, not
+  read. Triage counts it as `key-square-inferred` and doesn't hold the puzzle. `blitz ship` adds the row's note to the
+  shipped xd under `Answer key illegible:` with "No person has confirmed it.", records it as class
+  `inferred from the words`, and lists it in `blitz inferred-squares <pub>`.
+  A puzzle shipped before its square was recorded keeps its shipped xd: it stays shipped, its batch record
+  saying what `--reform` would add, and ships again with the note only under `--reform`. Its provenance row then
+  carries `inferred_added: {why, keys, was: the old xd's fingerprint}` (blitz #228 review).
+- **A conflict.** Even one reading in the square of a letter other than the words' blocks the inference (the PM,
+  2026-12-14, pending the owner): `letter` is null, with `word_letter` and `against` (the differing readings). Triage
+  holds it as `key-square-conflict`, and a person decides from the reading, the crop and the word's letter.
+- **For a person.** When the words take no letter or several, triage holds the square as `key-square-illegible`.
+
+`check-format` checks these rows. The proof page draws each with its crop, beside the squares read.
+
+A pattern for a person to judge on the page, not one the code assumes: in the Collegian key's font (1979), W may read
+as N. One reader read N in the square where the words need W (1979-10-17 r9c12 SWEDE, 1979-12-04 r10c4 STEWARDS), and
+1979-12-14 r9c5 had the same split (?, N, ?).
+
 A typed clue is written only with its source crop (2026-11-26); `check-format` notes a packet made
 before that, whose unsourced typed clues were written. What holds is the source, not the
 agreement (the owner, 2026-11-26): a typed clue with a recorded crop is triage's
