@@ -1153,7 +1153,8 @@ def main(argv=None) -> None:
     q.add_argument("--write", action="store_true", help="write the xd files, ledger records, provenance and the ship record")
     q.add_argument("--reform", action="store_true",
                    help="ship again a shipped puzzle whose xd the publication's rules alone change (a printed note a note_line "
-                        "rule places), the reason kept in its provenance row; without it such a puzzle stays as shipped")
+                        "rule places; the note on key letters illegible in the print, recorded after it shipped), the reason "
+                        "kept in its provenance row; without it such a puzzle stays as shipped")
     q.add_argument("--backfill-records", action="store_true",
                    help="list the provenance rows that give edit records to puzzles shipped before ship kept them; with "
                         "--write, append them (nothing else is written, no xd is touched)")

@@ -220,6 +220,9 @@ conflicts"). The rules:
   read. Triage counts it as `key-square-inferred` and doesn't hold the puzzle. `blitz ship` adds the row's note to the
   shipped xd under `Answer key illegible:` with "No person has confirmed it.", records it as class
   `inferred from the words`, and lists it in `blitz inferred-squares <pub>`.
+  A puzzle shipped before its square was recorded keeps its shipped xd: it stays shipped, its batch record
+  saying what `--reform` would add, and ships again with the note only under `--reform`. Its provenance row then
+  carries `inferred_added: {why, keys, was: the old xd's fingerprint}` (blitz #228 review).
 - **A conflict.** Even one reading in the square of a letter other than the words' blocks the inference (the PM,
   2026-12-14, pending the owner): `letter` is null, with `word_letter` and `against` (the differing readings). Triage
   holds it as `key-square-conflict`, and a person decides from the reading, the crop and the word's letter.

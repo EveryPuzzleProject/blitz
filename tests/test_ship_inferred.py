@@ -78,3 +78,52 @@ def test_the_proof_page_draws_illegible_squares_and_three_readings():
     page = (Path(__file__).resolve().parents[1] / "src" / "blitz" / "proof.html").read_text(encoding="utf-8")
     assert "illegibleRows()" in page and "rev.illegible" in page and "A conflict for a person" in page
     assert "const readLetter = v => String(v.text ||" in page
+
+
+def test_a_shipped_puzzle_takes_the_note_only_with_reform_and_says_why(tmp_path):
+    """blitz #228 review, must-fix 1: an already-shipped puzzle whose packet gains an illegible row isn't rewritten by
+    the next ship --write; it stays as shipped and says what --reform would do. With --reform it ships again, the
+    reason in its provenance row (`inferred_added`, and the reform's why)."""
+    repo, proofs, p = shipped(tmp_path, said(PERSON, SITE, {}))
+    write(repo, p, "2026-12-13")
+    first, was = xd_of(repo), provenance(repo)[0]["xd"]
+    p = _illegible(repo, proofs)
+    [row] = [r for r in p["rows"] if r["pid"] == P]
+    assert row["status"] == "shipped" and row["reform"]["pending"] and "ship with --reform" in row["why"]
+    assert INFERRED_HEAD in row["reform"]["why"] and "R2C2" in row["reform"]["why"]
+    assert row["reform"]["inferred"] == ["cell:r2c2"] and "inferred" not in row   # what ships is the shipped xd
+    assert not [h for h in p["passing"][P]["edit_records"] if h["class"] == INFERRED]
+    write(repo, p, "2026-12-14")
+    assert xd_of(repo) == first and len(provenance(repo)) == 1     # nothing re-shipped without --reform
+    p = plan(repo, proofs, BOTH, "b", reform=True)
+    [row] = [r for r in p["rows"] if r["pid"] == P]
+    assert row["status"] == "shippable" and "shipped again (--reform)" in row["why"]
+    write(repo, p, "2026-12-15")
+    assert INFERRED_HEAD in xd_of(repo) and xd_of(repo).startswith(first.rstrip("\n"))
+    last = provenance(repo)[-1]
+    assert last["inferred_added"]["keys"] == ["cell:r2c2"] and last["inferred_added"]["reform"]
+    assert "reform" not in last                                        # no rule changed it: the note has its own record
+    assert last["inferred_added"]["was"] == was and last["xd"] != was
+    p = plan(repo, proofs, BOTH, "b")                                  # shipped with the note: nothing new
+    [row] = [r for r in p["rows"] if r["pid"] == P]
+    assert row["status"] == "shipped" and "reform" not in row
+
+
+def test_a_rules_note_already_shipped_isnt_named_again_and_its_record_is_carried(tmp_path):
+    """The Collegian's case (1980-05-15, scratch check of #228): the rule's printed note is in the shipped xd already
+    (a --reform ship); the inferred note is all that's new, and all the reason names."""
+    from blitz.ship import AGENT
+    from test_ship import CHECK
+    from test_ship_edits import AI_BY
+    from test_ship_rule_notes import NOTE as RULE_NOTE, _ruled
+    repo, proofs, p = shipped(tmp_path, said(AI_BY, AGENT, {}), CHECK)
+    write(repo, p, "2026-11-16")
+    _ruled(proofs)
+    write(repo, plan(repo, proofs, BOTH, "b", reform=True), "2026-12-13")
+    p = _illegible(repo, proofs)
+    [row] = [r for r in p["rows"] if r["pid"] == P]
+    assert row["status"] == "shipped" and row["reform"]["pending"] and RULE_NOTE["text"] not in row["reform"]["why"]
+    write(repo, plan(repo, proofs, BOTH, "b", reform=True), "2026-12-15")
+    last = provenance(repo)[-1]
+    assert last["inferred_added"]["reform"] and last["reform"]["carried"]["from"] == "2026-12-13"
+    assert RULE_NOTE["text"] in xd_of(repo) and INFERRED_HEAD in xd_of(repo)

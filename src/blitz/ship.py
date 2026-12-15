@@ -2697,40 +2697,55 @@ def plan(repo: Path, proof_root: Path, rule: Rule, batch: str = "", site: dict |
         now = f.read_text(encoding="utf-8") if f.exists() else None
         if now is not None and ours and now != x["text"]:
             x["text"] = in_header_order(x["text"], now)  # its headers where the shipped file has them: a move is no change
-        heads, base, unread = [], x["text"], x["text"]
-        if now is not None and ours and now != x["text"]:
+        # key letters illegible in the print whose note (INFERRED_HEAD) the shipped xd doesn't have yet: a change to a
+        # shipped xd, made only with --reform (blitz #228 review), the reason kept in its provenance row (`inferred_added`)
+        added = inferred_added(x, now) if now is not None and ours else None
+        bare = without_block(x["text"], added["block"]) if added else x["text"]
+        heads, base, unread = [], bare, bare
+        if now is not None and ours and now != bare:
             # printed lines read again from their crops since it shipped (a reading fix, recorded in the packet): shipped
             # again for that reason, its own, said in the provenance row (`reread`); compared without them for the rest
-            unread, undone = undo_reads(x["text"], packs[pid]["review"])
+            unread, undone = undo_reads(bare, packs[pid]["review"])
             if undone:
                 x["reread"] = {"why": "printed line(s) read again from the crop and corrected: " + "; ".join(
                     f"{r['line']} \u201c{r['was']}\u201d \u2192 \u201c{r['now']}\u201d, recorded by {r['by']}" for r in undone),
                     "lines": [{k: r[k] for k in ("key", "was", "now", "by", "at")} for r in undone], "was": fingerprint(now)}
-            heads, base = rule_headers_added(x["text"], now, rule_headers(packs[pid]["ocr"]))
+            heads, base = rule_headers_added(bare, now, rule_headers(packs[pid]["ocr"]))
             base = without_rule_notes(base, x["rule_notes"]) if x.get("rule_notes") else base
             base = undo_reads(base, packs[pid]["review"])[0]
         if unread == now:  # the reads alone: nothing a rule gives is new
-            heads, base = [], x["text"]
-        if now is not None and ours and now != x["text"] and (heads or x.get("rule_notes")) and base == now:
+            heads, base = [], bare
+        if now is not None and ours and now != x["text"] and (heads or x.get("rule_notes") or added) and base == now:
             # shipped, and the publication's rules alone would change its xd (header lines they give where it had none:
             # the standing Feature, Byline, Author; printed notes they place): a change to a shipped xd, made only when the
             # person shipping says so (--reform), the reason kept in its provenance row
+            notes = x.get("rule_notes") if unread != now else []  # placed by a rule, and not in the shipped xd yet
             gave = ", ".join(f"{h['header']}: {h['value']}" for h in heads)
-            placed = "; ".join(repr(n["text"]) for n in x.get("rule_notes") or [])
+            placed = "; ".join(repr(n["text"]) for n in notes or [])
             said = ([f"give it {gave}"] if heads else []) + (
-                [f"place {len(x['rule_notes'])} printed note(s) in its xd ({placed})"] if x.get("rule_notes") else [])
-            why = (f"the publication's rules {' and '.join(said)}: "
-                   + "; ".join(dict.fromkeys(r["rule"] for r in [*heads, *(x.get("rule_notes") or [])] if r["rule"])))
+                [f"place {len(notes)} printed note(s) in its xd ({placed})"] if notes else [])
+            rules_why = (f"the publication's rules {' and '.join(said)}: "
+                         + "; ".join(dict.fromkeys(r["rule"] for r in [*heads, *(notes or [])] if r["rule"]))) if said else ""
+            why = "; ".join(w for w in (rules_why, added["why"] if added else "") if w)
             if not reform:
                 row.update(status="shipped", reason="", why=f"in xd/ as {xdid}: {(prov[pid].get('shipped') or {}).get('why', '')}; "
                            f"not shipped again: {why}; ship with --reform to put them in the shipped xd")
-                row["reform"] = {"pending": True, "why": why}
+                row["reform"] = {"pending": True, "why": why, **({"inferred": added["keys"]} if added else {})}
                 x.pop("reread", None)  # not shipped again: the reads wait with the rest
+                if added:  # nor the note: its records and list wait with it, so the as-shipped record is the shipped xd's
+                    x["edit_records"] = [h for h in x.get("edit_records") or [] if h.get("class") != INFERRED]
+                    row.pop("inferred", None)
                 x["text"] = now  # what it ships as stays the shipped file (its as-shipped record, the edition's transcription)
                 continue
-            every = rule_headers_in(x["text"], rule_headers(packs[pid]["ocr"]), {h["header"] for h in heads})
-            x["reform"] = {"why": why, **({"headers": every} if every else {}),
-                           **({"notes": x["rule_notes"]} if x.get("rule_notes") else {}), "was": fingerprint(now)}
+            if said:  # what the rules give: the reform's record (the note on inferred letters has its own, below)
+                every = rule_headers_in(x["text"], rule_headers(packs[pid]["ocr"]), {h["header"] for h in heads})
+                x["reform"] = {"why": rules_why, **({"headers": every} if every else {}),
+                               **({"notes": x["rule_notes"]} if x.get("rule_notes") else {}), "was": fingerprint(now)}
+            if added:
+                added["reform"] = True
+        if added:  # shipped again with the note: why, the squares, the old xd's fingerprint; with --reform when that alone changed it
+            x["inferred_added"] = {"why": added["why"], "keys": added["keys"], "was": fingerprint(now),
+                                   **({"reform": True} if added.get("reform") else {})}
         if now is not None and now == x["text"] and ours:
             row.update(status="shipped", reason="", why=f"in xd/ as {xdid}: {(prov[pid].get('shipped') or {}).get('why', '')}")
         elif f.exists() and not ours and xdid not in rule.replace:
@@ -2747,7 +2762,9 @@ def plan(repo: Path, proof_root: Path, rule: Rule, batch: str = "", site: dict |
             row.update(status="shippable", reason="", why=x["standing"]["why"] + (
                 f"; replaces xd/{xdid}.xd, shipped from {x['replaces']['pid'] or 'another source'}" if x.get("replaces") else "")
                 + (f"; shipped again (--reform): {x['reform']['why']}" if x.get("reform") else "")
-                + (f"; shipped again: {x['reread']['why']}" if x.get("reread") else ""))
+                + (f"; shipped again: {x['reread']['why']}" if x.get("reread") else "")
+                + (f"; shipped again{' (--reform)' if x['inferred_added'].get('reform') else ''}: {x['inferred_added']['why']}"
+                   if x.get("inferred_added") else ""))
     for row in rows:  # a puzzle shipped earlier that the rule now holds: still in xd/, and said so
         p = prov.get(row["pid"])
         if row["status"] == "held" and p and (repo / "xd" / f"{p['xdid']}.xd").exists():
@@ -3662,6 +3679,28 @@ def inferred_squares(review: dict, text: str, pid: str = "") -> tuple[list[str],
     return notes, recs
 
 
+def inferred_added(x: dict, now: str) -> dict | None:
+    """For a shipped puzzle (now: its shipped xd), the INFERRED_HEAD block the xd as it would ship has and the shipped
+    one doesn't: {block, keys, why}; None when there's none, or the shipped xd has it already."""
+    inf = x["row"].get("inferred") or []
+    if not inf:
+        return None
+    block = INFERRED_HEAD + "\n" + "\n".join(h["note"] for h in inf)
+    if block not in x["text"] or block in now.replace("\r\n", "\n"):
+        return None
+    keys = [h["key"] for h in inf]
+    return {"block": block, "keys": keys, "why": f"the answer key's square(s) {', '.join(k[5:].upper() for k in keys)}, illegible "
+            f"in the print, ship inferred from the crossing words, said in a new \u201c{INFERRED_HEAD}\u201d note (xword-ocr record-reads)"}
+
+
+def without_block(text: str, block: str) -> str:
+    """An xd's text without one notes block ship added (with_notes): the block and the blank lines before it."""
+    for sep in ("\n\n\n", "\n\n"):
+        if sep + block + "\n" in text:
+            return text.replace(sep + block + "\n", "\n", 1)
+    return text
+
+
 def _record_edits(passing: dict, packs: dict, rule: Rule) -> None:
     """Every passing puzzle's xd as it ships (a clue's or header's misprint as printed, a misprinted key letter
     corrected and noted), its edit records and its corrections; a puzzle with an edit that has no whole record
@@ -3842,6 +3881,7 @@ def write(repo: Path, p: dict, today: str = "") -> dict:
                **({"replaces": x["replaces"]} if x.get("replaces") else {}),  # the earlier ship of this xdid it took the place of
                **({"reform": x.get("reform") or x["rules_kept"]} if x.get("reform") or x.get("rules_kept") else {}),  # shipped again with --reform: why, the rule-given headers (every one in the xd, `added` those it put there) and notes, the old xd's fingerprint; or that record carried from the earlier row (`carried`) when it ships again for another reason
                **({"reread": x["reread"]} if x.get("reread") else {}),  # shipped again for printed lines read again from their crops: why, the lines, the old xd's fingerprint
+               **({"inferred_added": x["inferred_added"]} if x.get("inferred_added") else {}),  # shipped again with the note on key letters illegible in the print (INFERRED_HEAD): why, the squares, the old xd's fingerprint
                "check": x["row"]["check"], "codes": x["row"]["codes"],
                "sources": {k: _header(x["text"], h) for k, h in (("grid", "Source"), ("clues", "Clue-Source"), ("key", "Solution-Source"))
                            if _header(x["text"], h)},
