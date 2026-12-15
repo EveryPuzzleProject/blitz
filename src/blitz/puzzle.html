@@ -894,7 +894,7 @@ async function openCall(id, group) {
   const same = va === vb;
   const model = n => (P.meta[n] || {}).model || '';
   const isCell = id.startsWith('cell:'), isGrid = id === 'grid';
-  const ansOf = whatOf(id) === 'clue' ? (P.tx.clues[id.slice(5)] || P.tx.clues[id.slice(5).replace(/\^.*$/, '')] || {}).answer || '' : '';   // transcription.json's answer for the clue; nothing worked out here
+  const ansOf = whatOf(id) === 'clue' ? (P.tx.clues[id.slice(5)] || {}).answer || (P.tx.clues[id.slice(5).replace(/\^.*$/, '')] || {}).answer || '' : '';   // the answer on the clue's line of the transcription (a second set's clue shows its first-set clue's); nothing worked out here
   const g = groupOf(id), gi = g ? g.values.indexOf(id) : -1, all = waitingIds();
   if (g) document.querySelectorAll(`.chips a[data-open="${CSS.escape(id)}"][data-g="${CSS.escape(g.key)}"]`).forEach(e => e.classList.add('cur'));
   const why = (P.dec.waits_on || []).filter(x => x.value === id).map(x => x.why);
