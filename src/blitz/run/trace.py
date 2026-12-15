@@ -6,6 +6,12 @@ request from the folder (the voting readings' clues and headers in printed order
 grid and its grid and solution pages), runs the pinned release (toolset.py), and writes trace.json: the tool's
 values and squares, with what they were made from (inputs), the counts, and the toolset that made them.
 
+A new toolset (another stamp) traces again, but trace.json is written only when what it records about the page
+(OUTPUT: values, squares, pages, counts) or what it was made from (MADE_FROM, inputs) differs. When they are the same,
+trace.json stays byte for byte and trace_recheck.json records the newer toolset's look (which toolset, when), with a
+log line, so checks and decide, which read trace.json, stay standing (settled puzzles too), and that toolset is not
+run on the puzzle again (made_by()).
+
 Difficulty (trace/3): the marks (★★★) are printed on the title line, after the title, and are not text the OCR reads
 as letters (it reads them as `*`, or not at all). So Difficulty is asked for `within` the Title, as Author is within
 Byline. When the tool gives it no box of its own, this step gives it the Title's box (difficulty()), and says so in
@@ -38,6 +44,12 @@ VERSION = "trace/4"  # 4: a solution page with no area gets the key finder's pat
 # version string is in trace.json's `version`; this one is `request`
 CARRIED = ("trace/3",)  # earlier requests a trace/4 is carried on from, unrun, when it needs no key fit (carry())
 KEY_FIT = "key_fit.json"  # a person's (or a session's) look at the key fit, in the puzzle folder: {"rejected": {...}}
+RECHECK = "trace_recheck.json"  # a newer toolset's re-trace that found the page's boxes the same (recheck())
+# what trace.json records about the page: a re-trace by a newer toolset that gives these the same, from the same
+# request, readings, inputs and grid settings (MADE_FROM), keeps the standing trace.json. Not compared: the stamps
+# (toolset, version, made, seconds, tool) and carried_from, which say what made the file, not what the page holds.
+OUTPUT = ("values", "squares", "pages", "counts")
+MADE_FROM = ("request", "readings", "grid_settings")
 
 
 def request(puzzle: Path) -> tuple[dict, list[str], dict]:
@@ -212,6 +224,42 @@ def carry(was: dict, inputs: dict, req: dict, ns: list[str], stamp: str, puzzle:
     return out
 
 
+def made_by(puzzle: Path, was: dict | None) -> set:
+    """The toolsets the standing trace.json stands for: the one that made it, and the latest one that traced it again
+    and found the same boxes (RECHECK, while it is of this trace.json, the same text hash)."""
+    if not was:
+        return set()
+    out = {was.get("toolset")}
+    rc = F.load(puzzle, RECHECK)
+    if rc and rc.get("trace") == F.input_sha(puzzle, "trace.json") and rc.get("rechecks"):
+        out.add(rc["rechecks"][-1].get("toolset"))
+    return out - {None}
+
+
+def same_page(puzzle: Path, was: dict | None, out: dict) -> bool:
+    """Whether a new trace says the same about the page as the standing one (OUTPUT), made from the same things
+    (MADE_FROM, and inputs that stand): the stamps aside."""
+    return bool(was) and all(was.get(k) == out.get(k) for k in OUTPUT + MADE_FROM) and F.inputs_stand(
+        puzzle, was.get("inputs") or {}, out["inputs"])
+
+
+def recheck(puzzle: Path, was: dict, out: dict) -> None:
+    """Record that a newer toolset traced the puzzle again and found the same boxes: trace.json stays as it was, byte
+    for byte (so checks and decide, which read it, stay standing, settled puzzles too), and RECHECK says which
+    toolset looked and when, so that toolset does not trace it again (made_by)."""
+    sha = F.input_sha(puzzle, "trace.json")
+    rc = F.load(puzzle, RECHECK) or {}
+    if rc.get("trace") != sha:
+        rc = {}
+    rc = {"format": "trace-recheck/1", "of": "trace.json", "trace": sha, "made_by": was.get("toolset"),
+          "compared": list(OUTPUT), "rechecks": (rc.get("rechecks") or []) + [
+              {"toolset": out["toolset"], "version": out["version"], "request": out["request"], "at": out["made"],
+               "seconds": out["seconds"], "tool": F.TOOL}]}
+    F.save(puzzle, RECHECK, rc)
+    F.log(puzzle, "trace", f"traced again by {out['toolset']} ({out['version']}): the same boxes as "
+          f"{was.get('toolset')} found (values, squares, pages), so trace.json stands as it was ({RECHECK})")
+
+
 def tool_env(grid: dict | None, records: Path) -> dict:
     """The environment for trace's xword-ocr calls: the grid settings run() records in trace.json (grid), so what the
     tool ran with and what the trace says are one value; read from the repo of records only when none is given."""
@@ -368,7 +416,7 @@ def run(puzzle: Path, records: Path, store: Path, legacy: Path, xword_ocr: Path 
         xo = toolset.pinned(xword_ocr)
         stamp = toolset.stamp_of(xo).get("stamp")
         # run once: the same readings and pages, traced by the same code, are not traced again
-        if (was and stamp and was.get("toolset") == stamp and F.inputs_stand(puzzle, was.get("inputs") or {}, inputs)
+        if (was and stamp and stamp in made_by(puzzle, was) and F.inputs_stand(puzzle, was.get("inputs") or {}, inputs)
                 and was.get("readings") == ns and (was.get("grid_settings") or {}) == grid
                 and was.get("request") == VERSION):
             return was
@@ -395,10 +443,14 @@ def run(puzzle: Path, records: Path, store: Path, legacy: Path, xword_ocr: Path 
            "pages": res["pages"], "counts": {"clues": count(clue_ids), "headers": count([i for i in values if i.startswith("header:")]),
                                              "squares": {k: v["tightness"] for k, v in squares.items()}},
            "seconds": round(time.perf_counter() - t0, 2), "values": values, "squares": squares}
-    same = lambda d: {k: v for k, v in d.items() if k not in ("made", "seconds")}
-    if was and same(was) == same(out):
-        return was  # traced again (no stamp to go by), and nothing changed: the file stays as it was
+    if same_page(puzzle, was, out):
+        # traced again, and the page's boxes are the same: the file stays as it was, byte for byte. By another
+        # toolset (a new stamp), the re-check is recorded beside it (recheck()), so nothing downstream goes stale.
+        if (was.get("toolset"), was.get("version")) != (out["toolset"], out["version"]):
+            recheck(puzzle, was, out)
+        return was
     F.save(puzzle, "trace.json", out)
+    (Path(puzzle) / RECHECK).unlink(missing_ok=True)   # of the trace.json just replaced
     c = out["counts"]["clues"]
     F.log(puzzle, "trace", f"clues tight {c['tight']}, loose {c['loose']}, page only {c['page']}; squares "
           + ", ".join(f"{k} {v}" for k, v in out["counts"]["squares"].items()) + f" ({res['tool']})")

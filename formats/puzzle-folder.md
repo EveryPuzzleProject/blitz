@@ -13,6 +13,7 @@ file here and adds a line to `puzzle.json`'s log. Written by `blitz puzzle <step
 | `readings/<n>.json` | who read it and with what: model, rules version, page hashes, tokens, seconds, notes | read (collect) |
 | `compare.json` | every value where the two readings differ, where each was sent, how each was settled | compare, adjudicate |
 | `trace.json` | a box on the page for every clue and header, and for every square on the grid and solution | trace |
+| `trace_recheck.json` | a newer toolset traced the puzzle again and found the same boxes: trace.json stands as it was | trace |
 | `checks.json` | each mechanical check, pass, fail or skipped | checks |
 | `calls.jsonl` | every call on a value: by a model adjudicator, or by a person on the call page | adjudicate; take-calls |
 | `transcription.xd` | the puzzle as printed, made from the readings and calls by rule | decide |
@@ -114,6 +115,15 @@ the finder's near-miss limit is the key's `area`, divided evenly into `cells` (l
 `page` and `why` says so. The puzzle page draws the key from these, or shows the whole solution page.
 A clue ships only with a tight or loose box (a clue with no entry has none). Headers are traced when the
 OCR has them, but decide asks no box of them (design/rethink.md §2): Difficulty marks have none.
+
+A new toolset (a new stamp, e.g. a repin of xword-ocr) traces again, but trace.json is written again only when what it
+records about the page differs (`values`, `squares`, `pages`, `counts`) or what it was made from does (`request`,
+`readings`, `grid_settings`, `inputs`). The stamps (`toolset`, `version`, `made`, `seconds`, `tool`, `carried_from`) are
+not compared. When the page is the same, trace.json stays byte for byte, so checks and decide stay standing (settled
+and shipped puzzles too), and `trace_recheck.json` records the look: `trace` (the text hash of the trace.json it is
+of: replaced with it), `made_by` (the toolset that made trace.json), `compared`, and `rechecks` (`toolset`, `version`,
+`request`, `at`, `seconds`, `tool`, one per look), with a line in puzzle.json's log. That toolset then counts as having
+traced the puzzle (run once).
 
 ## checks.json
 
