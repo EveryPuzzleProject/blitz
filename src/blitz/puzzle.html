@@ -29,6 +29,7 @@ a { color: var(--blue) }
 .muted { color: var(--muted) }
 .small { font-size: .88rem }
 .mono { font-family: var(--f-mono) }
+.wnav { display: inline-flex; gap: 10px; align-items: center; padding: 2px 10px; border: 1px solid var(--rule); border-radius: 999px }
 .top { display: flex; flex-wrap: wrap; gap: 6px 16px; align-items: center; font-size: .92rem; color: var(--muted); margin-bottom: 10px }
 .pill { display: inline-block; font: 600 .78rem/1 var(--f-body); padding: 4px 8px; border-radius: 99px; border: 1px solid var(--rule); white-space: nowrap }
 .st-settled, .st-shipped { background: var(--green-soft); color: var(--green); border-color: var(--green) }
@@ -238,7 +239,7 @@ async function load(pid) {
   let site = [];
   try { site = await DB.rows(pid); } catch (e) { site = []; }
   const voting = puzzle.voting || cmp?.readings || nums.slice(0, 2);
-  return {pid, puzzle, cmp, checks, trace, calls, site, tx: parseXd(tx), txText: tx, readings, meta, voting, audit,
+  return {pid, puzzle, cmp, checks, trace, calls, site, tx: parseXd(tx), txText: tx, readings, meta, voting, audit, idx,
           dec: puzzle.decision || {}, extra: nums.filter(n => !voting.includes(n))};
 }
 
@@ -615,6 +616,15 @@ function keyHit(rc) {   // a square's recorded box on the key's drawing (trace.j
   const k = KEYMAP.c.clientWidth / KEYMAP.c.width * KEYMAP.s;
   h.style.cssText = `display:block;left:${(b[0] - KEYMAP.x0) * k - 2}px;top:${(b[1] - KEYMAP.y0) * k - 2}px;width:${(b[2] - b[0]) * k + 4}px;height:${(b[3] - b[1]) * k + 4}px`;
 }
+function waitNav() {   // the publication's other puzzles the index lists as waiting (index.json's state, in its order)
+  const rows = P.idx?.puzzles || [], here = rows.findIndex(x => x.id === P.pid), pub = P.puzzle.publication;
+  if (here < 0) return '';
+  const w = rows.map((x, i) => i).filter(i => i !== here && rows[i].publication === pub && rows[i].state === 'waiting');
+  if (!w.length) return `<span class="wnav">no other ${esc(pub)} puzzle waits on a call</span>`;
+  const next = rows[w.find(i => i > here) ?? w[0]], prev = rows[[...w].reverse().find(i => i < here) ?? w[w.length - 1]];
+  const a = (x, t, title) => `<a href="?p=${encodeURIComponent(x.id)}&w=1" title="${esc(title)}: ${esc(x.id)}">${t}</a>`;
+  return `<span class="wnav">${a(prev, '← Previous', 'the previous puzzle waiting on a call')} <span>${w.length} other ${esc(pub)} puzzle${w.length > 1 ? 's' : ''} waiting on a call</span> ${a(next, 'Next puzzle waiting →', 'the next puzzle waiting on a call')}</span>`;
+}
 function draw() {
   const p = P.puzzle, d = P.dec, t = P.tx;
   document.title = `${t.headers.Title || P.pid}: the puzzle`;
@@ -643,7 +653,7 @@ function draw() {
   const ch = P.checks || {};
   const pending = pendingRows();
   $('#main').innerHTML = `
-    <div class="top"><a href="?">All puzzles</a><span class="mono">${esc(P.pid)}</span><span>${esc(p.publication)} · ${esc(p.issue)}</span>
+    <div class="top"><a href="?">All puzzles</a>${waitNav()}<span class="mono">${esc(P.pid)}</span><span>${esc(p.publication)} · ${esc(p.issue)}</span>
       <span>${(p.pages || []).map(g => `${esc(g.role)}: leaf ${g.leaf}`).join(' · ')}</span></div>
     <h1>${esc(t.headers.Title || P.pid)}</h1>
     <div class="bar"><span class="pill st-${esc(p.state)}">${esc(p.state)}</span>
@@ -1155,6 +1165,7 @@ async function start() {
     draw();
     if (OPEN) { openCall(OPEN); document.getElementById('v-' + OPEN)?.scrollIntoView({block: 'center'}); }
     else if (auditOn()) nextUnmarked(true);   // check mode opens on the first value with no mark
+    else if (params.get('w') === '1' && waitingIds().length) openCall(waitingIds()[0], null);   // arrived by Next puzzle waiting: open its first waiting value
   } catch (e) { $('#main').innerHTML = `<p class="msg bad">${esc(e.message || e)}</p><p><a href="?">All puzzles</a></p>`; }
 }
 start();
