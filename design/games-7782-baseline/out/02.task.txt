@@ -1,0 +1,10 @@
+Files in this folder:
+  p027.jpg       page 27, 1587x2000 px
+  p027_full.jpg  page 27, the same page at full scan resolution, 2195x2766 px
+  p066.jpg       page 66, 1524x2000 px - the page with the answers to this issue's puzzles (this puzzle's printed answer key is among them)
+  p066_full.jpg  page 66, the same page at full scan resolution, 4888x6416 px
+
+Printed page number(s) of the puzzle: 27
+Printed page of the answer key: 66
+
+Which puzzle is meant: The crossword in the top half of page 27. The bottom half of the page is a different puzzle (a word quiz) and is not part of this one.

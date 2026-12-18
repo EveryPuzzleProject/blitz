@@ -1,0 +1,17 @@
+GRID  candidate 13x13  key 13x13  key letter squares 72
+  letters that differ: 0   left unknown by candidate: 0   shape (letter vs no square): 0   '#' vs '_' only: 0
+
+CLUES  key 32 (31 with text)  candidate 31  in both 31
+  exact 31   whitespace/punctuation/case/quotes only 0   differs in words 0
+  unclued in the key, not scored: 17-18
+  missing from candidate (0): 
+  extra in candidate (0): 
+
+HEADERS that differ: 2
+  byline [extra]
+    candidate: sent in by William Callander of Pulaski street, Brooklyn
+    key:       None
+  title [words]
+    candidate: FUN'S CROSS-WORD PUZZLES No. 32
+    key:       FUN's Cross-Word Puzzle
+  (not compared: copyright, date, description, number, solution-source, source; --all-headers to include)

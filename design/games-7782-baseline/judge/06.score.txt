@@ -1,0 +1,28 @@
+GRID  candidate 15x23  key 15x23
+  cells that differ: 5
+  r3c4:I/T r4c10:I/T r10c9:I/T r15c3:D/O r23c1:D/O
+
+CLUES  key 118  candidate 115  in both 112
+  exact 110   whitespace/punctuation/case/quotes only 0   differs in words 2
+  missing from candidate (6): A68 A89 A93 A106 D87 D90
+  extra in candidate (3): A90 D89 D93
+  differs in words:
+    A105
+      candidate: Italian family in the West End
+      key:       Italian family in the
+    D92
+      candidate: The U. S. in 1869
+      key:       Big gain for a baby
+  answers (~) that differ (16): A17:BELIE/BELTE A21:DERIGUEUR/DERTGUEUR A48:PIT/PTT A61:ELEPHANT/HANT A75:STEAM/AM A87:MAIDENFAIR/AIDENFAIR A97:SARDINE/DINE A104:STAN/ONAS A105:ESTE/STAN D4:ANIMAL/ANTMAL D9:SOVIET/SOVTET D41:ASIAS/ASTAS D53:PINED/PINEO D88:AIDED/RENAN D91:NEVIS/GRANT D92:GRANT/OUNCE
+
+HEADERS that differ: 3
+  date [missing]
+    candidate: None
+    key:       1982-09-01
+  difficulty [extra]
+    candidate: ★★★
+    key:       None
+  title [minor]
+    candidate: Matchwit "A"
+    key:       Matchwit "A" ★★★
+  (provenance headers not compared: assembly, solution, solution-source, source, text-review; --all-headers to include)

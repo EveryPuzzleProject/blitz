@@ -1,0 +1,10 @@
+Files in this folder:
+  p049.jpg       page 49, 1514x2000 px
+  p049_full.jpg  page 49, the same page at full scan resolution, 4856x6416 px
+  p089.jpg       page 89, 1514x2000 px - the page with the answers to this issue's puzzles (this puzzle's printed answer key is among them)
+  p089_full.jpg  page 89, the same page at full scan resolution, 4856x6416 px
+
+Printed page number(s) of the puzzle: 49
+Printed page of the answer key: 89
+
+Which puzzle is meant: The 21x21 crossword that fills page 49.

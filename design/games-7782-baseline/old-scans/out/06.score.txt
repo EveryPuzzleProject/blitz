@@ -1,0 +1,10 @@
+GRID  candidate 17x17  key 17x17  key letter squares 235
+  letters that differ: 0   left unknown by candidate: 0   shape (letter vs no square): 0   '#' vs '_' only: 0
+
+CLUES  key 112 (112 with text)  candidate 112  in both 112
+  exact 110   whitespace/punctuation/case/quotes only 2   differs in words 0
+  missing from candidate (0): 
+  extra in candidate (0): 
+
+HEADERS that differ: 0
+  (not compared: date, number, provenance, solution-source, source; --all-headers to include)

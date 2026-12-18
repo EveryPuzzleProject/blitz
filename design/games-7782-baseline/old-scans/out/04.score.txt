@@ -1,0 +1,17 @@
+GRID  candidate 21x28  key 21x28  key letter squares 153
+  letters that differ: 0   left unknown by candidate: 0   shape (letter vs no square): 0   '#' vs '_' only: 0
+
+CLUES  key 76 (75 with text)  candidate 75  in both 74
+  exact 74   whitespace/punctuation/case/quotes only 0   differs in words 0
+  unclued in the key, not scored: 63-77
+  missing from candidate (1): 59-72
+  extra in candidate (1): 59-73
+
+HEADERS that differ: 2
+  byline [extra]
+    candidate: This cross-word puzzle is furnished by H. J. Stack of Hartford, Conn.
+    key:       None
+  title [words]
+    candidate: FUN'S CROSS-WORD PUZZLE No 23
+    key:       FUN's Cross-Word Puzzle
+  (not compared: copyright, date, description, number, solution-source, source; --all-headers to include)

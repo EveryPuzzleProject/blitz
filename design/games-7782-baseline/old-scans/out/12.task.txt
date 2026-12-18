@@ -1,0 +1,13 @@
+Task: transcribe ONE crossword puzzle from the page images in this folder, following the conventions given with this task.
+
+Source: pages of a humour magazine. The scans are old and poor in places.
+
+Files:
+  p1.jpg  /  p1_full.jpg  - puzzle page: p1.jpg is a copy for reading (long side at most about 2400 px); p1_full.jpg is the original scan.
+  sol.jpg  /  sol_full.jpg  - printed solution page (same pair of copies).
+
+Which puzzle is meant:
+  p1: The puzzle is the crossword on the left two-thirds of the page: grid, credit line, then 'Horizontal' and 'Vertical' clues.
+  sol: a page from the same issue. In the centre column, 'Solutions of Puzzles in this Issue' prints two filled-in grids one above the other WITHOUT numbers. One of them is this puzzle's: identify it by its pattern of black squares (the other is another puzzle from the same issue).
+
+Take the grid's letters from the printed solution.
