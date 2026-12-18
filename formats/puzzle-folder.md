@@ -204,7 +204,8 @@ pinned in `fixes/xdids.tsv`. The batch is the one it shipped in, else `--batch`,
 `shipped`: `version`, `at`, `xdid`, `xdid_from`, `batch`, `xd` (its path), `xd_sha256`, `xd_fp`, `transcription`
 (sha256), `headers` (`[{header, value, from}]`), `edition` (`status`, `path`, `sha256`, `held`, `kinds`),
 `manifest` (`status`, `why`, `updated_at`: its row of shipped.tsv; `held` with `not-published` until the owner
-publishes the batch's edition), `tools` (`blitz`, `ship`, `decide`, `trace`, `edition`) and `grade`. A re-ship
+publishes the batch's edition; `blitz edition`, run after the mark, brings `edition` and `manifest`
+up to date with what it wrote and logs the change, step `edition`), `tools` (`blitz`, `ship`, `decide`, `trace`, `edition`) and `grade`. A re-ship
 moves the earlier `shipped` to the end of `ships` and keeps its xdid and batch. Run once: a folder whose
 transcription and xd are the ones it shipped is `unchanged` (a puzzle decided again with nothing new goes back to
 `shipped`). State `shipped`; a call or bug report taken in puts it in `waiting`, with `shipped` kept, and its xd,
