@@ -804,6 +804,9 @@ def cmd_edition(a) -> None:
         return
     _edition_line(r, repo)
     print("editions published: " + (", ".join(f"{b} ({v['at'][:10]})" for b, v in r["published"].items()) or "no batch's"))
+    if r.get("folders_refreshed"):
+        print(f"puzzle folders brought up to date (puzzle.json's shipped edition and manifest row): {', '.join(r['folders_refreshed'])}; "
+              f"commit them, and send the puzzle pages again (blitz puzzle site-files, site-upload)")
 
 
 def _agent_shell() -> str:
