@@ -1,0 +1,14 @@
+Files in this folder:
+  p063.jpg       page 63, 1524x2000 px
+  p063_full.jpg  page 63, the same page at full scan resolution, 4888x6416 px
+  p064.jpg       page 64, 1524x2000 px
+  p064_full.jpg  page 64, the same page at full scan resolution, 4888x6416 px
+  p065.jpg       page 65, 1524x2000 px
+  p065_full.jpg  page 65, the same page at full scan resolution, 4888x6416 px
+  p096.jpg       page 96, 1524x2000 px - the page with the answers to this issue's puzzles (this puzzle's printed answer key is among them)
+  p096_full.jpg  page 96, the same page at full scan resolution, 4888x6416 px
+
+Printed page number(s) of the puzzle: 63, 64, 65
+Printed page of the answer key: 96
+
+Which puzzle is meant: The large 25x25 crossword whose grid is on page 65. Its clues are printed on page 63 (the right-hand column, under the FOLD THIS PAGE banner, and continuing under the grid on page 65) and on page 64. The left half of page 63 is a different puzzle (a name quiz) and is not part of this one.

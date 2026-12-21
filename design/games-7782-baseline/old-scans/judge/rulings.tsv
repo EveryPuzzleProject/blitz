@@ -1,0 +1,15 @@
+nn	where	kind	ruling	note
+02	25-36 label	diff	candidate matches print	first digit has the flat-foot 2 of "25-32"; key ^Printed 35-36 is the fitted label (moderate confidence)
+03	r12c5	diff	candidate matches print; key deliberate correction (convention)	solution prints DANDORA
+03	r15c10-11	diff	candidate matches print; key wrong	solution prints ETHMOID (key EHIMOID/ARCI)
+04	59-73 vs 59-72	diff	unsettled	first digit 5/6, last 2/3 ambiguous
+05	A52 go. vs go,	diff	unsettled	dot clear, faint tail below
+05	curly vs straight quotes (7)	diff	convention	
+06	D89 Boy, vs Boy.	diff	key matches print; candidate wrong (unflagged)	
+06	D96 Rome vs Rome.	diff	candidate matches scan; key period not visible	faint page edge, low confidence
+08	A12 vs A13	diff	candidate matches print; key relabelled	printed 12 (same glyph as 22, 32)
+09	19-33 To fortify vs To-fortify	diff	key matches print; candidate wrong (flagged, alt right)	
+10	5-25 FUROR vs FURORE	diff	key right; candidate answer inconsistent with own grid (unflagged)	solution column F U R O R E
+07	r6c15	doubt	unsettled	glyph looks like R; crossings LOSE/HARE need E
+07	37-38 first word	doubt	unsettled	only base serifs of a letter (consistent with A)
+10	sample 3-10 label	sample	cannot confirm by sight	3 and 8 identical in this face

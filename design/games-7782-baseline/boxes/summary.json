@@ -1,0 +1,509 @@
+{
+ "fail": {
+  "world|ocr missed / garbled": [
+   "01 1-2: None",
+   "01 11-19: None",
+   "02 9-10: None",
+   "02 10-26: None",
+   "04 26-27: None",
+   "04 67-68: None",
+   "04 28-52: None",
+   "04 72-87: None",
+   "04 81-85: None",
+   "04 75-88: None",
+   "07 35-36: None",
+   "07 49-50: None",
+   "09 2-3: None",
+   "09 11-12: None",
+   "09 13-14: None",
+   "09 17-18: None",
+   "09 21-22: None",
+   "09 36-37: None",
+   "09 42-43: None",
+   "10 3-4: None",
+   "10 23-24: None",
+   "10 12-24: None",
+   "10 22-31: None"
+  ],
+  "world|line read only in part": [
+   "01 25-26: want to say the word v-a-s-e. I don't",
+   "01 1-8: packed and the air was stifing. For",
+   "01 4-13: sent in by William Callander of Pulas",
+   "01 24-31: THAT SCIENTISTS HAVE CLAIMED",
+   "02 11-19: ord puzzles, which he will be glad",
+   "02 14-22: e in tho series is presented. Fill",
+   "02 21-30: responding to the clews and defin",
+   "04 63-66: a man named Jones. One evening just",
+   "04 69-71: 37-39 An Important organ of the",
+   "04 16-25: 50-64 A.boy's name.",
+   "04 49-54: ter? You've pulled out all your hair s",
+   "04 67-82: 44-60 Something that gives heat.",
+   "07 23-24: when you don't win.",
+   "07 25-26: flat bottom.",
+   "07 33-34: 23-24 What yo u do S3-34 To have exist- 43-44 A yellow metal",
+   "07 37-38: 65-66 A musical instru-",
+   "07 41-42: chers.",
+   "07 55-56: 23-24 What yo u do S3-34 To have exist- 43-44 A yellow metal",
+   "07 59-60: 59-60 To be acquainted 60-75 To gain.",
+   "09 12-28: number.individually.",
+   "09 22-44: genGuiney, when tho two authors met",
+   "09 37-67: uze or silk.",
+   "09 4-5: puts the:spoon in the batter.",
+   "09 34-35: nized piece of music."
+  ],
+  "world|merged with neighbouring text": [
+   "04 28-29: 79-89 A proper name .ysed for a",
+   "07 29-30: 29-30 Part of your face 39-40 A measure."
+  ],
+  "judge|line read only in part": [
+   "05 A29: will get time and a half for overtime.",
+   "05 A31: with clubhouses or Fords.)",
+   "05 D28: when they work crossword puzzles.",
+   "05 D32: 9. What every movie actor wants to be. (Not"
+  ],
+  "judge|ocr missed / garbled": [
+   "05 A33: None",
+   "05 A45: None",
+   "05 A74: None",
+   "05 D25: None",
+   "05 D72: None",
+   "06 D29: None",
+   "06 D58: None",
+   "06 D96: None"
+  ],
+  "judge|text read, not joined to its number (number misread / separate)": [
+   "06 A101: Dizzy."
+  ],
+  "world|text read, not joined to its number (number misread / separate)": [
+   "10 31-32: Enemies."
+  ]
+ },
+ "agree": {
+  "world": [
+   156,
+   238
+  ],
+  "judge": [
+   507,
+   521
+  ]
+ },
+ "disagree_counts": {
+  "world": 82,
+  "judge": 14
+ },
+ "samples": {
+  "A": [
+   [
+    "04",
+    "20-29"
+   ],
+   [
+    "02",
+    "20-29"
+   ],
+   [
+    "04",
+    "70-78"
+   ],
+   [
+    "09",
+    "8-24"
+   ],
+   [
+    "01",
+    "33-34"
+   ],
+   [
+    "01",
+    "10-26"
+   ],
+   [
+    "10",
+    "25-28"
+   ],
+   [
+    "07",
+    "23-30"
+   ],
+   [
+    "02",
+    "7-8"
+   ],
+   [
+    "04",
+    "40-57"
+   ],
+   [
+    "07",
+    "47-74"
+   ],
+   [
+    "01",
+    "3-12"
+   ],
+   [
+    "07",
+    "71-18"
+   ],
+   [
+    "04",
+    "20-21"
+   ],
+   [
+    "01",
+    "23-24"
+   ],
+   [
+    "05",
+    "A4"
+   ],
+   [
+    "06",
+    "D85"
+   ],
+   [
+    "06",
+    "D68"
+   ],
+   [
+    "03",
+    "D39"
+   ],
+   [
+    "06",
+    "A4"
+   ],
+   [
+    "05",
+    "A10"
+   ],
+   [
+    "08",
+    "D16"
+   ],
+   [
+    "06",
+    "D76"
+   ],
+   [
+    "03",
+    "D23"
+   ],
+   [
+    "12",
+    "D23"
+   ],
+   [
+    "08",
+    "D30"
+   ],
+   [
+    "05",
+    "A42"
+   ],
+   [
+    "05",
+    "D58"
+   ],
+   [
+    "11",
+    "A40"
+   ],
+   [
+    "11",
+    "A38"
+   ]
+  ],
+  "B": [
+   [
+    "01",
+    "31-22"
+   ],
+   [
+    "01",
+    "35-36"
+   ],
+   [
+    "01",
+    "20-29"
+   ],
+   [
+    "01",
+    "25-32"
+   ],
+   [
+    "02",
+    "23-24"
+   ],
+   [
+    "02",
+    "31-32"
+   ],
+   [
+    "02",
+    "25-32"
+   ],
+   [
+    "04",
+    "88-91"
+   ],
+   [
+    "04",
+    "12-23"
+   ],
+   [
+    "04",
+    "30-45"
+   ],
+   [
+    "07",
+    "51-52"
+   ],
+   [
+    "07",
+    "53-54"
+   ],
+   [
+    "09",
+    "64-65"
+   ],
+   [
+    "10",
+    "19-20"
+   ],
+   [
+    "10",
+    "27-34"
+   ],
+   [
+    "03",
+    "A38"
+   ],
+   [
+    "11",
+    "A45"
+   ],
+   [
+    "03",
+    "A31"
+   ],
+   [
+    "03",
+    "D32"
+   ],
+   [
+    "03",
+    "A30"
+   ],
+   [
+    "03",
+    "A65"
+   ],
+   [
+    "03",
+    "D58"
+   ],
+   [
+    "11",
+    "A49"
+   ],
+   [
+    "03",
+    "A43"
+   ],
+   [
+    "03",
+    "D51"
+   ],
+   [
+    "11",
+    "D70"
+   ],
+   [
+    "03",
+    "D55"
+   ],
+   [
+    "03",
+    "D5"
+   ],
+   [
+    "03",
+    "D54"
+   ],
+   [
+    "11",
+    "A48"
+   ]
+  ],
+  "C": [
+   [
+    "04",
+    "30-32"
+   ],
+   [
+    "02",
+    "29-30"
+   ],
+   [
+    "10",
+    "19-20"
+   ],
+   [
+    "09",
+    "64-65"
+   ],
+   [
+    "04",
+    "33-34"
+   ],
+   [
+    "04",
+    "55-58"
+   ],
+   [
+    "02",
+    "25-26"
+   ],
+   [
+    "09",
+    "8-9"
+   ],
+   [
+    "02",
+    "11-12"
+   ],
+   [
+    "09",
+    "38-39"
+   ],
+   [
+    "01",
+    "25-32"
+   ],
+   [
+    "04",
+    "37-39"
+   ],
+   [
+    "07",
+    "39-46"
+   ],
+   [
+    "09",
+    "38-56"
+   ],
+   [
+    "04",
+    "71-83"
+   ],
+   [
+    "08",
+    "D49"
+   ],
+   [
+    "03",
+    "A59"
+   ],
+   [
+    "05",
+    "D34"
+   ],
+   [
+    "08",
+    "A18"
+   ],
+   [
+    "08",
+    "D34"
+   ],
+   [
+    "11",
+    "A75"
+   ],
+   [
+    "03",
+    "A52"
+   ],
+   [
+    "03",
+    "A35"
+   ],
+   [
+    "05",
+    "A52"
+   ],
+   [
+    "06",
+    "A19"
+   ]
+  ],
+  "D": [
+   [
+    "02",
+    "11-19"
+   ],
+   [
+    "09",
+    "37-67"
+   ],
+   [
+    "04",
+    "81-85"
+   ],
+   [
+    "07",
+    "29-30"
+   ],
+   [
+    "06",
+    "D58"
+   ],
+   [
+    "05",
+    "A29"
+   ],
+   [
+    "05",
+    "D32"
+   ],
+   [
+    "04",
+    "72-87"
+   ],
+   [
+    "09",
+    "4-5"
+   ],
+   [
+    "02",
+    "9-10"
+   ],
+   [
+    "02",
+    "14-22"
+   ],
+   [
+    "06",
+    "D96"
+   ]
+  ]
+ },
+ "cover": {
+  "world": {
+   "clues": 288,
+   "high": 223,
+   "doubtful": 15,
+   "none": 50,
+   "loose_for_nonhigh": 43
+  },
+  "judge": {
+   "clues": 534,
+   "high": 450,
+   "doubtful": 71,
+   "none": 13,
+   "loose_for_nonhigh": 74
+  }
+ }
+}

@@ -1,0 +1,15 @@
+GRID  candidate 15x15  key 15x15  key letter squares 188
+  letters that differ: 3   left unknown by candidate: 0   shape (letter vs no square): 0   '#' vs '_' only: 0
+  letter: r12c5:D/P r15c10:T/H r15c11:H/I
+
+CLUES  key 84 (84 with text)  candidate 84  in both 84
+  exact 84   whitespace/punctuation/case/quotes only 0   differs in words 0
+  missing from candidate (0): 
+  extra in candidate (0): 
+  answers (~) that differ (4): A60:DANDORA/PANDORA A74:ETHMOID/EHIMOID D60:DORK/PORK D61:ARCH/ARCI
+
+HEADERS that differ: 1
+  byline [minor]
+    candidate: Submitted by L. C. Tarr, West Baden, Ind.
+    key:       Submitted by L. C. Tarr, West Baden, Ind
+  (not compared: date, number, solution-source, source; --all-headers to include)

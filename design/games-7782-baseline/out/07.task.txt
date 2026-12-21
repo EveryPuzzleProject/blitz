@@ -1,0 +1,10 @@
+Files in this folder:
+  p025.jpg       page 25, 1524x2000 px
+  p025_full.jpg  page 25, the same page at full scan resolution, 4888x6416 px
+  p062.jpg       page 62, 1524x2000 px - the page with the answers to this issue's puzzles (this puzzle's printed answer key is among them)
+  p062_full.jpg  page 62, the same page at full scan resolution, 4888x6416 px
+
+Printed page number(s) of the puzzle: 25
+Printed page of the answer key: 62
+
+Which puzzle is meant: The crossword in the top half of page 25. The bottom half of the page is a different puzzle (word pyramids) and is not part of this one.

@@ -1,0 +1,13 @@
+Task: transcribe ONE crossword puzzle from the page images in this folder, following the conventions given with this task.
+
+Source: a page of a newspaper's Sunday humour supplement. The scans are old and poor in places.
+
+Files:
+  p1.jpg  /  p1_full.png  - puzzle page: p1.jpg is a copy for reading (long side at most about 2400 px); p1_full.png is the original scan.
+  sol.jpg  /  sol_full.png  - printed solution page (same pair of copies).
+
+Which puzzle is meant:
+  p1: The puzzle is the stepped, pyramid-shaped crossword at the top of the page, with its numbered list of clues below it in two columns.
+  sol: the page from the following week. The diagram at the TOP of this page is a different (new) puzzle: ignore it. This puzzle's solution is the pyramid-shaped filled-in grid in the lower centre, under the heading about last week's puzzles.
+
+Take the grid's letters from the printed solution.
