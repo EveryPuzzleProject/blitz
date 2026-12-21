@@ -227,3 +227,25 @@ def test_a_letter_fix_waits_for_another_word_or_a_real_spelling():
     assert classify("thier", "their") == ("letters", True)
     assert classify("recieve", "receive") == ("letters", True)
     assert classify("form", "from") == ("the printed word is a real spelling", False)
+
+
+def test_publishing_the_edition_brings_the_folder_s_shipped_line_up_to_date(tmp_path):
+    """The puzzle page draws puzzle.json's `shipped` (edition, manifest row), not shipped.tsv: a publish after the ship
+    must reach the folder, or the page keeps saying not-published (Afro-American, 2026-12-18)."""
+    repo, d = repo_with_puzzle(tmp_path)
+    SH.ship(d, repo, batch="b1", pub="tst")
+    assert F.load(d, "puzzle.json")["shipped"]["manifest"]["status"] == "held"
+    edition.append_ledger(repo, [edition.publish_record("b1", False, f"o ({edition.CLI})", edition.CLI, "2026-12-18T10:00:00+00:00")])
+    r = edition.run(repo, "tst")
+    assert r["folders_refreshed"] == ["tst2000-01-01"]
+    p = F.load(d, "puzzle.json")
+    man = edition.read_manifest(repo)["tst2000-01-01"]
+    assert p["shipped"]["manifest"] == {"status": "published", "why": man["why"], "updated_at": man["updated_at"]}
+    assert p["shipped"]["edition"]["status"] == "made" and p["shipped"]["edition"]["sha256"] == man["edition_sha256"]
+    assert p["log"][-1]["step"] == "edition" and "held → published" in p["log"][-1]["says"]
+    assert p["state"] == "shipped" and formats.check_puzzle_folder(d) == []
+    assert edition.run(repo, "tst")["folders_refreshed"] == []   # run once
+    assert SH.ship(d, repo, batch="b1", pub="tst")["status"] == "unchanged"
+    edition.append_ledger(repo, [edition.publish_record("b1", True, f"o ({edition.CLI})", edition.CLI, "2026-12-18T11:00:00+00:00")])
+    assert edition.run(repo, "tst")["folders_refreshed"] == ["tst2000-01-01"]
+    assert F.load(d, "puzzle.json")["shipped"]["manifest"]["status"] == "held"

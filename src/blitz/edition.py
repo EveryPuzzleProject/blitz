@@ -863,8 +863,38 @@ def run(repo: Path, pub: str, plan: dict | None = None, today: str = "", only: s
                                     "version": version, "puzzles": dict(sorted(made.items()))}, ensure_ascii=False, indent=1, sort_keys=False) + "\n",
                         encoding="utf-8", newline="\n")
     write_manifest(repo, rows)
-    summary["rows"] = {s: sum(r["status"] == s for r in read_manifest(repo).values()) for s in STATUSES}
+    after = read_manifest(repo)
+    summary["rows"] = {s: sum(r["status"] == s for r in after.values()) for s in STATUSES}
+    summary["folders_refreshed"] = refresh_folders(repo, prov, after, made)
     return summary
+
+
+def refresh_folders(repo: Path, prov: dict[str, dict], rows: dict[str, dict], made: dict[str, dict]) -> list[str]:
+    """A puzzle shipped from its folder (src/blitz/run/ship.py) records in puzzle.json's `shipped` its edition and its
+    manifest row as they stood at the ship. Publishing the edition (or taking it back), or making it again, changes them
+    afterwards with no new ship, and the puzzle page draws them from puzzle.json, never from shipped.tsv: so bring each
+    folder's two up to date with what this run wrote, and log the change. Returns the xdids whose folder changed."""
+    from .run import folder as F
+    done = []
+    for xdid, row in prov.items():
+        d = repo / row.get("folder", "") if row.get("run") == "puzzle folder" and row.get("folder") else None
+        p = F.load(d, "puzzle.json") if d and d.is_dir() else None
+        s = (p or {}).get("shipped")
+        if not s or s.get("xdid") != xdid or xdid not in rows:
+            continue
+        m, e = rows[xdid], made.get(xdid) or {}
+        man = {"status": m.get("status"), "why": m.get("why", ""), "updated_at": m.get("updated_at", "")}
+        ed = {"status": e.get("status"), "path": m.get("edition", ""), "sha256": m.get("edition_sha256", ""),
+              "held": e.get("held") or [], "kinds": e.get("kinds") or []}
+        if s.get("manifest") == man and s.get("edition") == ed:
+            continue
+        was = s.get("manifest") or {}
+        s["manifest"], s["edition"] = man, ed
+        F.save(d, "puzzle.json", p)
+        F.log(d, "edition", f"{xdid}: manifest {was.get('status')} → {man['status']}" + (f" ({man['why']})" if man["why"] else "")
+              + f"; edition {ed['status']}")
+        done.append(xdid)
+    return done
 
 
 def older_path(repo: Path) -> dict:
